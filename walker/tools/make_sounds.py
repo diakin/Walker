@@ -12,7 +12,7 @@ OUT = sys.argv[1]
 RATE = 22050
 rng = np.random.default_rng(26)
 step_rng = np.random.default_rng(2611)      # шаги (28.11.2026): свой генератор, остальные звуки прежние
-STEP_GAIN = 0.7                             # шаги (было 0.9 - гремели, 0.45 - слишком тихо)
+STEP_GAIN = 0.95                            # шаги (28.11.2026: громче; было 0.7, ещё +3.5 дБ в движке - s_volumeSteps, база 1.5)
 
 
 def save(path, samples, gain=0.9):

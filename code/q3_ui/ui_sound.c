@@ -45,6 +45,16 @@ SOUND OPTIONS MENU
 #define ID_QUALITY			16
 //#define ID_A3D				17
 #define ID_BACK				18
+#define ID_CATEGORY			19		// WALKER: 19..23 - громкость групп звуков (s_volumeShots...)
+
+// WALKER (28.11.2026): ползунки громкости групп звуков; 0..20 = 0..2.0, 10 = как по умолчанию
+#define SOUND_CATEGORIES	5
+static const char *category_cvars[SOUND_CATEGORIES] = {
+	"s_volumeShots", "s_volumeExplosions", "s_volumeSteps", "s_volumeSignals", "s_volumeOther"
+};
+static const char *category_names[SOUND_CATEGORIES] = {
+	"Weapons Fire:", "Explosions, Hits:", "Footsteps:", "Signals, Voice:", "Other Sounds:"
+};
 
 
 static const char *quality_items[] = {
@@ -65,6 +75,7 @@ typedef struct {
 
 	menuslider_s		sfxvolume;
 	menuslider_s		musicvolume;
+	menuslider_s		category[SOUND_CATEGORIES];
 	menulist_s			quality;
 //	menuradiobutton_s	a3d;
 
@@ -80,7 +91,15 @@ UI_SoundOptionsMenu_Event
 =================
 */
 static void UI_SoundOptionsMenu_Event( void* ptr, int event ) {
+	int		category;
+
 	if( event != QM_ACTIVATED ) {
+		return;
+	}
+
+	category = ((menucommon_s*)ptr)->id - ID_CATEGORY;
+	if ( category >= 0 && category < SOUND_CATEGORIES ) {
+		trap_Cvar_SetValue( category_cvars[category], soundOptionsInfo.category[category].curvalue / 10 );
 		return;
 	}
 
@@ -148,6 +167,7 @@ UI_SoundOptionsMenu_Init
 */
 static void UI_SoundOptionsMenu_Init( void ) {
 	int				y;
+	int				category;
 
 	memset( &soundOptionsInfo, 0, sizeof(soundOptionsInfo) );
 
@@ -219,7 +239,7 @@ static void UI_SoundOptionsMenu_Init( void ) {
 	soundOptionsInfo.network.style				= UI_RIGHT;
 	soundOptionsInfo.network.color				= color_red;
 
-	y = 240 - 1.5 * (BIGCHAR_HEIGHT + 2);
+	y = 240 - 4 * (BIGCHAR_HEIGHT + 2);
 	soundOptionsInfo.sfxvolume.generic.type		= MTYPE_SLIDER;
 	soundOptionsInfo.sfxvolume.generic.name		= "Effects Volume:";
 	soundOptionsInfo.sfxvolume.generic.flags	= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
@@ -240,6 +260,19 @@ static void UI_SoundOptionsMenu_Init( void ) {
 	soundOptionsInfo.musicvolume.generic.y			= y;
 	soundOptionsInfo.musicvolume.minvalue			= 0;
 	soundOptionsInfo.musicvolume.maxvalue			= 10;
+
+	for ( category = 0; category < SOUND_CATEGORIES; category++ ) {
+		y += BIGCHAR_HEIGHT+2;
+		soundOptionsInfo.category[category].generic.type		= MTYPE_SLIDER;
+		soundOptionsInfo.category[category].generic.name		= category_names[category];
+		soundOptionsInfo.category[category].generic.flags		= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+		soundOptionsInfo.category[category].generic.callback	= UI_SoundOptionsMenu_Event;
+		soundOptionsInfo.category[category].generic.id			= ID_CATEGORY + category;
+		soundOptionsInfo.category[category].generic.x			= 400;
+		soundOptionsInfo.category[category].generic.y			= y;
+		soundOptionsInfo.category[category].minvalue			= 0;
+		soundOptionsInfo.category[category].maxvalue			= 20;
+	}
 
 	y += BIGCHAR_HEIGHT+2;
 	soundOptionsInfo.quality.generic.type		= MTYPE_SPINCONTROL;
@@ -280,12 +313,18 @@ static void UI_SoundOptionsMenu_Init( void ) {
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.network );
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.sfxvolume );
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.musicvolume );
+	for ( category = 0; category < SOUND_CATEGORIES; category++ ) {
+		Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.category[category] );
+	}
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.quality );
 //	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.a3d );
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.back );
 
 	soundOptionsInfo.sfxvolume.curvalue = trap_Cvar_VariableValue( "s_volume" ) * 10;
 	soundOptionsInfo.musicvolume.curvalue = trap_Cvar_VariableValue( "s_musicvolume" ) * 10;
+	for ( category = 0; category < SOUND_CATEGORIES; category++ ) {
+		soundOptionsInfo.category[category].curvalue = trap_Cvar_VariableValue( category_cvars[category] ) * 10;
+	}
 	soundOptionsInfo.quality.curvalue = !trap_Cvar_VariableValue( "s_compression" );
 //	soundOptionsInfo.a3d.curvalue = (int)trap_Cvar_VariableValue( "s_usingA3D" );
 }

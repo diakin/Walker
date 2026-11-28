@@ -58,6 +58,7 @@ typedef struct sfx_s {
 	int 			soundLength;
 	char 			soundName[MAX_QPATH];
 	int				lastTimeUsed;
+	int				category;				// WALKER: SOUND_CATEGORY_* (громкость по группам)
 	struct sfx_s	*next;
 } sfx_t;
 

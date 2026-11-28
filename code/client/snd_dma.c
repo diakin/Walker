@@ -97,6 +97,66 @@ cvar_t		*s_musicVolume;
 cvar_t		*s_separation;
 cvar_t		*s_doppler;
 
+// WALKER (28.11.2026): громкость по группам звуков (настройки SOUND в меню). Группа звука
+// определяется по пути файла при регистрации; ползунок 0..2 умножается на базовую громкость
+// группы. Шаги по умолчанию громче остальных (база 1.5). Итог на канал не больше 255
+// (как у зацикленных звуков): 255 * s_volume * 255 * 32767 помещается в int микшера.
+enum {
+	SOUND_CATEGORY_SHOTS,		// выстрелы, полёт ракет, смена оружия
+	SOUND_CATEGORY_EXPLOSIONS,	// взрывы, попадания, рикошеты, обломки, гибель робота
+	SOUND_CATEGORY_STEPS,		// шаги, приземление
+	SOUND_CATEGORY_SIGNALS,		// сигнал попадания, объявления, меню, чат
+	SOUND_CATEGORY_OTHER,		// всё остальное: окружение, вода, повреждения
+	SOUND_CATEGORY_COUNT
+};
+static const char *s_categoryCvarNames[SOUND_CATEGORY_COUNT] = {
+	"s_volumeShots", "s_volumeExplosions", "s_volumeSteps", "s_volumeSignals", "s_volumeOther"
+};
+static const float s_categoryBase[SOUND_CATEGORY_COUNT] = { 1.0f, 1.0f, 1.5f, 1.0f, 1.0f };
+static cvar_t		*s_categoryVolume[SOUND_CATEGORY_COUNT];
+
+static int S_SoundCategory( const char *name ) {
+	char	lower[MAX_QPATH];
+	const char	*file;
+
+	Q_strncpyz( lower, name, sizeof( lower ) );
+	Q_strlwr( lower );
+	file = strrchr( lower, '/' );
+	file = file ? file + 1 : lower;
+	if ( strstr( lower, "/footsteps/" ) || !Q_strncmp( file, "land", 4 ) || !Q_strncmp( file, "fall", 4 ) ) {
+		return SOUND_CATEGORY_STEPS;
+	}
+	if ( strstr( lower, "sound/feedback/" ) || strstr( lower, "sound/teamplay/" ) || strstr( lower, "/announce/" )
+		|| strstr( lower, "sound/misc/" ) || !Q_stricmp( file, "talk.wav" ) ) {
+		return SOUND_CATEGORY_SIGNALS;
+	}
+	if ( strstr( file, "exp" ) || strstr( file, "x1a" ) || !Q_strncmp( file, "ric", 3 ) || strstr( file, "imp" )
+		|| strstr( file, "gib" ) || !Q_strncmp( file, "death", 5 ) || strstr( file, "_hit" ) ) {
+		return SOUND_CATEGORY_EXPLOSIONS;
+	}
+	if ( strstr( lower, "sound/weapons/" ) ) {
+		return SOUND_CATEGORY_SHOTS;
+	}
+	return SOUND_CATEGORY_OTHER;
+}
+
+static int S_CategoryVolume( int volume, const sfx_t *sfx ) {
+	float	scale;
+	int		category = sfx ? sfx->category : SOUND_CATEGORY_OTHER;
+
+	if ( !s_categoryVolume[category] ) {
+		return volume;
+	}
+	scale = s_categoryVolume[category]->value;
+	if ( scale < 0 ) {
+		scale = 0;
+	} else if ( scale > 2 ) {
+		scale = 2;
+	}
+	volume = (int)( volume * scale * s_categoryBase[category] );
+	return volume > 255 ? 255 : volume;
+}
+
 static loopSound_t		loopSounds[MAX_GENTITIES];
 static	channel_t		*freelist = NULL;
 
@@ -144,6 +204,7 @@ S_Init
 void S_Init( void ) {
 	cvar_t	*cv;
 	qboolean	r;
+	int		i;
 
 	Com_Printf("\n------- sound initialization -------\n");
 
@@ -157,6 +218,9 @@ void S_Init( void ) {
 	s_mixPreStep = Cvar_Get ("s_mixPreStep", "0.05", CVAR_ARCHIVE);
 	s_show = Cvar_Get ("s_show", "0", CVAR_CHEAT);
 	s_testsound = Cvar_Get ("s_testsound", "0", CVAR_CHEAT);
+	for ( i = 0; i < SOUND_CATEGORY_COUNT; i++ ) {
+		s_categoryVolume[i] = Cvar_Get( s_categoryCvarNames[i], "1", CVAR_ARCHIVE );
+	}
 
 	cv = Cvar_Get ("s_initsound", "1", 0);
 	if ( !cv->integer ) {
@@ -326,6 +390,7 @@ static sfx_t *S_FindName( const char *name ) {
 	sfx = &s_knownSfx[i];
 	Com_Memset (sfx, 0, sizeof(*sfx));
 	strcpy (sfx->soundName, name);
+	sfx->category = S_SoundCategory( name );
 
 	sfx->next = sfxHash[hash];
 	sfxHash[hash] = sfx;
@@ -627,8 +692,8 @@ void S_StartSound(vec3_t origin, int entityNum, int entchannel, sfxHandle_t sfxH
 	ch->thesfx = sfx;
 	ch->startSample = START_SAMPLE_IMMEDIATE;
 	ch->entchannel = entchannel;
-	ch->leftvol = ch->master_vol;		// these will get calced at next spatialize
-	ch->rightvol = ch->master_vol;		// unless the game isn't running
+	ch->leftvol = S_CategoryVolume( ch->master_vol, sfx );	// these will get calced at next spatialize
+	ch->rightvol = ch->leftvol;		// unless the game isn't running
 	ch->doppler = qfalse;
 }
 
@@ -890,6 +955,8 @@ void S_AddLoopSounds (void) {
 			left_total += left;
 			right_total += right;
 		}
+		left_total = S_CategoryVolume( left_total, loop->sfx );
+		right_total = S_CategoryVolume( right_total, loop->sfx );
 		if (left_total == 0 && right_total == 0) {
 			continue;		// not audible
 		}
@@ -1110,6 +1177,8 @@ void S_Respatialize( int entityNum, const vec3_t head, vec3_t axis[3], int inwat
 
 			S_SpatializeOrigin (origin, ch->master_vol, &ch->leftvol, &ch->rightvol);
 		}
+		ch->leftvol = S_CategoryVolume( ch->leftvol, ch->thesfx );
+		ch->rightvol = S_CategoryVolume( ch->rightvol, ch->thesfx );
 	}
 
 	// add loopsounds
