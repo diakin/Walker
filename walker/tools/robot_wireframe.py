@@ -1,19 +1,23 @@
-"""Проволочная модель K7 (WALKER, 28.11.2026).
+"""Проволочная модель робота (WALKER, 28.11.2026; до 29.11.2026 - k7_wireframe.py, только K7).
 
-python3 walker/tools/k7_wireframe.py [out.png] [папка модели]
+python3 walker/tools/robot_wireframe.py [out.png] [папка модели] [подпись]
+
+Первый этап модернизации модели робота (DEVELOPMENT.md, раздел 3): по этой картинке
+согласуются правки. Папка модели по умолчанию - K7 (assets/baseq3/models/players/walker);
+для STRIZH и MOLOT - собранные модели (models/players/strizh, models/players/molot из
+make_robots.py или из pak0). Подпись по умолчанию - имя робота по папке (walker - K7).
 
 Картинка в том же виде, что у черновой модели нового робота (mech_blockout.py): четыре
-вида - перспектива, сбоку, спереди, сверху. Берётся настоящая модель K7
-(assets/baseq3/models/players/walker: lower.glb, upper.glb, head.glb), собранная как в
-игре: корпус на теге tag_torso ног, кабина на теге tag_head корпуса; поза - первый кадр
+вида - перспектива, сбоку, спереди, сверху. Берётся настоящая модель робота (lower.glb,
+upper.glb, head.glb), собранная как в игре: корпус на теге tag_torso ног, кабина на теге tag_head корпуса; поза - первый кадр
 LEGS_IDLE и TORSO_STAND. Оружия нет (модели орудий отдельные, их ставит игра).
 
 Рисуются рёбра формы, а не все треугольники: края, где соседние грани сходятся под углом
 больше FEATURE_ANGLE, края сетки, границы материалов и контур в каждом виде (край, у
 которого одна грань смотрит на зрителя, другая от него). Видимость - по буферу глубины:
 грани со светлой заливкой цвета группы, видимые рёбра - цветом группы, невидимые - тонким
-светло-серым. Группы: ноги, таз, корпус, кабина, гидравлика (цилиндры голеностопа:
-узлы knee_actuator_*, материалы chrome и hydraulic_blue).
+светло-серым. Группы: ноги (узлы hip_* и всё под ними), таз, корпус, кабина, гидравлика
+(цилиндры: узлы knee_actuator_*, ankle_actuator_*, материалы chrome и hydraulic_blue).
 
 Единицы - единицы модели (1 = 14 единиц Quake = 2.8 м при 5 единицах Quake на метр),
 y вверх, z вперёд, x влево.
@@ -25,6 +29,8 @@ import k7_hydraulics as glb
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, '..', '..', 'assets', 'baseq3', 'models', 'players', 'walker')
+ROBOT_NAMES = {'walker': 'K7', 'strizh': 'STRIZH', 'molot': 'MOLOT', 'mech': 'MECH'}
+LABEL = sys.argv[3] if len(sys.argv) > 3 else ROBOT_NAMES.get(os.path.basename(os.path.normpath(MODEL)), os.path.basename(os.path.normpath(MODEL)))
 FEATURE_ANGLE = 35.0
 METRES_PER_UNIT = 14 / 5
 GROUP_COLOURS = {
@@ -79,10 +85,12 @@ def node_group(document, parent, index, part, material):
     if part == 'head':
         return 'cockpit'
     current = index
-    while current in parent:
-        current = parent[current]
+    while True:                     # сам узел бедра (у STRIZH и MOLOT сетка бедра на hip_*) или его потомок
         if names[current].startswith('hip_'):
             return 'legs'
+        if current not in parent:
+            break
+        current = parent[current]
     return 'pelvis'
 
 
@@ -290,7 +298,7 @@ def draw_panel(size, title, projector, triangles, groups, edges, ground_lines):
 
 
 def main():
-    target = sys.argv[1] if len(sys.argv) > 1 else 'k7_wireframe.png'
+    target = sys.argv[1] if len(sys.argv) > 1 else f'{LABEL.lower()}_wireframe.png'
     triangles, groups, edges = build()
     points = triangles.reshape(-1, 3)
     low, high = points.min(0), points.max(0)
@@ -323,7 +331,7 @@ def main():
         legend_x += 120
     metres = size * METRES_PER_UNIT
     draw.text((legend_x + 20, height - 34),
-              f'K7, no weapons. size: width {size[0]:.2f}  height {size[1]:.2f}  length {size[2]:.2f} model units '
+              f'{LABEL}, no weapons. size: width {size[0]:.2f}  height {size[1]:.2f}  length {size[2]:.2f} model units '
               f'({metres[0]:.1f} x {metres[1]:.1f} x {metres[2]:.1f} m)', fill=(30, 30, 30))
     image.save(target)
     print(target, f'{len(triangles)} triangles, {len(edges)} edges, size {size.round(2)}')
