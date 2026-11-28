@@ -7,8 +7,9 @@ python3 walker/tools/robot_wireframe.py [out.png] [папка модели] [п�
 для STRIZH и MOLOT - собранные модели (models/players/strizh, models/players/molot из
 make_robots.py или из pak0). Подпись по умолчанию - имя робота по папке (walker - K7).
 
-Картинка в том же виде, что у черновой модели нового робота (mech_blockout.py): четыре
-вида - перспектива, сбоку, спереди, сверху. Берётся настоящая модель робота (lower.glb,
+Картинка в том же виде, что у черновой модели нового робота (mech_blockout.py): шесть
+видов - перспектива спереди-справа, камера игры (сзади-сверху), сбоку, спереди, сзади,
+сверху (до 29.11.2026 четыре, без вида сзади и камеры игры). Берётся настоящая модель робота (lower.glb,
 upper.glb, head.glb), собранная как в игре: корпус на теге tag_torso ног, кабина на теге tag_head корпуса; поза - первый кадр
 LEGS_IDLE и TORSO_STAND. Оружия нет (модели орудий отдельные, их ставит игра).
 
@@ -168,13 +169,15 @@ def build():
 
 # ---------------------------------------------------------------- картинка
 
-VIEWER = {'front': (0, 0, 1), 'side': (-1, 0, 0), 'top': (0, 1, 0)}
+VIEWER = {'front': (0, 0, 1), 'rear': (0, 0, -1), 'side': (-1, 0, 0), 'top': (0, 1, 0)}
 
 
 def project_ortho(points, view):
     """(x, y на картинке, глубина: больше - ближе к зрителю)"""
     if view == 'front':      # смотрим против z: левая сторона робота справа на картинке
         return np.stack([points[..., 0], points[..., 1], points[..., 2]], -1)
+    if view == 'rear':       # сзади, как камера игры (по z): левая сторона робота слева
+        return np.stack([-points[..., 0], points[..., 1], -points[..., 2]], -1)
     if view == 'side':       # с правого бока (из -x): вперёд - вправо
         return np.stack([points[..., 2], points[..., 1], -points[..., 0]], -1)
     if view == 'top':        # сверху: вперёд - вверх
@@ -304,19 +307,23 @@ def main():
     low, high = points.min(0), points.max(0)
     size = high - low
     centre = (low + high) / 2
-    width, height = 1600, 1250
+    # 29.11.2026: шесть видов; вид сзади и вид камеры игры (сзади-сверху) - так робота видят в бою
+    width, height = 2100, 1250
     image = Image.new('RGB', (width, height), (250, 250, 247))
     span = max(size) * 0.9
     ground = [((low[0] - span * 0.3, 0, z_value), (high[0] + span * 0.3, 0, z_value)) for z_value in np.linspace(low[2] - span * 0.3, high[2] + span * 0.3, 10)] + \
              [((x_value, 0, low[2] - span * 0.3), (x_value, 0, high[2] + span * 0.3)) for x_value in np.linspace(low[0] - span * 0.3, high[0] + span * 0.3, 9)]
-    half_width, half_height = width // 2, (height - 50) // 2
+    column, row = width // 3, (height - 50) // 2
     panels = [
-        ((0, 0, half_width, half_height), 'perspective (front-right)', perspective(centre, max(size) * 3.2), ground),
-        ((half_width, 0, width, half_height), 'side (from the right)', ortho('side'),
+        ((0, 0, column, row), 'perspective (front-right)', perspective(centre, max(size) * 3.2), ground),
+        ((column, 0, 2 * column, row), 'game camera (behind, above)', perspective(centre, max(size) * 3.2, 180.0, 22.0), ground),
+        ((2 * column, 0, width, row), 'side (from the right)', ortho('side'),
          [((0, 0, low[2] - span * 0.2), (0, 0, high[2] + span * 0.2))]),
-        ((0, half_height, half_width, 2 * half_height), 'front', ortho('front'),
+        ((0, row, column, 2 * row), 'front', ortho('front'),
          [((low[0] - span * 0.2, 0, 0), (high[0] + span * 0.2, 0, 0))]),
-        ((half_width, half_height, width, 2 * half_height), 'top (front is up)', ortho('top'), []),
+        ((column, row, 2 * column, 2 * row), 'rear', ortho('rear'),
+         [((low[0] - span * 0.2, 0, 0), (high[0] + span * 0.2, 0, 0))]),
+        ((2 * column, row, width, 2 * row), 'top (front is up)', ortho('top'), []),
     ]
     for box, title, projector, lines in panels:
         panel = draw_panel((box[2] - box[0], box[3] - box[1]), title, projector, triangles, groups, edges, lines)
