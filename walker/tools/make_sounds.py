@@ -204,10 +204,16 @@ def rocket_pod_shot():
 
 # ---------------------------------------------------------------- робот
 def stomp(variant, metallic=1.0):
-    """Шаг робота (28.11.2026): глухой низкий удар без звона, под ногой хрустит галька и
-    шуршит песок, с лёгким скрипом трущихся камешков. metallic > 1 - по металлу: добавляется
-    приглушённый металлический отзвук. Случайность - из step_rng; основной генератор
-    расходуется как прежним шагом, поэтому остальные звуки не меняются."""
+    """Шаг робота: глухой удар без звона, под ногой негромко хрустит галька и шуршит песок.
+    metallic > 1 - по металлу: добавляется приглушённый металлический отзвук. Случайность -
+    из step_rng; основной генератор расходуется как прежним шагом, поэтому остальные звуки
+    не меняются.
+
+    29.11.2026 (жалоба: дребезжит и стучит): убран скрип - пачка импульсов с частотой 160 Гц
+    звучала как дребезг; хруст гальки реже (35-47 щелчков вместо 70-102), мягче (щелчки
+    3-8 мс, 700-2800 Гц вместо 2-6 мс, 900-4500 Гц) и тише (0.12 вместо 0.3); реверберация
+    0.08 вместо 0.18 и срез выше 3 кГц; основной тон удара 55-67 Гц вместо 34-40 Гц, ниже
+    40 Гц срезано: самый низкий гул на обычных колонках дребезжит, а не звучит."""
     seconds = 0.9
     old_length = int(seconds * RATE)
     rng.normal(0, 1, old_length)
@@ -216,37 +222,27 @@ def stomp(variant, metallic=1.0):
     rng.normal(0, 1, int(0.3 * 2 * RATE))
     t = time(seconds)
     raw = step_rng.normal(0, 1, len(t))
-    # мягкая постановка ноги (28.11.2026, вторая правка): нарастание 25 мс вместо 6, короче
-    # гул, без «щелчка» высоты - не похоже на нарочитый топот
-    thud = np.sin(2 * np.pi * (34 + variant * 2 + 8 * np.exp(-t * 12)) * t) * envelope(seconds, 0.025, 0.16)
-    impact = band(raw, 25, 150, 3) * envelope(seconds, 0.02, 0.1)
-    # хруст гальки: короткие щелчки зёрен, гуще в начале шага
+    thud = np.sin(2 * np.pi * (55 + variant * 3 + 10 * np.exp(-t * 12)) * t) * envelope(seconds, 0.03, 0.14)
+    impact = band(raw, 40, 200, 3) * envelope(seconds, 0.025, 0.09)
+    # хруст гальки: редкие мягкие щелчки зёрен в начале шага
     crunch = np.zeros_like(t)
-    grains = 70 + variant * 8
+    grains = 35 + variant * 4
     for _ in range(grains):
-        start = int((0.008 + step_rng.exponential(0.06)) * RATE)
+        start = int((0.01 + step_rng.exponential(0.05)) * RATE)
         if start >= len(t) - 200:
             continue
-        click_length = int(step_rng.uniform(0.002, 0.006) * RATE)
-        click = step_rng.normal(0, 1, click_length) * np.exp(-np.arange(click_length) / (click_length / 4))
-        crunch[start:start + click_length] += click * step_rng.uniform(0.2, 1.0) * np.exp(-start / RATE / 0.12)
-    crunch = band(crunch, 900, 4500)
+        click_length = int(step_rng.uniform(0.003, 0.008) * RATE)
+        click = step_rng.normal(0, 1, click_length) * np.hanning(click_length)
+        crunch[start:start + click_length] += click * step_rng.uniform(0.2, 1.0) * np.exp(-start / RATE / 0.1)
+    crunch = band(crunch, 700, 2800)
     # шорох песка
-    sand = band(raw, 500, 2200) * np.exp(-((t - 0.06) / 0.07) ** 2)
-    # скрип: камешки трутся под весом робота, прерывистые толчки около 160 Гц
-    creak = np.zeros_like(t)
-    position = 0.07 + variant * 0.01
-    while position < 0.2:
-        start = int(position * RATE)
-        pulse = resonator(0.02, [820 + variant * 40, 1450], 0.004, generator=step_rng)
-        creak[start:start + len(pulse)] += pulse[:len(creak) - start] * np.exp(-((position - 0.13) / 0.05) ** 2)
-        position += (1 / 160) * step_rng.uniform(0.7, 1.3)
+    sand = band(raw, 400, 1800) * np.exp(-((t - 0.06) / 0.07) ** 2)
     clank = np.zeros_like(t)
     if metallic > 1:
         clank = np.sin(2 * np.pi * (240 + variant * 15) * t) * np.exp(-t / 0.08) * (metallic - 1)
-    body = band(mix(thud * 1.5, impact, clank * 0.3), 20, 450)
-    sound = mix(body, crunch * 0.3, sand * 0.08, creak * 0.065)
-    return reverb(sound, 0.25, 0.18, step_rng)
+    body = band(mix(thud * 1.5, impact, clank * 0.3), 40, 450, 3)
+    sound = mix(body, crunch * 0.12, sand * 0.05)
+    return band(reverb(sound, 0.25, 0.08, step_rng), 0, 3000)
 
 
 def bubble(seconds, frequency, rise):
