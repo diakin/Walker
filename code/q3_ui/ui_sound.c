@@ -55,6 +55,17 @@ static const char *category_cvars[SOUND_CATEGORIES] = {
 static const char *category_names[SOUND_CATEGORIES] = {
 	"Weapons Fire:", "Explosions, Hits:", "Footsteps:", "Signals, Voice:", "Other Sounds:"
 };
+// WALKER (29.11.2026): при движении ползунка звучит пример его группы
+static const char *category_samples[SOUND_CATEGORIES] = {
+	"sound/weapons/robot/osa.wav", "sound/weapons/rocket/rocklx1a.wav", "sound/player/footsteps/mech1.wav",
+	"sound/feedback/hit.wav", "sound/player/walker/pain50_1.wav"
+};
+static sfxHandle_t category_sounds[SOUND_CATEGORIES];
+
+// WALKER (29.11.2026): тембр - s_bass, s_treble, -12..+12 дБ; ползунок -6..6 по 2 дБ
+#define ID_BASS				24
+#define ID_TREBLE			25
+#define TONE_STEP_DB		2
 
 
 static const char *quality_items[] = {
@@ -76,6 +87,8 @@ typedef struct {
 	menuslider_s		sfxvolume;
 	menuslider_s		musicvolume;
 	menuslider_s		category[SOUND_CATEGORIES];
+	menuslider_s		bass;
+	menuslider_s		treble;
 	menulist_s			quality;
 //	menuradiobutton_s	a3d;
 
@@ -100,6 +113,7 @@ static void UI_SoundOptionsMenu_Event( void* ptr, int event ) {
 	category = ((menucommon_s*)ptr)->id - ID_CATEGORY;
 	if ( category >= 0 && category < SOUND_CATEGORIES ) {
 		trap_Cvar_SetValue( category_cvars[category], soundOptionsInfo.category[category].curvalue / 10 );
+		trap_S_StartLocalSound( category_sounds[category], CHAN_LOCAL_SOUND );
 		return;
 	}
 
@@ -124,6 +138,17 @@ static void UI_SoundOptionsMenu_Event( void* ptr, int event ) {
 
 	case ID_EFFECTSVOLUME:
 		trap_Cvar_SetValue( "s_volume", soundOptionsInfo.sfxvolume.curvalue / 10 );
+		trap_S_StartLocalSound( category_sounds[0], CHAN_LOCAL_SOUND );
+		break;
+
+	case ID_BASS:		// низкие слышнее во взрыве, высокие - в выстреле
+		trap_Cvar_SetValue( "s_bass", soundOptionsInfo.bass.curvalue * TONE_STEP_DB );
+		trap_S_StartLocalSound( category_sounds[1], CHAN_LOCAL_SOUND );
+		break;
+
+	case ID_TREBLE:
+		trap_Cvar_SetValue( "s_treble", soundOptionsInfo.treble.curvalue * TONE_STEP_DB );
+		trap_S_StartLocalSound( category_sounds[0], CHAN_LOCAL_SOUND );
 		break;
 
 	case ID_MUSICVOLUME:
@@ -239,7 +264,7 @@ static void UI_SoundOptionsMenu_Init( void ) {
 	soundOptionsInfo.network.style				= UI_RIGHT;
 	soundOptionsInfo.network.color				= color_red;
 
-	y = 240 - 4 * (BIGCHAR_HEIGHT + 2);
+	y = 240 - 5 * (BIGCHAR_HEIGHT + 2);
 	soundOptionsInfo.sfxvolume.generic.type		= MTYPE_SLIDER;
 	soundOptionsInfo.sfxvolume.generic.name		= "Effects Volume:";
 	soundOptionsInfo.sfxvolume.generic.flags	= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
@@ -273,6 +298,28 @@ static void UI_SoundOptionsMenu_Init( void ) {
 		soundOptionsInfo.category[category].minvalue			= 0;
 		soundOptionsInfo.category[category].maxvalue			= 20;
 	}
+
+	y += BIGCHAR_HEIGHT+2;
+	soundOptionsInfo.bass.generic.type			= MTYPE_SLIDER;
+	soundOptionsInfo.bass.generic.name			= "Bass:";
+	soundOptionsInfo.bass.generic.flags			= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	soundOptionsInfo.bass.generic.callback		= UI_SoundOptionsMenu_Event;
+	soundOptionsInfo.bass.generic.id			= ID_BASS;
+	soundOptionsInfo.bass.generic.x				= 400;
+	soundOptionsInfo.bass.generic.y				= y;
+	soundOptionsInfo.bass.minvalue				= -6;
+	soundOptionsInfo.bass.maxvalue				= 6;
+
+	y += BIGCHAR_HEIGHT+2;
+	soundOptionsInfo.treble.generic.type		= MTYPE_SLIDER;
+	soundOptionsInfo.treble.generic.name		= "Treble:";
+	soundOptionsInfo.treble.generic.flags		= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	soundOptionsInfo.treble.generic.callback	= UI_SoundOptionsMenu_Event;
+	soundOptionsInfo.treble.generic.id			= ID_TREBLE;
+	soundOptionsInfo.treble.generic.x			= 400;
+	soundOptionsInfo.treble.generic.y			= y;
+	soundOptionsInfo.treble.minvalue			= -6;
+	soundOptionsInfo.treble.maxvalue			= 6;
 
 	y += BIGCHAR_HEIGHT+2;
 	soundOptionsInfo.quality.generic.type		= MTYPE_SPINCONTROL;
@@ -316,6 +363,8 @@ static void UI_SoundOptionsMenu_Init( void ) {
 	for ( category = 0; category < SOUND_CATEGORIES; category++ ) {
 		Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.category[category] );
 	}
+	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.bass );
+	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.treble );
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.quality );
 //	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.a3d );
 	Menu_AddItem( &soundOptionsInfo.menu, ( void * ) &soundOptionsInfo.back );
@@ -325,6 +374,8 @@ static void UI_SoundOptionsMenu_Init( void ) {
 	for ( category = 0; category < SOUND_CATEGORIES; category++ ) {
 		soundOptionsInfo.category[category].curvalue = trap_Cvar_VariableValue( category_cvars[category] ) * 10;
 	}
+	soundOptionsInfo.bass.curvalue = trap_Cvar_VariableValue( "s_bass" ) / TONE_STEP_DB;
+	soundOptionsInfo.treble.curvalue = trap_Cvar_VariableValue( "s_treble" ) / TONE_STEP_DB;
 	soundOptionsInfo.quality.curvalue = !trap_Cvar_VariableValue( "s_compression" );
 //	soundOptionsInfo.a3d.curvalue = (int)trap_Cvar_VariableValue( "s_usingA3D" );
 }
@@ -336,6 +387,11 @@ UI_SoundOptionsMenu_Cache
 ===============
 */
 void UI_SoundOptionsMenu_Cache( void ) {
+	int		category;
+
+	for ( category = 0; category < SOUND_CATEGORIES; category++ ) {
+		category_sounds[category] = trap_S_RegisterSound( category_samples[category], qfalse );
+	}
 	trap_R_RegisterShaderNoMip( ART_FRAMEL );
 	trap_R_RegisterShaderNoMip( ART_FRAMER );
 	trap_R_RegisterShaderNoMip( ART_BACK0 );

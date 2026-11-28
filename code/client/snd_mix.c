@@ -559,6 +559,130 @@ void S_PaintChannelFromMuLaw( channel_t *ch, sfx_t *sc, int count, int sampleOff
 S_PaintChannels
 ===================
 */
+/*
+===================
+S_ToneControl
+
+WALKER (29.11.2026): регулировка тембра в меню SOUND (s_bass, s_treble: -12..+12 дБ, 0 -
+выключено). Два полочных фильтра второго порядка (формулы RBJ Audio EQ Cookbook, крутизна
+S = 1) на всю смесь перед выводом: низкие - полка ниже 250 Гц, высокие - выше 3500 Гц.
+Состояние фильтров хранится между кусками смеси (каждый отсчёт смешивается один раз,
+s_paintedtime растёт). При 0 и 0 не тратит ничего.
+===================
+*/
+#define TONE_BASS_HZ	250.0f
+#define TONE_TREBLE_HZ	3500.0f
+#define TONE_LIMIT_DB	12.0f
+
+typedef struct {
+	float	b0, b1, b2, a1, a2;
+	float	x1[2], x2[2], y1[2], y2[2];		// по каналу: левый, правый
+} toneFilter_t;
+
+static toneFilter_t	s_bassFilter, s_trebleFilter;
+static float		s_toneBass = 0, s_toneTreble = 0;
+static int			s_toneSpeed = 0;
+
+static float S_ToneClamp( float gain ) {
+	if ( gain > TONE_LIMIT_DB ) {
+		return TONE_LIMIT_DB;
+	}
+	if ( gain < -TONE_LIMIT_DB ) {
+		return -TONE_LIMIT_DB;
+	}
+	return gain;
+}
+
+static void S_ToneShelf( toneFilter_t *filter, float frequency, float gain, qboolean high ) {
+	float	amplitude = pow( 10.0f, gain / 40.0f );
+	float	omega = 2.0f * M_PI * frequency / dma.speed;
+	float	cosine = cos( omega );
+	float	alpha = sin( omega ) / 2.0f * sqrt( 2.0f );		// S = 1
+	float	root = 2.0f * sqrt( amplitude ) * alpha;
+	float	a0;
+	float	plus = amplitude + 1, minus = amplitude - 1;
+
+	if ( high ) {
+		filter->b0 = amplitude * ( plus + minus * cosine + root );
+		filter->b1 = -2 * amplitude * ( minus + plus * cosine );
+		filter->b2 = amplitude * ( plus + minus * cosine - root );
+		a0 = plus - minus * cosine + root;
+		filter->a1 = 2 * ( minus - plus * cosine );
+		filter->a2 = plus - minus * cosine - root;
+	} else {
+		filter->b0 = amplitude * ( plus - minus * cosine + root );
+		filter->b1 = 2 * amplitude * ( minus - plus * cosine );
+		filter->b2 = amplitude * ( plus - minus * cosine - root );
+		a0 = plus + minus * cosine + root;
+		filter->a1 = -2 * ( minus + plus * cosine );
+		filter->a2 = plus + minus * cosine - root;
+	}
+	filter->b0 /= a0; filter->b1 /= a0; filter->b2 /= a0;
+	filter->a1 /= a0; filter->a2 /= a0;
+}
+
+static float S_ToneStep( toneFilter_t *filter, int channel, float input ) {
+	float	output = filter->b0 * input + filter->b1 * filter->x1[channel] + filter->b2 * filter->x2[channel]
+		- filter->a1 * filter->y1[channel] - filter->a2 * filter->y2[channel];
+
+	if ( output > -1e-6f && output < 1e-6f ) {
+		output = 0;			// без денормализованных чисел в тишине (медленно на старых процессорах)
+	}
+	filter->x2[channel] = filter->x1[channel];
+	filter->x1[channel] = input;
+	filter->y2[channel] = filter->y1[channel];
+	filter->y1[channel] = output;
+	return output;
+}
+
+static int S_ToneSample( float value ) {
+	if ( value > 2147483000.0f ) {
+		return 2147483000;
+	}
+	if ( value < -2147483000.0f ) {
+		return -2147483000;
+	}
+	return (int)value;
+}
+
+void S_ToneControl( int count ) {
+	float	bass, treble;
+	int		i;
+	qboolean	useBass, useTreble;
+
+	if ( !s_bass || !s_treble || count <= 0 || dma.speed <= 0 ) {
+		return;
+	}
+	bass = S_ToneClamp( s_bass->value );
+	treble = S_ToneClamp( s_treble->value );
+	if ( bass != s_toneBass || treble != s_toneTreble || dma.speed != s_toneSpeed ) {
+		S_ToneShelf( &s_bassFilter, TONE_BASS_HZ, bass, qfalse );
+		S_ToneShelf( &s_trebleFilter, TONE_TREBLE_HZ, treble, qtrue );
+		s_toneBass = bass;
+		s_toneTreble = treble;
+		s_toneSpeed = dma.speed;
+	}
+	useBass = ( bass != 0 );
+	useTreble = ( treble != 0 );
+	if ( !useBass && !useTreble ) {
+		return;
+	}
+	for ( i = 0; i < count; i++ ) {
+		float	left = paintbuffer[i].left, right = paintbuffer[i].right;
+
+		if ( useBass ) {
+			left = S_ToneStep( &s_bassFilter, 0, left );
+			right = S_ToneStep( &s_bassFilter, 1, right );
+		}
+		if ( useTreble ) {
+			left = S_ToneStep( &s_trebleFilter, 0, left );
+			right = S_ToneStep( &s_trebleFilter, 1, right );
+		}
+		paintbuffer[i].left = S_ToneSample( left );
+		paintbuffer[i].right = S_ToneSample( right );
+	}
+}
+
 void S_PaintChannels( int endtime ) {
 	int 	i;
 	int 	end;
@@ -673,6 +797,9 @@ void S_PaintChannels( int endtime ) {
 				}
 			} while ( ltime < end);
 		}
+
+		// WALKER: тембр (низкие и высокие частоты) поверх всей смеси
+		S_ToneControl( end - s_paintedtime );
 
 		// transfer out according to DMA format
 		S_TransferPaintBuffer( end );

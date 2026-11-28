@@ -96,6 +96,8 @@ cvar_t		*s_mixPreStep;
 cvar_t		*s_musicVolume;
 cvar_t		*s_separation;
 cvar_t		*s_doppler;
+cvar_t		*s_bass;
+cvar_t		*s_treble;
 
 // WALKER (28.11.2026): громкость по группам звуков (настройки SOUND в меню). Группа звука
 // определяется по пути файла при регистрации; ползунок 0..2 умножается на базовую громкость
@@ -221,6 +223,8 @@ void S_Init( void ) {
 	for ( i = 0; i < SOUND_CATEGORY_COUNT; i++ ) {
 		s_categoryVolume[i] = Cvar_Get( s_categoryCvarNames[i], "1", CVAR_ARCHIVE );
 	}
+	s_bass = Cvar_Get( "s_bass", "0", CVAR_ARCHIVE );
+	s_treble = Cvar_Get( "s_treble", "0", CVAR_ARCHIVE );
 
 	cv = Cvar_Get ("s_initsound", "1", 0);
 	if ( !cv->integer ) {

@@ -163,6 +163,8 @@ extern cvar_t	*s_show;
 extern cvar_t	*s_mixahead;
 
 extern cvar_t	*s_testsound;
+extern cvar_t	*s_bass;			// WALKER: тембр, низкие частоты, дБ
+extern cvar_t	*s_treble;			// WALKER: тембр, высокие частоты, дБ
 extern cvar_t	*s_separation;
 
 qboolean S_LoadSound( sfx_t *sfx );
