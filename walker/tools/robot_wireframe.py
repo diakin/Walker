@@ -37,6 +37,7 @@ METRES_PER_UNIT = 14 / 5
 GROUP_COLOURS = {
     'legs': (60, 110, 40), 'pelvis': (150, 110, 20), 'torso': (40, 80, 150),
     'cockpit': (190, 40, 40), 'hydraulics': (220, 110, 0),
+    'details': (200, 0, 170),       # узлы detail_*: мелкие детали модернизации (STRIZH, 29.11.2026)
 }
 HYDRAULIC_MATERIALS = {'chrome', 'hydraulic_blue'}
 
@@ -79,6 +80,8 @@ def world_matrices(document, binary, clip):
 
 def node_group(document, parent, index, part, material):
     names = [node.get('name', '') for node in document['nodes']]
+    if names[index].startswith('detail'):
+        return 'details'
     if material in HYDRAULIC_MATERIALS or names[index].startswith(('ankle_actuator', 'knee_actuator')):
         return 'hydraulics'
     if part == 'upper':
@@ -308,7 +311,8 @@ def main():
     size = high - low
     centre = (low + high) / 2
     # 29.11.2026: шесть видов; вид сзади и вид камеры игры (сзади-сверху) - так робота видят в бою
-    width, height = 2100, 1250
+    scale = float(os.environ.get('WIREFRAME_SCALE', '1'))      # крупнее: WIREFRAME_SCALE=2
+    width, height = int(2100 * scale), int(1250 * scale)
     image = Image.new('RGB', (width, height), (250, 250, 247))
     span = max(size) * 0.9
     ground = [((low[0] - span * 0.3, 0, z_value), (high[0] + span * 0.3, 0, z_value)) for z_value in np.linspace(low[2] - span * 0.3, high[2] + span * 0.3, 10)] + \

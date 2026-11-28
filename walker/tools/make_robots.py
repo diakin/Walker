@@ -354,6 +354,10 @@ class Legs:
             hip = Node(f'hip_{name}', (0, sign * spec['hip_y'], 0), spec['thigh_part'](sign), self.pelvis)
             knee = Node(f'knee_{name}', (0, 0, -spec['thigh']), spec['shin_part'](sign), hip)
             ankle = Node(f'ankle_{name}', (0, 0, -spec['shin']), spec['foot_part'](sign), knee)
+            # мелкие детали ног (STRIZH, 29.11.2026): узлы detail_*, неподвижные внутри сустава
+            for joint, key in ((hip, 'thigh_detail'), (knee, 'shin_detail'), (ankle, 'foot_detail')):
+                if spec.get(key):
+                    Node(f'detail_{key.split("_")[0]}_{name}', (0, 0, 0), spec[key](sign), joint)
             self.legs.append((hip, knee, ankle, sign))
 
     def pose(self, pelvis_offset, pelvis_rotation, feet, foot_pitch=(0.0, 0.0)):
@@ -495,6 +499,118 @@ def torso_animations(root, body):
     return [(name, len(poses_of[name])) for name in order]
 
 
+# ================================================================ STRIZH: мелкие детали
+
+# 29.11.2026: модернизация STRIZH, этап 2 (черновик для согласования, DEVELOPMENT.md). У
+# каждой детали есть назначение - она обслуживает систему робота; детали собраны у двигателя,
+# суставов, кабины и оружия, между ними гладкая броня. Мелочь (люк двигателя, замки, сетки,
+# трафареты, номер) - не геометрией, а рельефом при запекании. Детали - отдельные узлы
+# detail_* (проволочная модель рисует их своим цветом). Координаты - единицы Quake в системе
+# своего узла: X вперёд, Y влево, Z вверх.
+STRIZH_DETAILS = True
+
+
+def petals(part, material, centre, x_start, x_end, radius_start, radius_end, count=8, thickness=0.22):
+    """лепестки регулируемого сопла: кольцо трапеций вокруг оси X (сопло смотрит назад)."""
+    centre = np.asarray(centre, dtype=float)
+    width = 2 * math.pi / count * 0.82
+    for index in range(count):
+        middle = 2 * math.pi * index / count
+        points = []
+        for x_value, radius in ((x_start, radius_start), (x_end, radius_end)):
+            for angle in (middle - width / 2, middle + width / 2):
+                for offset in (0.0, thickness):
+                    distance = radius + offset
+                    points.append((x_value, centre[1] + math.cos(angle) * distance, centre[2] + math.sin(angle) * distance))
+        hull(part, material, points)
+
+
+def rung(part, material, x_value, y_value, z_value, outward, width=1.6, depth=0.7):
+    """скоба-ступенька: перекладина и две стойки к борту (outward - +1 влево, -1 вправо)."""
+    tip = y_value + outward * depth
+    cylinder(part, material, (x_value - width / 2, tip, z_value), (x_value + width / 2, tip, z_value), 0.18, 5, caps=False)
+    for end in (-1, 1):
+        cylinder(part, material, (x_value + end * width / 2, y_value, z_value), (x_value + end * width / 2, tip, z_value), 0.18, 5, caps=False)
+
+
+def strizh_details():
+    """детали STRIZH: {узел: Part} для корпуса и кабины, функции (sign) -> Part для ног."""
+    body = Part()
+    # корма: лепестки сопел (при рывке будут раскрываться), козырёк над соплами от пламени,
+    # горловина топлива рывка справа, габаритные огни, камера заднего вида
+    for sign in (1, -1):
+        petals(body, 'dark', (0, sign * 3, 8), -15.5, -16.9, 2.55, 2.25)
+    hull(body, 'metal', [(-13.9, -5.4, 10.9), (-13.9, 5.4, 10.9), (-16.6, -5.0, 10.9), (-16.6, 5.0, 10.9),
+                         (-13.9, -5.4, 11.5), (-13.9, 5.4, 11.5), (-16.4, -4.8, 11.3), (-16.4, 4.8, 11.3)])
+    cylinder(body, 'dark', (-11.5, -5.4, 10.4), (-11.5, -6.2, 10.4), 0.9, 10)
+    cylinder(body, 'accent', (-11.5, -6.2, 10.4), (-11.5, -6.45, 10.4), 1.05, 10)
+    box(body, 'dark', (-11.5, -6.5, 10.4), (0.5, 0.2, 1.3))                          # барашек крышки
+    for sign in (1, -1):
+        box(body, 'dark', (-14.1, sign * 4.7, 12.1), (0.4, 1.1, 0.7), bevel=0.1)
+        box(body, 'indicator_red', (-14.35, sign * 4.7, 12.1), (0.12, 0.8, 0.45))
+    box(body, 'dark', (-14.25, 0, 12.2), (0.6, 1.2, 0.9), bevel=0.15)
+    cylinder(body, 'glass', (-14.55, 0, 12.2), (-14.75, 0, 12.2), 0.32, 8)
+    # крыша: четыре проушины для крана
+    for x_value in (-7.6, 6.6):
+        for sign in (1, -1):
+            box(body, 'metal', (x_value, sign * 4.9, 13.75), (1.2, 0.9, 0.5), bevel=0.15)
+            cylinder(body, 'metal', (x_value, sign * 4.75, 14.6), (x_value, sign * 5.05, 14.6), 0.65, 8)
+    # левый борт: скобы-ступени от таза к кабине и поручень по верхней кромке
+    for index, z_value in enumerate((4.0, 6.6, 9.2, 11.8)):
+        rung(body, 'accent', -9.6 + index * 0.3, 7.3 - index * 0.38, z_value, 1)
+    cylinder(body, 'accent', (-8.0, 6.4, 15.2), (3.5, 6.4, 15.2), 0.2, 5)
+    for x_value in (-8.0, -2.2, 3.5):
+        cylinder(body, 'accent', (x_value, 6.2, 13.4), (x_value, 6.4, 15.2), 0.18, 5, caps=False)
+    # купол связи у основания антенны (антенна слева, купол справа)
+    cylinder(body, 'dark', (-7.3, -5.0, 13.5), (-7.3, -5.0, 14.6), 1.2, 10, radius_end=0.7)
+    # фары под носом
+    for sign in (1, -1):
+        cylinder(body, 'dark', (12.9, sign * 2.2, 6.6), (14.2, sign * 2.2, 6.6), 0.85, 10)
+        cylinder(body, 'lamp', (14.2, sign * 2.2, 6.6), (14.35, sign * 2.2, 6.6), 0.65, 10)
+    # дымовые гранатомёты: по три трубки на верхних кромках бортов, вверх-наружу-вперёд
+    for sign in (1, -1):
+        box(body, 'dark', (4.2, sign * 6.0, 12.9), (3.8, 1.3, 0.8), bevel=0.2)
+        for x_value in (3.0, 4.2, 5.4):
+            cylinder(body, 'dark', (x_value, sign * 6.1, 13.1), (x_value + 0.5, sign * 7.1, 14.5), 0.45, 8)
+    # правый борт за воздухозаборником: ящик ЗИП с двумя замками
+    box(body, 'paint', (-7.0, -7.7, 6.4), (3.8, 1.2, 3.0), bevel=0.3)
+    for x_value in (-8.2, -5.8):
+        box(body, 'accent', (x_value, -8.35, 6.9), (0.5, 0.15, 0.9))
+
+    head = Part()
+    # прожектор на крыше кабины
+    box(head, 'dark', (0.5, 0, 4.4), (1.0, 1.0, 0.6), bevel=0.15)
+    cylinder(head, 'dark', (0.0, 0, 5.1), (1.8, 0, 5.1), 0.7, 10)
+    cylinder(head, 'lamp', (1.8, 0, 5.1), (1.95, 0, 5.1), 0.55, 10)
+
+    def thigh(sign):
+        part = Part()
+        # гидролиния: от поворотного штуцера на оси бедра к верху гидроцилиндра, хомуты
+        cylinder(part, 'dark', (-1.6, 1.9 * sign, 1.6), (-2.6, 1.2 * sign, -1.2), 0.35, 6)
+        cylinder(part, 'dark', (-2.6, 1.2 * sign, -1.2), (-2.6, 0.9 * sign, -2.8), 0.35, 6)
+        for z_value in (-0.2, -2.2):
+            cylinder(part, 'metal', (-2.45, 1.3 * sign, z_value + 0.25), (-2.55, 1.15 * sign, z_value - 0.25), 0.5, 6)
+        return part
+
+    def shin(sign):
+        part = Part()
+        # пыльник (гофра) на штоке голени
+        for index in range(4):
+            z_value = -4.2 - index * 0.45
+            cylinder(part, 'dark', (-1.98, 0, z_value), (-1.97, 0, z_value - 0.45), 1.1 if index % 2 == 0 else 0.85, 8,
+                     radius_end=0.85 if index % 2 == 0 else 1.1)
+        return part
+
+    def foot(sign):
+        part = Part()
+        # отбойник на шпоре с амортизатором
+        box(part, 'dark', (-5.9, 0, -2.5), (0.8, 1.6, 1.0), bevel=0.2)
+        cylinder(part, 'metal', (-2.6, 0, -0.9), (-5.3, 0, -2.2), 0.35, 6)
+        return part
+
+    return {'body': body, 'head': head}, thigh, shin, foot
+
+
 # ================================================================ STRIZH
 
 def strizh():
@@ -553,6 +669,8 @@ def strizh():
     spec = dict(hip_z=2.0, hip_y=8.5, torso_z=4.0, thigh=18.0, shin=17.0, ankle_height=3.2, knee_forward=False,
                 lift=7.0, bob=1.2, sway=0.03, crouch=5.0,
                 pelvis_part=pelvis, thigh_part=thigh, shin_part=shin, foot_part=foot)
+    if STRIZH_DETAILS:
+        detail_parts, spec['thigh_detail'], spec['shin_detail'], spec['foot_detail'] = strizh_details()
 
     upper_root = Node('upper_root')
     body = Part()
@@ -590,6 +708,8 @@ def strizh():
     cylinder(body, 'dark', (1.5, 8, 8.5), (1.5, 11.8, 8.5), 1.9, 10)
     hull(body, 'paint', [(-2, 8.2, 11), (6, 8.2, 11), (-1, 11.6, 12.6), (4, 11.6, 12.6), (-2, 8.2, 13.2), (5, 8.2, 13.2)])
     body_node = Node('torso', (0, 0, 0), body, upper_root)
+    if STRIZH_DETAILS:
+        Node('detail_body', (0, 0, 0), detail_parts['body'], body_node)
     Node('tag_head', (4.5, 0, 14.4), None, body_node)
     Node('tag_weapon1', (1.5, -13.0, 8.5), None, body_node)
     Node('tag_weapon2', (1.5, 12.2, 8.5), None, body_node)
@@ -605,7 +725,9 @@ def strizh():
     for sign in (1, -1):
         cylinder(head, 'dark', (1, sign * 3.2, 2.2), (1, sign * 4.4, 2.2), 1.2, 8)
         cylinder(head, 'glow', (1, sign * 4.4, 2.2), (1, sign * 4.6, 2.2), 0.7, 8)
-    Node('head', (0, 0, 0), head, head_root)
+    head_node = Node('head', (0, 0, 0), head, head_root)
+    if STRIZH_DETAILS:
+        Node('detail_head', (0, 0, 0), detail_parts['head'], head_node)
     Node('tag_head', (0, 0, 0), None, head_root)
     palette = {'default': ((198, 202, 204), (236, 118, 30)),
                'red': ((196, 48, 38), (238, 206, 86)),
@@ -857,7 +979,8 @@ def icon_image(letter, color):
     return image
 
 
-ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': (120, 230, 255), 'glass': (26, 42, 56)}
+ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': (120, 230, 255), 'glass': (26, 42, 56),
+                         'lamp': (255, 242, 214), 'indicator_red': (255, 46, 34)}     # фары и габариты STRIZH (29.11.2026)
 
 
 def write_robot_materials(name, folder, palette, part_materials):
@@ -872,7 +995,7 @@ def write_robot_materials(name, folder, palette, part_materials):
                 os.path.join(folder, f'{material}_{scheme}.jpg'), quality=90)
             shader = f'models/players/{name}/{material}_{scheme}'
             image = f'{shader}.jpg'
-            if material == 'glow':
+            if material in ('glow', 'lamp', 'indicator_red'):
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen identity\n\t}}\n'
             else:
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen lightingDiffuse\n\t}}\n'
