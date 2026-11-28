@@ -1087,6 +1087,17 @@ UI_Init
 void UI_Init( void ) {
 	UI_RegisterCvars();
 
+	// WALKER (29.11.2026): default.cfg used to set g_speed 110 - twice the normal speed of the
+	// menu (Robot Speed 100% = 55, 1 m = 5 units: K7 at 40 km/h = 55.6 units a second). The
+	// value is archived, so old q3config.cfg files keep it: once, 110 becomes 55. Any other
+	// speed the player chose stays
+	if ( trap_Cvar_VariableValue( "ui_speedVersion" ) < 1 ) {
+		if ( trap_Cvar_VariableValue( "g_speed" ) == 110 ) {
+			trap_Cvar_Set( "g_speed", "55" );
+		}
+		trap_Cvar_Set( "ui_speedVersion", "1" );
+	}
+
 	// WALKER: keys = and -, keypad + and -: wk_tune in the battle (cg_consolecmds.c: the scale,
 	// with Shift the speed, with Ctrl the damage). Taken only when free or bound to the Quake
 	// sizeup / sizedown (the size of the view, not used in WALKER)

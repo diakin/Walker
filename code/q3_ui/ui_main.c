@@ -215,6 +215,7 @@ static cvarTable_t		cvarTable[] = {
 	{ &ui_server16, "server16", "", CVAR_ARCHIVE },
 	{ &ui_hangarAutoRotate, "ui_hangarAutoRotate", "1", CVAR_ARCHIVE },	// WALKER: hangar robot turns by itself
 	{ NULL, "ui_hangarLight", "1", CVAR_ARCHIVE },		// WALKER: hangar key light with shadows
+	{ NULL, "ui_speedVersion", "0", CVAR_ARCHIVE },		// WALKER: 1 - g_speed 110 of old configs moved to 55 (ui_atoms.c)
 	{ NULL, "ui_hangarKey", "1", CVAR_ARCHIVE },		// WALKER: hangar key light strength 0..2 (renderer, tr_light.c)
 	{ NULL, "ui_hangarAmbient", "0.28", CVAR_ARCHIVE },	// WALKER: hangar ambient light 0..1 (renderer, tr_light.c)
 	{ NULL, "ui_account", "", CVAR_ARCHIVE },			// WALKER: last pilot account
