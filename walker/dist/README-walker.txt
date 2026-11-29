@@ -541,6 +541,10 @@ Esc -> END BATTLE (TEST) (или команда cmd endbattle) завершае�
                       Новые материалы: canopy (стекло, свой шейдер с прозрачностью 0,2 и
                       отражением), blink_* (огни, мигают с разной частотой), screen, seat,
                       heat_metal
+  STRIZH тёмно-серый, старая краска по фотографиям (29.11.2026, make_paint_texture.py,
+                      bake_walker.py, make_robots.py): рисунок яркости, трещинки, ржавые точки
+                      и отслоения до грунта с двух снимков (textures/source) - на краске и
+                      металле, проекцией с трёх сторон; надписи светлой краской
   память игры 512 МБ (29.11.2026, qcommon/common.c, Makefile.mingw, make_basedata.py):
                       com_hunkMegs 512 (минимум и по умолчанию); Walker.exe собран с
                       --large-address-aware - иначе 32-битной игре не хватало адресного

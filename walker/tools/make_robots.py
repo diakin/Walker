@@ -1035,7 +1035,7 @@ def strizh():
     if STRIZH_DETAILS:
         Node('detail_head', (0, 0, 0), detail_parts['head'], head_node)
     Node('tag_head', (0, 0, 0), None, head_root)
-    palette = {'default': ((198, 202, 204), (236, 118, 30)),
+    palette = {'default': ((72, 74, 76), (236, 118, 30)),      # тёмно-серый с 29.11.2026 (был светло-серый)
                'red': ((196, 48, 38), (238, 206, 86)),
                'blue': ((44, 94, 198), (238, 206, 86))}
     return 'strizh', spec, upper_root, body_node, head_root, palette

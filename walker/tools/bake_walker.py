@@ -67,10 +67,11 @@ LIGHT_PAINT = (234, 232, 224)
 DARK_PAINT = (36, 36, 38)
 FIXED_DECALS = {
     'walker': [('upper', ['ИНВ.№', '50-458'], (-1.16, 0.12, -1.085), (-1.0, 0.0, 0.0), 0.22, LIGHT_PAINT)],
-    'strizh': [('upper', ['ГОРЮЧЕЕ'], (-0.393, 0.55, -0.821), (-1.0, 0.0, 0.0), 0.24, DARK_PAINT),
-               ('upper', ['21'], (-0.285, 1.17, -0.71), (-0.98, 0.2, 0.0), 0.17, DARK_PAINT),
-               ('upper', ['21'], (0.285, 1.17, -0.71), (0.98, 0.2, 0.0), 0.17, DARK_PAINT),
-               ('upper', 'HATCH', (0.0, 0.911, -0.82), (0.0, 1.0, 0.0), 0.42, DARK_PAINT)],
+    # STRIZH с 29.11.2026 тёмно-серый: надписи светлой краской
+    'strizh': [('upper', ['ГОРЮЧЕЕ'], (-0.393, 0.55, -0.821), (-1.0, 0.0, 0.0), 0.24, LIGHT_PAINT),
+               ('upper', ['21'], (-0.285, 1.17, -0.71), (-0.98, 0.2, 0.0), 0.17, LIGHT_PAINT),
+               ('upper', ['21'], (0.285, 1.17, -0.71), (0.98, 0.2, 0.0), 0.17, LIGHT_PAINT),
+               ('upper', 'HATCH', (0.0, 0.911, -0.82), (0.0, 1.0, 0.0), 0.42, LIGHT_PAINT)],
 }.get(ROBOT, [])
 
 # рельеф K7 (карта наклонов <часть>_bump.tga, 27.11.2026), единицы модели (1 = 14 единиц Quake)
@@ -89,6 +90,38 @@ BUMP_RANGE = 0.006          # наибольший наклон в карте: �
 # окраски команд ярче: краска (насыщенные пиксели нужного оттенка) насыщеннее и светлее,
 # металл и стекло (серые) не меняются; (диапазон оттенка 0..1, насыщенность x, яркость x)
 TEAM_PAINT = {'red': ((0.93, 0.06), 1.9, 1.35), 'blue': ((0.50, 0.70), 2.6, 1.45)}
+
+# старая краска по фотографиям (29.11.2026, make_paint_texture.py -> textures/paint_worn.png):
+# рисунок яркости, трещинки, ржавые точки и отслоения до грунта кладутся на краску и металл
+# трёхплоскостной проекцией (по положению точки, без швов развёртки), в двух масштабах
+PHOTO_PAINT = ROBOT in ('strizh',)
+PAINT_TEXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'textures', 'paint_worn.png')
+PAINT_TILES = ((1.0, 0.6), (0.4, 0.4))     # (размер плитки в единицах модели ~2,8 м, вес): крупнее
+                                          # настоящего - мельче атлас (350 текселей на единицу) не передаёт
+PAINT_DETAIL_GAIN = 0.5      # краска: яркость x (1 + gain * рисунок)
+METAL_DETAIL_GAIN = 0.25
+PRIMER_LIGHT = (126, 120, 128)  # грунт в отслоениях (серо-сиреневый, как на фотографии)
+RUST_COLOR = (108, 56, 28)
+
+
+def triplanar(image, position, normal, tile, offset):
+    """значения бесшовной картинки (высота x ширина x каналы, 0..1) в точках: три проекции
+    по осям, вес - нормаль в четвёртой степени."""
+    size = image.shape[0]
+    weight = np.abs(normal) ** 4
+    weight /= weight.sum(axis=1, keepdims=True) + 1e-9
+    result = np.zeros((len(position), image.shape[2]))
+    for axis, (first, second) in enumerate(((1, 2), (0, 2), (0, 1))):
+        coord_u = (position[:, first] / tile + offset[0] + axis * 0.37) * size
+        coord_v = (position[:, second] / tile + offset[1] + axis * 0.61) * size
+        col0 = np.floor(coord_u).astype(np.int64); row0 = np.floor(coord_v).astype(np.int64)
+        frac_u = (coord_u - col0)[:, None]; frac_v = (coord_v - row0)[:, None]
+        col0 %= size; row0 %= size
+        col1 = (col0 + 1) % size; row1 = (row0 + 1) % size
+        value = (image[row0, col0] * (1 - frac_u) * (1 - frac_v) + image[row0, col1] * frac_u * (1 - frac_v)
+                 + image[row1, col0] * (1 - frac_u) * frac_v + image[row1, col1] * frac_u * frac_v)
+        result += value * weight[:, axis:axis + 1]
+    return result
 
 
 def team_paint(image, scheme):
@@ -483,9 +516,30 @@ class Part:
         # пыль на горизонтальных поверхностях сверху
         self.dust = smoothstep(0.55, 0.95, normal[:, 1]) * (0.35 + 0.65 * fbm(position * 14.0 + 4.4, 3))
         self.grain = fbm(position * 120.0, 2) - 0.5
+        self.photo_masks()
         self.panel_masks(texel)
         self.detail_masks(texel, chip_noise, wide_noise)
         self.relief(texel, self.panel_gate)
+
+    def photo_masks(self):
+        """рисунок старой краски по фотографиям (PHOTO_PAINT): paint_detail - отклонение яркости
+        (около -1..1), paint_crack, paint_rust, paint_flake - 0..1."""
+        count = len(self.sample_position)
+        self.paint_detail = np.zeros(count); self.paint_crack = np.zeros(count)
+        self.paint_rust = np.zeros(count); self.paint_flake = np.zeros(count)
+        if not PHOTO_PAINT:
+            return
+        image = np.asarray(Image.open(PAINT_TEXTURE).convert('RGBA')).astype(np.float32) / 255
+        total = np.zeros((count, 4))
+        for index, (tile, weight) in enumerate(PAINT_TILES):
+            total += weight * triplanar(image, self.sample_position, self.sample_normal, tile, (0.13 * index, 0.29 * index))
+        total /= sum(weight for _, weight in PAINT_TILES)
+        self.paint_detail = (total[:, 0] - 0.5) * 255 / 42 / 2     # стандартное отклонение ~0.5
+        self.paint_rust = np.clip(total[:, 1] * 2.2, 0, 1)
+        self.paint_flake = np.clip(total[:, 2] * 2.2, 0, 1)
+        self.paint_crack = total[:, 3]
+        print(f'  {self.name}: photo paint, rust {np.mean(self.paint_rust > 0.5):.4f}, '
+              f'flake {np.mean(self.paint_flake > 0.5):.4f}, crack {np.mean(self.paint_crack > 0.5):.4f}')
 
     def detail_masks(self, texel, chip_noise, wide_noise):
         """крупные сколы, масло со штоков, копоть у дюз, надписи; без DETAILED - пусто."""
@@ -774,6 +828,9 @@ class Part:
         self.grille_shadow = grille * smoothstep(0.45, 0.95, louver)
         # сколы краски: до металла - на толщину краски ниже
         height -= PAINT_THICKNESS * np.clip(self.wear + self.chip_big, 0, 1) * painted
+        # старая краска (PHOTO_PAINT): шероховатость по рисунку, трещинки и отслоения ниже
+        height += 0.0007 * self.paint_detail * (painted | metal)
+        height -= PAINT_THICKNESS * np.clip(0.6 * self.paint_crack + self.paint_flake, 0, 1) * painted
         self.height = height * np.where(surface > 0, 1.0, 0.0)
         print(f'  {self.name}: relief, grille share {np.mean(grille > 0.5):.3f}, bolts {np.mean(self.bolt > 0.5):.4f}')
 
@@ -807,6 +864,16 @@ class Part:
         muted = gray + (color - gray) * 0.72
         paint_level = 0.97 if DETAILED else 0.9
         color = np.where(painted[:, None], muted * paint_level * (1 + 0.09 * self.panel_tone[:, None]), color)
+        # старая краска по фотографиям: рисунок яркости, трещинки, отслоения до грунта, ржавчина
+        if PHOTO_PAINT:
+            worn_metal = metal & ~np.isin(materials, list(HYDRAULIC))
+            gain = np.where(painted, PAINT_DETAIL_GAIN, np.where(worn_metal, METAL_DETAIL_GAIN, 0.0))
+            color = color * np.clip(1 + gain * self.paint_detail, 0.4, 1.8)[:, None]
+            color = color * (1 - 0.38 * self.paint_crack * painted)[:, None]
+            flake = (self.paint_flake * 0.85 * painted)[:, None]
+            color = color * (1 - flake) + np.array(PRIMER_LIGHT) * (0.9 + 0.2 * self.grain[:, None]) * flake
+            rust = (self.paint_rust * 0.9 * (painted | worn_metal))[:, None]
+            color = color * (1 - rust) + np.array(RUST_COLOR) * (0.8 + 0.4 * self.grain[:, None]) * rust
         # надписи и таблички - под износом: их тоже скалывает и пачкает
         decal = (self.decal_alpha * (painted | metal))[:, None]     # случайные - только на краске (flat), заданные - и на металле
         color = color * (1 - decal) + self.decal_color * decal
@@ -905,6 +972,7 @@ class Part:
         bare = np.where(painted, np.clip(self.wear + self.chip_big + self.scratch * 0.6 + self.edge_light * 0.25, 0, 1),
                         np.where(metal, np.clip(self.edge_light * 0.5 + self.scratch * 0.7, 0, 1), 0))
         gloss = np.clip(1.0 - 0.75 * np.clip(self.mud, 0, 1) - 0.5 * self.dust - 0.45 * self.crevice
+                        - 0.55 * self.paint_rust - 0.3 * self.paint_flake - 0.2 * self.paint_crack
                         - 0.35 * self.streaks - 0.6 * self.soot + 0.6 * self.oil + 0.5 * self.oil_film, 0.05, 1.99)
         wet = np.clip(self.oil + self.oil_film * 0.7, 0, 1)
         values = np.stack([bare * 255, gloss * 128, wet * 255], axis=1)
