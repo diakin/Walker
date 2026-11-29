@@ -511,12 +511,14 @@ def torso_animations(root, body):
 STRIZH_DETAILS = True
 
 
-def petals(part, material, centre, x_start, x_end, radius_start, radius_end, count=8, thickness=0.22):
-    """лепестки регулируемого сопла: кольцо трапеций вокруг оси X (сопло смотрит назад)."""
+def petals(part, material, centre, x_start, x_end, radius_start, radius_end, count=8, thickness=0.22,
+           coverage=0.82, phase=0.0):
+    """лепестки (створки) регулируемого сопла: кольцо трапеций вокруг оси X (сопло смотрит назад).
+    coverage - доля шага, занятая створкой (1.0 - вплотную), phase - сдвиг в шагах."""
     centre = np.asarray(centre, dtype=float)
-    width = 2 * math.pi / count * 0.82
+    width = 2 * math.pi / count * coverage
     for index in range(count):
-        middle = 2 * math.pi * index / count
+        middle = 2 * math.pi * (index + phase) / count
         points = []
         for x_value, radius in ((x_start, radius_start), (x_end, radius_end)):
             for angle in (middle - width / 2, middle + width / 2):
@@ -670,8 +672,13 @@ def nozzle(part, centre_y, centre_z, start_x=-13.8):
     for index in range(4):                                   # приводы лепестков
         angle = 2 * math.pi * (index + 0.5) / 4
         cylinder(part, 'metal', at(1.7, 3.05, angle), at(2.9, 3.0, angle), 0.2, 8)
-        cylinder(part, 'chrome', at(2.9, 3.0, angle), at(3.55, 2.86, angle), 0.11, rod_shader.ROD_MIN_SIDES)
-    petals(part, 'heat_metal', (0, centre_y, centre_z), start_x - 3.05, start_x - 4.35, 2.62, 2.32, count=12, thickness=0.18)
+        cylinder(part, 'chrome', at(2.9, 3.0, angle), at(3.6, 2.68, angle), 0.11, rod_shader.ROD_MIN_SIDES)   # до створок
+    # створки (29.11.2026, по образцу сопла Су-27): 24 основные вплотную, поверх стыков 24 узкие
+    # уплотнительные; конус сильнее прежнего (радиус 2,66 -> 2,16 на длине 1,6, было 2,62 -> 2,32 на 1,3)
+    flap_start, flap_end = start_x - 3.0, start_x - 4.6
+    petals(part, 'heat_metal', (0, centre_y, centre_z), flap_start, flap_end, 2.6, 2.1, count=24, thickness=0.09, coverage=1.0)
+    petals(part, 'heat_metal', (0, centre_y, centre_z), flap_start - 0.05, flap_end + 0.08, 2.69, 2.2, count=24, thickness=0.07,
+           coverage=0.5, phase=0.5)
     # раструб: снаружи металл цвета побежалости, ближе к горлу раскалён (светится)
     lathe(part, 'heat_metal', origin, axis, [(3.1, 2.46), (2.2, 2.2), (1.55, 1.88)], 24, inward=True)
     lathe(part, 'engine_glow', origin, axis, [(1.55, 1.88), (1.2, 1.72), (0.95, 1.6), (0.85, 1.2), (0.8, 0.6)], 24, inward=True)
@@ -1290,7 +1297,7 @@ ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': 
                          'chrome': (196, 198, 200), 'engine_glow': (236, 118, 52),    # шток и срезы сопел STRIZH
                          # 29.11.2026, проработка STRIZH: стёкла кабины и фар, раструб сопла цвета побежалости,
                          # кресло, экраны, мигающие огоньки
-                         'canopy': (40, 58, 70), 'heat_metal': (118, 108, 150), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
+                         'canopy': (40, 58, 70), 'heat_metal': (128, 124, 118), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
                          'blink_red': (255, 50, 40), 'blink_green': (70, 255, 110), 'blink_amber': (255, 176, 40),
                          'blink_blue': (80, 160, 255)}
 

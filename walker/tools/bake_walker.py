@@ -102,6 +102,9 @@ PAINT_DETAIL_GAIN = 0.5      # краска: яркость x (1 + gain * рис
 METAL_DETAIL_GAIN = 0.25
 PRIMER_LIGHT = (126, 120, 128)  # грунт в отслоениях (серо-сиреневый, как на фотографии)
 RUST_COLOR = (108, 56, 28)
+# цвета побежалости створок сопла (29.11.2026, по фотографии сопла Су-27): от серой стали через
+# соломенный и бронзовый к синему
+HEAT_TINTS = ((132, 128, 120), (150, 134, 98), (128, 98, 72), (96, 92, 118), (78, 96, 132), (120, 122, 124))
 
 
 def triplanar(image, position, normal, tile, offset):
@@ -864,6 +867,18 @@ class Part:
         muted = gray + (color - gray) * 0.72
         paint_level = 0.97 if DETAILED else 0.9
         color = np.where(painted[:, None], muted * paint_level * (1 + 0.09 * self.panel_tone[:, None]), color)
+        # металл сопла (heat_metal): цвета побежалости, как на створках Су-27 - соломенный, бронзовый,
+        # синий, серая сталь; полосами вдоль створок (вдоль оси сопла - glTF z), у каждой свой тон
+        heat = materials == 'heat_metal'
+        if np.any(heat):
+            stretched = self.sample_position[heat] * np.array([26.0, 26.0, 2.2])
+            tone = np.clip(fbm(stretched + 3.3, 3) * 1.35 - 0.18, 0, 0.999)
+            palette = np.array(HEAT_TINTS, float)
+            scaled = tone * (len(palette) - 1)
+            low = np.floor(scaled).astype(int); frac = (scaled - low)[:, None]
+            tint = palette[low] * (1 - frac) + palette[low + 1] * frac
+            streak = 0.85 + 0.3 * value_noise(self.sample_position[heat] * np.array([90.0, 90.0, 6.0]))
+            color[heat] = tint * streak[:, None]
         # старая краска по фотографиям: рисунок яркости, трещинки, отслоения до грунта, ржавчина
         if PHOTO_PAINT:
             worn_metal = metal & ~np.isin(materials, list(HYDRAULIC))
