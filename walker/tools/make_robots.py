@@ -1062,20 +1062,7 @@ def strizh_details():
     for x_value in (-8.0, -2.2, 3.5):
         cylinder(body, 'accent', (x_value, 6.2, 13.4), (x_value, 6.4, 15.2), 0.18, 8, caps=False)
     # ---- кабели: к пилонам оружия, от хребта к антенне, к голове
-    # 29.11.2026: кабели в синих металлических кожухах (точки - на поверхности: прежняя ось
-    # шланга минус радиус по нормали)
-    for sign in (1, -1):
-        bend = [(0, 0.3 * sign, 1.0), (0, 0.6 * sign, 0.8), (0, 0.9 * sign, 0.45), (0, 1.0 * sign, 0.1)]
-        for path, radius in (([(-1.0, sign * 6.6, 12.6), (-0.4, sign * 7.6, 12.2), (0.6, sign * 8.3, 11.6), (1.2, sign * 8.4, 10.9)], 0.26),
-                             ([(0.2, sign * 6.6, 12.9), (0.9, sign * 7.7, 12.4), (1.8, sign * 8.3, 11.8), (2.2, sign * 8.4, 11.0)], 0.2)):
-            normals = [np.asarray(normal) / np.linalg.norm(normal) for normal in bend]
-            hose_cover(body, [np.asarray(point) - normal * radius for point, normal in zip(path, normals)], normals,
-                       width=0.6, height=0.38)
-    for path in ([(-6.0, 1.8, 14.6), (-6.7, 3.6, 14.4), (-7.0, 5.0, 14.4)],
-                 [(1.6, -1.2, 15.0), (2.6, -1.4, 15.2), (3.6, -1.2, 14.9)],
-                 [(1.6, 1.2, 15.0), (2.6, 1.4, 15.2), (3.6, 1.2, 14.9)]):
-        hose_cover(body, [(x_value, y_value, z_value - 0.24) for x_value, y_value, z_value in path], (0, 0, 1),
-                   width=0.6, height=0.38)
+    # 29.11.2026: шланги и кабели убраны (29.11.2026 сняты и кожухи hose_cover())
     # ---- купол связи, фары, дымовые гранатомёты
     lathe(body, 'dark', (-7.3, -5.0, 13.5), (0, 0, 1), [(0.0, 1.3), (0.35, 1.3), (0.5, 1.15), (0.9, 0.95), (1.25, 0.55), (1.4, 0.0)], 16)
     for index in range(4):
@@ -1174,12 +1161,6 @@ def strizh_details():
 
     def thigh(sign):
         part = Part()
-        # шланги в синем металлическом кожухе по заднему краю бедра, повторяют вырез
-        # (наружная грань); от оси бедра до штуцера над коленом
-        face = (0.4 + 1.7) * sign
-        hose_cover(part, [(x_value, face, z_value) for x_value, z_value in
-                          ((-1.75, 1.45), (-2.3, -1.4), (-2.0, -3.8), (-1.4, -5.9), (-0.9, -7.8), (-0.8, -9.2))],
-                   (0, sign, 0), width=0.9, height=0.5)
         # колпак на наружном торце оси бедра с кольцом болтов (ось меньше - колпак меньше)
         lathe(part, 'metal', (0, 2.5 * sign, 0), (0, sign, 0), [(0.0, 1.95), (0.2, 1.95), (0.32, 1.6), (0.42, 1.0), (0.46, 0.0)], 20)
         for index in range(8):
@@ -1197,10 +1178,6 @@ def strizh_details():
             for index in range(6):
                 angle = 2 * math.pi * index / 6
                 bolt(part, (1.25 * math.cos(angle), 2.33 * end, 1.25 * math.sin(angle)), (0, end, 0), 0.12, 0.09)
-        # кожух шлангов по заднему краю стойки голени (наружная грань)
-        hose_cover(part, [(x_value, 1.35 * sign, z_value) for x_value, z_value in
-                          ((-1.7, -2.0), (-1.3, -4.0), (-0.8, -6.3), (-0.6, -8.4))],
-                   (0, sign, 0), width=0.7, height=0.4)
         for z_value in (-3.4, -6.0, -8.4):
             bolt(part, (2.45, 1.69, z_value), (0, 1, 0), 0.12, 0.09)
             bolt(part, (2.45, -1.69, z_value), (0, -1, 0), 0.12, 0.09)
