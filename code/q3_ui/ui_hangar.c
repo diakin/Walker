@@ -40,7 +40,8 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define ART_BAY_SELECTED	"menu/art/maps_selected"
 
 #define MAX_BAYS			ROBOT_HANGAR_SIZE
-#define MAX_CHOICES			6		// rows of the weapon list
+#define MAX_CHOICES			6		// cards of the weapon list
+#define MAX_CARDS			6		// WALKER 30.11.2026: cards of the horizontal list (weapons, storage, shop)
 
 #define ID_BACK				10
 #define ID_AUTOROTATE		12
@@ -55,8 +56,10 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define ID_SHOP_PREV		18
 #define ID_SHOP_NEXT		19
 #define ID_CHOOSE_BACK		20
+#define ID_STORAGE			24		// WALKER 30.11.2026: the robot storage list
+#define ID_SHOP				25		// the robot shop list
 #define ID_SLOT0			30
-#define ID_CHOICE0			40
+#define ID_CARD0			40
 #define ID_BAY0				60
 
 #define ZOOM_STEP			1.12f	// one wheel notch
@@ -69,16 +72,16 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define LIGHT_MAX_PITCH		88
 
 // light controls in the top left corner of the preview (with LIGHT: ON)
-#define LIGHTUI_X			( PREVIEW_X + 8 )
-#define LIGHTUI_Y			( PREVIEW_Y + 8 )
-#define LIGHTUI_W			84
-#define SLIDER_W			58
+#define LIGHTUI_X			( PREVIEW_X + 7 )
+#define LIGHTUI_Y			( PREVIEW_Y + 7 )
+#define LIGHTUI_W			64
+#define SLIDER_W			42
 #define SLIDER_H			4
 #define SLIDER_KEY_Y		( LIGHTUI_Y + 11 )
-#define SLIDER_AMBIENT_Y	( LIGHTUI_Y + 30 )
+#define SLIDER_AMBIENT_Y	( LIGHTUI_Y + 29 )
 #define DIAL_X				( LIGHTUI_X + LIGHTUI_W / 2 )
-#define DIAL_Y				( LIGHTUI_Y + 68 )
-#define DIAL_R				18
+#define DIAL_Y				( LIGHTUI_Y + 58 )
+#define DIAL_R				13
 #define LIGHT_NONE			0
 #define LIGHT_KEY			1		// dragging the key light slider
 #define LIGHT_AMBIENT		2
@@ -88,13 +91,15 @@ This file is part of WALKER, based on the Quake III Arena source code
 
 #define TOPBAR_H			22
 
-// WALKER 30.11.2026: the layout. Big preview on the left with a row of view buttons
-// at its bottom; on the right the robot panel (characteristics, upgrade or buy) and
-// under it the weapon panel (slots with weapon avatars, the selected weapon, its
-// upgrade and change); the bays along the very bottom with BACK on the left
+// WALKER 30.11.2026: the layout. Big preview on the left with a row of view buttons at
+// its bottom; on the right a narrow column: the robot panel (characteristics, upgrade or
+// buy) and lower the weapon panel (slots with large weapon avatars, the selected weapon,
+// its upgrade and change); along the very bottom BACK, the bays and under the column the
+// STORAGE (blue) and SHOP (dark red) buttons. Weapon list, storage and shop open as a
+// horizontal row of cards over the bottom of the preview
 #define PREVIEW_X			8
 #define PREVIEW_Y			26
-#define PREVIEW_W			384
+#define PREVIEW_W			492
 #define PREVIEW_H			372
 #define CONTROLS_Y			( PREVIEW_Y + PREVIEW_H - 18 )
 #define CONTROL_W			72
@@ -102,27 +107,45 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define CONTROL_STEP		76
 
 // panels
-#define PANEL_X				400
-#define PANEL_W				232
-#define PANEL_PAD			8
+#define PANEL_X				508
+#define PANEL_W				124
+#define PANEL_PAD			6
 #define LINE				11
 #define BUTTON_H			16
+#define BUTTON2_H			24		// a button with the detail under the label
+#define VALUE_X				( PANEL_X + 80 )	// right edge of the values, the gain at the panel edge
 #define ROBOT_PANEL_Y		PREVIEW_Y
-#define ROBOT_PANEL_H		114
-#define ROBOT_BUTTON_Y		( ROBOT_PANEL_Y + ROBOT_PANEL_H - BUTTON_H - 6 )
-#define WEAPON_PANEL_Y		( ROBOT_PANEL_Y + ROBOT_PANEL_H + 6 )
+#define ROBOT_PANEL_H		126
+#define ROBOT_BUTTON_Y		( ROBOT_PANEL_Y + ROBOT_PANEL_H - BUTTON2_H - 5 )
+#define WEAPON_PANEL_Y		( ROBOT_PANEL_Y + ROBOT_PANEL_H + 16 )
 #define WEAPON_PANEL_H		( PREVIEW_Y + PREVIEW_H - WEAPON_PANEL_Y )
 #define SLOTS_Y				( WEAPON_PANEL_Y + 20 )	// first slot row, under the panel title
-#define SLOT_H				28
-#define SLOT_STEP			31
-#define CHOICE_H			18
 
-// bays
+// bays, storage and shop buttons
 #define BAY_Y				406
-#define BAY_W				100
+#define BAY_W				80
 #define BAY_H				68
-#define BAY_GAP				6
-#define BAYS_X				( SCREEN_WIDTH - 8 - ( MAX_BAYS * BAY_W + ( MAX_BAYS - 1 ) * BAY_GAP ) )
+#define BAY_GAP				5
+#define BAYS_X				( PANEL_X - 8 - ( MAX_BAYS * BAY_W + ( MAX_BAYS - 1 ) * BAY_GAP ) )
+#define STORE_BUTTON_H		30
+
+// the horizontal list of cards
+#define STRIP_NONE			0
+#define STRIP_WEAPONS		1		// the weapons for the selected slot
+#define STRIP_STORAGE		2
+#define STRIP_SHOP			3
+#define STRIP_X				( PREVIEW_X + 4 )
+#define STRIP_W				( PREVIEW_W - 8 )
+#define CARD_H				84
+#define CARD_GAP			4
+#define CARD_W				( ( STRIP_W - 8 - ( MAX_CARDS - 1 ) * CARD_GAP ) / MAX_CARDS )
+#define STRIP_H				( CARD_H + 22 )
+#define STRIP_Y				( CONTROLS_Y - 4 - STRIP_H )
+#define CARDS_Y				( STRIP_Y + 17 )
+
+#define STYLE_PLAIN			0
+#define STYLE_STORAGE		1		// bright blue, white letters
+#define STYLE_SHOP			2		// dark red, white letters
 
 #define CHOICE_EMPTY		0		// take the weapon out of the slot
 #define CHOICE_OWN			1		// value: weapon of the pilot
@@ -135,6 +158,7 @@ typedef struct {
 	qboolean		enabled;		// enough points / credits: bright, otherwise dim
 	qboolean		marked;			// the selected one of a group (slot)
 	int				avatar;			// WALKER 30.11.2026: weapon type + 1 drawn on the left, 0 none
+	int				style;			// STYLE_PLAIN, STYLE_STORAGE, STYLE_SHOP
 } hangarButton_t;
 
 typedef struct {
@@ -154,8 +178,11 @@ typedef struct {
 	hangarButton_t	buy;
 	hangarButton_t	shopPrev;
 	hangarButton_t	shopNext;
-	hangarButton_t	choices[MAX_CHOICES];
-	hangarButton_t	chooseBack;
+	hangarButton_t	storage;
+	hangarButton_t	shop;
+	menubitmap_s	stripFrame;		// the background of the card list (drawn before the cards)
+	hangarButton_t	cards[MAX_CARDS];
+	hangarButton_t	stripClose;
 
 	int				choiceKind[MAX_CHOICES];
 	int				choiceValue[MAX_CHOICES];
@@ -163,13 +190,18 @@ typedef struct {
 
 	playerInfo_t	players[MAX_BAYS];
 	playerInfo_t	shopPlayer;
+	playerInfo_t	storedPlayers[ROBOT_STORAGE_SIZE];
+	int				storedLoaded[ROBOT_STORAGE_SIZE];
+	playerInfo_t	shopPlayers[ROBOT_COUNT];	// the cards of the shop list
+	qboolean		shopPlayersLoaded;
 	qhandle_t		weaponModels[RWEAPON_COUNT];
 	int				shopType;		// robot shown in an empty bay
 	int				shopLoaded;		// type loaded into shopPlayer, -1 none
 	int				loadedType[MAX_BAYS];
 	int				selected;		// bay
 	int				selectedSlot;
-	qboolean		choosing;		// the weapon list of the selected slot is open
+	int				strip;			// STRIP_*: the open list of cards
+	int				numCards;
 	qboolean		weaponView;		// WALKER 30.11.2026: the preview shows the slot's weapon alone
 	float			previewYaw;
 	float			previewPitch;
@@ -206,6 +238,11 @@ static vec4_t hangarButtonColor = { 0.06f, 0.08f, 0.10f, 0.85f };
 static vec4_t hangarButtonFocusColor = { 0.30f, 0.15f, 0.04f, 0.90f };
 static vec4_t hangarButtonMarkedColor = { 0.16f, 0.10f, 0.04f, 0.90f };
 static vec4_t hangarBorderColor = { 0.40f, 0.46f, 0.50f, 1.0f };
+static vec4_t hangarStorageColor = { 0.10f, 0.32f, 0.85f, 0.95f };
+static vec4_t hangarStorageFocusColor = { 0.22f, 0.48f, 1.00f, 1.0f };
+static vec4_t hangarShopColor = { 0.50f, 0.05f, 0.05f, 0.95f };
+static vec4_t hangarShopFocusColor = { 0.72f, 0.10f, 0.08f, 1.0f };
+static vec4_t hangarStripColor = { 0.0f, 0.0f, 0.0f, 0.80f };
 
 
 /*
@@ -319,17 +356,46 @@ static accountWeapon_t *Hangar_SlotWeapon( int slot ) {
 
 /*
 =================
+Hangar_ArmPlayer
+
+puts the weapons of a robot of the account on its model
+=================
+*/
+static void Hangar_ArmPlayer( playerInfo_t *player, const accountRobot_t *robot ) {
+	int		slot;
+
+	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+		int		weapon = robot->slots[slot];
+		qboolean	valid = weapon >= 0 && weapon < uiAccount.numWeapons;
+
+		player->slotModels[slot] = valid ? hangarMenuInfo.weaponModels[uiAccount.weapons[weapon].type] : 0;
+		player->slotBarrels[slot] = valid ? UI_RobotWeaponBarrel( uiAccount.weapons[weapon].type ) : 0;
+	}
+}
+
+static void Hangar_ArmDefault( playerInfo_t *player, int type ) {
+	int		slot;
+
+	for ( slot = 0; slot < bg_robots[type].numSlots; slot++ ) {
+		player->slotModels[slot] = hangarMenuInfo.weaponModels[bg_robots[type].defaultWeapon[slot]];
+		player->slotBarrels[slot] = UI_RobotWeaponBarrel( bg_robots[type].defaultWeapon[slot] );
+	}
+}
+
+
+/*
+=================
 Hangar_SyncModels
 
-loads the models of the robots that came or changed and puts the weapons of
-their slots on them
+loads the models of the robots that came or changed (bays, storage, shop) and puts
+the weapons of their slots on them
 =================
 */
 static void Hangar_SyncModels( void ) {
-	int		index, slot;
+	int		index, type;
 
 	for ( index = 0; index < MAX_BAYS; index++ ) {
-		int		type = index < uiAccount.numRobots ? uiAccount.robots[index].type : -1;
+		type = index < uiAccount.numRobots ? uiAccount.robots[index].type : -1;
 		if ( type >= 0 && hangarMenuInfo.loadedType[index] != type ) {
 			Hangar_SetPlayer( &hangarMenuInfo.players[index], type );
 			hangarMenuInfo.loadedType[index] = type;
@@ -338,24 +404,45 @@ static void Hangar_SyncModels( void ) {
 			hangarMenuInfo.loadedType[index] = -1;
 			continue;
 		}
-		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
-			int		weapon = uiAccount.robots[index].slots[slot];
-			hangarMenuInfo.players[index].slotModels[slot] = ( weapon >= 0 && weapon < uiAccount.numWeapons )
-				? hangarMenuInfo.weaponModels[uiAccount.weapons[weapon].type] : 0;
-			hangarMenuInfo.players[index].slotBarrels[slot] = ( weapon >= 0 && weapon < uiAccount.numWeapons )
-				? UI_RobotWeaponBarrel( uiAccount.weapons[weapon].type ) : 0;
+		Hangar_ArmPlayer( &hangarMenuInfo.players[index], &uiAccount.robots[index] );
+	}
+	for ( index = 0; index < ROBOT_STORAGE_SIZE; index++ ) {
+		type = index < uiAccount.numStored ? uiAccount.stored[index].type : -1;
+		if ( type >= 0 && hangarMenuInfo.storedLoaded[index] != type ) {
+			Hangar_SetPlayer( &hangarMenuInfo.storedPlayers[index], type );
+			hangarMenuInfo.storedLoaded[index] = type;
 		}
+		if ( type < 0 ) {
+			hangarMenuInfo.storedLoaded[index] = -1;
+			continue;
+		}
+		Hangar_ArmPlayer( &hangarMenuInfo.storedPlayers[index], &uiAccount.stored[index] );
+	}
+	if ( !hangarMenuInfo.shopPlayersLoaded ) {
+		for ( type = 0; type < ROBOT_COUNT; type++ ) {
+			Hangar_SetPlayer( &hangarMenuInfo.shopPlayers[type], type );
+			Hangar_ArmDefault( &hangarMenuInfo.shopPlayers[type], type );
+		}
+		hangarMenuInfo.shopPlayersLoaded = qtrue;
 	}
 	if ( hangarMenuInfo.shopLoaded != hangarMenuInfo.shopType ) {
 		Hangar_SetPlayer( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType );
 		hangarMenuInfo.shopLoaded = hangarMenuInfo.shopType;
-		for ( slot = 0; slot < bg_robots[hangarMenuInfo.shopType].numSlots; slot++ ) {
-			hangarMenuInfo.shopPlayer.slotModels[slot] = hangarMenuInfo.weaponModels[bg_robots[hangarMenuInfo.shopType].defaultWeapon[slot]];
-			hangarMenuInfo.shopPlayer.slotBarrels[slot] = UI_RobotWeaponBarrel( bg_robots[hangarMenuInfo.shopType].defaultWeapon[slot] );
-		}
+		Hangar_ArmDefault( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType );
 	}
 }
 
+
+/*
+=================
+Hangar_RobotPrice
+
+WALKER 30.11.2026: robots of the shop are free for now (cvar ui_shopFree, 1 by default)
+=================
+*/
+static int Hangar_RobotPrice( int type ) {
+	return trap_Cvar_VariableValue( "ui_shopFree" ) ? 0 : bg_robots[type].price;
+}
 
 /*
 =================
@@ -398,6 +485,11 @@ static void Hangar_PlaceButton( hangarButton_t *button, int y ) {
 	button->item.generic.bottom = y + button->item.height;
 }
 
+static void Hangar_PlaceSized( hangarButton_t *button, int y, int height ) {
+	button->item.height = height;
+	Hangar_PlaceButton( button, y );
+}
+
 
 /*
 =================
@@ -406,8 +498,12 @@ Hangar_DetailsY / Hangar_ActionsY
 rows under the slots: the weapon of the selected slot, then the actions
 =================
 */
+static int Hangar_SlotHeight( int numSlots ) {
+	return numSlots >= 3 ? 37 : 50;		// three slots: smaller avatars, all fits the panel
+}
+
 static int Hangar_DetailsY( int numSlots ) {
-	return SLOTS_Y + numSlots * SLOT_STEP + 4;
+	return SLOTS_Y + numSlots * ( Hangar_SlotHeight( numSlots ) + 3 ) + 4;
 }
 
 static int Hangar_ActionsY( int numSlots ) {
@@ -460,6 +556,57 @@ static void Hangar_BuildChoices( void ) {
 
 /*
 =================
+Hangar_UpdateStrip
+
+the cards of the open list: the weapons for the selected slot, the storage robots
+or the robot types of the shop
+=================
+*/
+static void Hangar_UpdateStrip( void ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+	int				index;
+
+	hangarMenuInfo.numCards = 0;
+	if ( hangarMenuInfo.strip == STRIP_WEAPONS && !robot ) {
+		hangarMenuInfo.strip = STRIP_NONE;
+	}
+	switch ( hangarMenuInfo.strip ) {
+	case STRIP_WEAPONS:
+		Hangar_BuildChoices();
+		hangarMenuInfo.numCards = hangarMenuInfo.numChoices;
+		break;
+	case STRIP_STORAGE:
+		hangarMenuInfo.numCards = uiAccount.numStored;
+		break;
+	case STRIP_SHOP:
+		hangarMenuInfo.numCards = ROBOT_COUNT < MAX_CARDS ? ROBOT_COUNT : MAX_CARDS;
+		break;
+	}
+	for ( index = 0; index < MAX_CARDS; index++ ) {
+		hangarButton_t	*card = &hangarMenuInfo.cards[index];
+
+		if ( index >= hangarMenuInfo.numCards ) {
+			Hangar_Show( card, qfalse );
+			continue;
+		}
+		Hangar_SetButton( card, "", "", qtrue );
+		if ( hangarMenuInfo.strip == STRIP_WEAPONS && hangarMenuInfo.choiceKind[index] == CHOICE_BUY ) {
+			card->enabled = uiAccount.currency >= bg_robotWeapons[hangarMenuInfo.choiceValue[index]].price;
+		} else if ( hangarMenuInfo.strip == STRIP_SHOP ) {
+			card->enabled = uiAccount.currency >= Hangar_RobotPrice( index )
+				&& ( uiAccount.numRobots < ROBOT_HANGAR_SIZE || uiAccount.numStored < ROBOT_STORAGE_SIZE );
+		}
+	}
+	if ( hangarMenuInfo.strip != STRIP_NONE ) {
+		Hangar_SetButton( &hangarMenuInfo.stripClose, "X", "", qtrue );
+	} else {
+		Hangar_Show( &hangarMenuInfo.stripClose, qfalse );
+	}
+}
+
+
+/*
+=================
 Hangar_UpdateButtons
 =================
 */
@@ -467,7 +614,7 @@ static void Hangar_UpdateButtons( void ) {
 	accountRobot_t	*robot = Hangar_SelectedRobot();
 	accountWeapon_t	*weapon;
 	int				now = UI_AccountTime();
-	int				index, numSlots, actionsY;
+	int				index, numSlots, actionsY, slotHeight;
 
 	Hangar_SetButton( &hangarMenuInfo.autoRotate,
 		trap_Cvar_VariableValue( "ui_hangarAutoRotate" ) ? "ROTATE: ON" : "ROTATE: OFF", "", qtrue );
@@ -476,50 +623,51 @@ static void Hangar_UpdateButtons( void ) {
 	Hangar_SetButton( &hangarMenuInfo.weaponsShown,
 		trap_Cvar_VariableValue( "ui_hangarNoWeapons" ) ? "WEAPONS: OFF" : "WEAPONS: ON", "", !hangarMenuInfo.weaponView );
 	Hangar_SetButton( &hangarMenuInfo.viewWeapon, hangarMenuInfo.weaponView ? "VIEW ROBOT" : "VIEW WEAPON", "", qtrue );
+	Hangar_SetButton( &hangarMenuInfo.storage, va( "STORAGE  %i/%i", uiAccount.numStored, ROBOT_STORAGE_SIZE ), "", qtrue );
+	hangarMenuInfo.storage.style = STYLE_STORAGE;
+	hangarMenuInfo.storage.marked = hangarMenuInfo.strip == STRIP_STORAGE;
+	Hangar_SetButton( &hangarMenuInfo.shop, "SHOP", "", qtrue );
+	hangarMenuInfo.shop.style = STYLE_SHOP;
+	hangarMenuInfo.shop.marked = hangarMenuInfo.strip == STRIP_SHOP;
 
 	numSlots = bg_robots[robot ? robot->type : hangarMenuInfo.shopType].numSlots;
+	slotHeight = Hangar_SlotHeight( numSlots );
 	actionsY = Hangar_ActionsY( numSlots );
 	for ( index = 0; index < ROBOT_MAX_SLOTS; index++ ) {
 		Hangar_Show( &hangarMenuInfo.slots[index], qfalse );
 	}
-	for ( index = 0; index < MAX_CHOICES; index++ ) {
-		Hangar_Show( &hangarMenuInfo.choices[index], qfalse );
-	}
-	Hangar_Show( &hangarMenuInfo.chooseBack, qfalse );
 	Hangar_Show( &hangarMenuInfo.upgradeRobot, qfalse );
 	Hangar_Show( &hangarMenuInfo.upgradeWeapon, qfalse );
 	Hangar_Show( &hangarMenuInfo.changeWeapon, qfalse );
 	Hangar_Show( &hangarMenuInfo.buy, qfalse );
 	Hangar_Show( &hangarMenuInfo.shopPrev, qfalse );
 	Hangar_Show( &hangarMenuInfo.shopNext, qfalse );
+	if ( hangarMenuInfo.selectedSlot >= numSlots ) {
+		hangarMenuInfo.selectedSlot = 0;
+	}
+	Hangar_UpdateStrip();
 
 	if ( !robot ) {
-		// the shop: the robot comes with the weapons drawn on it
+		// an empty bay: the robot shown is bought here, it comes with the weapons drawn on it
 		const robotInfo_t	*info = &bg_robots[hangarMenuInfo.shopType];
-		hangarMenuInfo.choosing = qfalse;
-		Hangar_SetButton( &hangarMenuInfo.buy, va( "BUY  %s CR", Hangar_Number( info->price ) ), "",
-			uiAccount.currency >= info->price );
+		int					price = Hangar_RobotPrice( hangarMenuInfo.shopType );
+
+		Hangar_SetButton( &hangarMenuInfo.buy, price ? "BUY" : "TAKE", price ? va( "%s CR", Hangar_Number( price ) ) : "FREE",
+			uiAccount.currency >= price );
 		Hangar_SetButton( &hangarMenuInfo.shopPrev, "<", "", qtrue );
 		Hangar_SetButton( &hangarMenuInfo.shopNext, ">", "", qtrue );
 		Hangar_PlaceButton( &hangarMenuInfo.shopPrev, ROBOT_BUTTON_Y );
 		Hangar_PlaceButton( &hangarMenuInfo.buy, ROBOT_BUTTON_Y );
 		Hangar_PlaceButton( &hangarMenuInfo.shopNext, ROBOT_BUTTON_Y );
-		if ( hangarMenuInfo.selectedSlot >= numSlots ) {
-			hangarMenuInfo.selectedSlot = 0;
-		}
 		for ( index = 0; index < numSlots; index++ ) {
 			int		type = info->defaultWeapon[index];
 			Hangar_SetButton( &hangarMenuInfo.slots[index],
-				va( "%c  %s  LV 1", bg_weaponClassNames[info->slotClass[index]][0], bg_robotWeapons[type].title ),
-				bg_robotWeapons[type].description, qtrue );
+				va( "%c  %s  LV 1", bg_weaponClassNames[info->slotClass[index]][0], bg_robotWeapons[type].title ), "", qtrue );
 			hangarMenuInfo.slots[index].avatar = type + 1;
 			hangarMenuInfo.slots[index].marked = ( index == hangarMenuInfo.selectedSlot );
+			Hangar_PlaceSized( &hangarMenuInfo.slots[index], SLOTS_Y + index * ( slotHeight + 3 ), slotHeight );
 		}
 		return;
-	}
-
-	if ( hangarMenuInfo.selectedSlot >= numSlots ) {
-		hangarMenuInfo.selectedSlot = 0;
 	}
 
 	// the robot panel: upgrade the robot or finish its upgrade
@@ -534,46 +682,20 @@ static void Hangar_UpdateButtons( void ) {
 	}
 	Hangar_PlaceButton( &hangarMenuInfo.upgradeRobot, ROBOT_BUTTON_Y );
 
-	// the slots
+	// the slots: the weapon avatar, its class, name and level
 	for ( index = 0; index < numSlots; index++ ) {
 		accountWeapon_t	*slotWeapon = Hangar_SlotWeapon( index );
 		const char		*className = bg_weaponClassNames[bg_robots[robot->type].slotClass[index]];
 		if ( slotWeapon ) {
 			Hangar_SetButton( &hangarMenuInfo.slots[index],
 				va( "%c  %s  LV %i", className[0], bg_robotWeapons[slotWeapon->type].title, slotWeapon->level ),
-				slotWeapon->upgrading ? va( "UPGRADING  %s", Hangar_Duration( slotWeapon->upgradeEnd - now ) )
-					: bg_robotWeapons[slotWeapon->type].description, qtrue );
+				slotWeapon->upgrading ? va( "UPGRADING %s", Hangar_Duration( slotWeapon->upgradeEnd - now ) ) : "", qtrue );
 			hangarMenuInfo.slots[index].avatar = slotWeapon->type + 1;
 		} else {
 			Hangar_SetButton( &hangarMenuInfo.slots[index], va( "%c  EMPTY", className[0] ), va( "%s slot", className ), qfalse );
 		}
 		hangarMenuInfo.slots[index].marked = ( index == hangarMenuInfo.selectedSlot );
-	}
-
-	if ( hangarMenuInfo.choosing ) {
-		// the weapon list in place of the details and actions
-		Hangar_BuildChoices();
-		for ( index = 0; index < hangarMenuInfo.numChoices; index++ ) {
-			int		value = hangarMenuInfo.choiceValue[index];
-			Hangar_PlaceButton( &hangarMenuInfo.choices[index], Hangar_DetailsY( numSlots ) + 16 + index * ( CHOICE_H + 2 ) );
-			if ( hangarMenuInfo.choiceKind[index] == CHOICE_OWN ) {
-				int		slot, carrier = UI_AccountWeaponRobot( value, &slot );
-				Hangar_SetButton( &hangarMenuInfo.choices[index],
-					va( "%s  LV %i", bg_robotWeapons[uiAccount.weapons[value].type].title, uiAccount.weapons[value].level ),
-					carrier >= 0 ? va( "on %s (bay %i)", bg_robots[uiAccount.robots[carrier].type].title, carrier + 1 ) : "in store",
-					qtrue );
-				hangarMenuInfo.choices[index].avatar = uiAccount.weapons[value].type + 1;
-			} else if ( hangarMenuInfo.choiceKind[index] == CHOICE_BUY ) {
-				Hangar_SetButton( &hangarMenuInfo.choices[index], va( "BUY %s", bg_robotWeapons[value].title ),
-					va( "%s CR", Hangar_Number( bg_robotWeapons[value].price ) ), uiAccount.currency >= bg_robotWeapons[value].price );
-				hangarMenuInfo.choices[index].avatar = value + 1;
-			} else {
-				Hangar_SetButton( &hangarMenuInfo.choices[index], "TAKE OUT", "slot stays empty", qtrue );
-			}
-		}
-		Hangar_SetButton( &hangarMenuInfo.chooseBack, "BACK", "", qtrue );
-		Hangar_PlaceButton( &hangarMenuInfo.chooseBack, Hangar_DetailsY( numSlots ) - 1 );
-		return;
+		Hangar_PlaceSized( &hangarMenuInfo.slots[index], SLOTS_Y + index * ( slotHeight + 3 ), slotHeight );
 	}
 
 	// the weapon actions: upgrade the weapon of the selected slot, change it
@@ -587,13 +709,11 @@ static void Hangar_UpdateButtons( void ) {
 		Hangar_SetButton( &hangarMenuInfo.upgradeWeapon, "UPGRADE",
 			va( "%i PTS  %s", cost, Hangar_Duration( BG_UpgradeTime( weapon->level ) ) ), uiAccount.points >= cost );
 	}
-	Hangar_SetButton( &hangarMenuInfo.changeWeapon, weapon ? "CHANGE" : "PUT A WEAPON",
-		va( "%s slot %i", bg_weaponClassNames[bg_robots[robot->type].slotClass[hangarMenuInfo.selectedSlot]],
-			hangarMenuInfo.selectedSlot + 1 ), qtrue );
+	Hangar_SetButton( &hangarMenuInfo.changeWeapon, weapon ? "CHANGE" : "PUT A WEAPON", "", qtrue );
+	hangarMenuInfo.changeWeapon.marked = hangarMenuInfo.strip == STRIP_WEAPONS;
 	Hangar_PlaceButton( &hangarMenuInfo.upgradeWeapon, actionsY );
-	Hangar_PlaceButton( &hangarMenuInfo.changeWeapon, actionsY + BUTTON_H + 4 );
+	Hangar_PlaceButton( &hangarMenuInfo.changeWeapon, actionsY + BUTTON2_H + 3 );
 }
-
 
 /*
 =================
@@ -631,12 +751,47 @@ a characteristic: name on the left, value and the gain of the next level on the 
 */
 static void Hangar_DrawLine( int y, const char *name, const char *value, const char *next ) {
 	Hangar_Text( PANEL_X + PANEL_PAD, y, name, UI_LEFT, hangarDimColor );
-	Hangar_Text( PANEL_X + 168, y, value, UI_RIGHT, hangarTextColor );
+	Hangar_Text( VALUE_X, y, value, UI_RIGHT, hangarTextColor );
 	if ( next && next[0] ) {
 		Hangar_Text( PANEL_X + PANEL_W - PANEL_PAD, y, next, UI_RIGHT, hangarGreenColor );
 	}
 }
 
+
+/*
+=================
+Hangar_WrapText
+
+text in lines of at most maxChars, broken at spaces; returns the number of lines drawn
+=================
+*/
+static int Hangar_WrapText( int x, int y, const char *text, int maxChars, int maxLines, float *color ) {
+	char	line[64];
+	int		lines = 0;
+
+	if ( maxChars >= (int)sizeof( line ) ) {
+		maxChars = sizeof( line ) - 1;
+	}
+	while ( *text && lines < maxLines ) {
+		int		length = strlen( text ), cut = length;
+
+		if ( length > maxChars ) {
+			for ( cut = maxChars; cut > 0 && text[cut] != ' '; cut-- ) {
+			}
+			if ( cut == 0 ) {
+				cut = maxChars;
+			}
+		}
+		Q_strncpyz( line, text, cut + 1 );
+		Hangar_Text( x, y + lines * THINFONT_HEIGHT, line, UI_LEFT, color );
+		lines++;
+		text += cut;
+		while ( *text == ' ' ) {
+			text++;
+		}
+	}
+	return lines;
+}
 
 /*
 =================
@@ -651,12 +806,12 @@ static void Hangar_DrawWeaponLines( int y, int type, int level, qboolean showNex
 
 	showNext = showNext && next > level;
 	value = BG_WeaponDamage( type, level );
-	Hangar_DrawLine( y, "DAMAGE", Hangar_Number( value ),
+	Hangar_DrawLine( y, "DMG", Hangar_Number( value ),
 		showNext ? va( "+%s", Hangar_Number( BG_WeaponDamage( type, next ) - value ) ) : "" );
 	y += LINE;
 	value = BG_WeaponInterval( type, level );
-	Hangar_DrawLine( y, "RATE", va( "%i.%i /s", 1000 / value, ( 10000 / value ) % 10 ),
-		showNext ? va( "%i.%i /s", 1000 / BG_WeaponInterval( type, next ), ( 10000 / BG_WeaponInterval( type, next ) ) % 10 ) : "" );
+	Hangar_DrawLine( y, "RATE", va( "%i.%i/s", 1000 / value, ( 10000 / value ) % 10 ),
+		showNext ? va( "%i.%i/s", 1000 / BG_WeaponInterval( type, next ), ( 10000 / BG_WeaponInterval( type, next ) ) % 10 ) : "" );
 	y += LINE;
 	Hangar_DrawLine( y, "RANGE", va( "%i m", bg_robotWeapons[type].range ), "" );
 }
@@ -680,10 +835,10 @@ static void Hangar_PanelFrame( int y, int height, const char *title ) {
 =================
 Hangar_DrawPanel
 
-WALKER 30.11.2026: two panels. The robot: its characteristics with the gain of the
-next level, the upgrade (or the shop buttons). The weapons: the slots with the
-weapon avatars, the weapon of the selected slot, its upgrade and change (the
-buttons are menu items placed by Hangar_UpdateButtons)
+WALKER 30.11.2026: the narrow column on the right. The robot: name, level, description,
+characteristics with the gain of the next level, the upgrade (or the shop buttons). The
+weapons: the slots with weapon avatars, the weapon of the selected slot, its upgrade and
+change (the buttons are menu items placed by Hangar_UpdateButtons)
 =================
 */
 static void Hangar_DrawPanel( void ) {
@@ -705,21 +860,19 @@ static void Hangar_DrawPanel( void ) {
 
 	// the robot
 	Hangar_PanelFrame( ROBOT_PANEL_Y, ROBOT_PANEL_H, info->title );
-	y = ROBOT_PANEL_Y + 7;
-	Hangar_Text( PANEL_X + PANEL_W - PANEL_PAD, y + 1, robot ? va( "LEVEL %i / %i", level, ROBOT_LEVELS ) : "IN SHOP",
+	Hangar_Text( PANEL_X + PANEL_W - PANEL_PAD, ROBOT_PANEL_Y + 8, robot ? va( "LV %i/%i", level, ROBOT_LEVELS ) : "SHOP",
 		UI_RIGHT, hangarAccentColor );
-	y += 15;
-	Hangar_Text( PANEL_X + PANEL_PAD, y, info->description, UI_LEFT, hangarDimColor );
-	y += LINE + 4;
+	Hangar_WrapText( PANEL_X + PANEL_PAD, ROBOT_PANEL_Y + 21, info->description, ( PANEL_W - 2 * PANEL_PAD ) / THINFONT_WIDTH, 2, hangarDimColor );
+	y = ROBOT_PANEL_Y + 47;
 	Hangar_Rule( y - 3 );
 
 	next = level < ROBOT_LEVELS ? level + 1 : level;
 	value = BG_RobotStructure( type, level );
-	Hangar_DrawLine( y, "STRUCTURE", Hangar_Number( value ),
+	Hangar_DrawLine( y, "STRUCT", Hangar_Number( value ),
 		showNext && next > level ? va( "+%s", Hangar_Number( BG_RobotStructure( type, next ) - value ) ) : "" );
 	y += LINE;
 	value = BG_RobotArmor( type, level );
-	Hangar_DrawLine( y, "ARMOR / HIT", value ? va( "%i", value ) : "-",
+	Hangar_DrawLine( y, "ARMOR", value ? va( "%i", value ) : "-",
 		showNext && next > level && value ? va( "+%i", BG_RobotArmor( type, next ) - value ) : "" );
 	y += LINE;
 	value = BG_RobotShield( type, level );
@@ -727,41 +880,47 @@ static void Hangar_DrawPanel( void ) {
 		showNext && next > level && value ? va( "+%s", Hangar_Number( BG_RobotShield( type, next ) - value ) ) : "" );
 	y += LINE;
 	value = BG_RobotSpeed( type, level );
-	Hangar_DrawLine( y, "SPEED", va( "%i km/h", value ),
+	Hangar_DrawLine( y, "SPEED", va( "%ikm/h", value ),
 		showNext && next > level && BG_RobotSpeed( type, next ) > value ? va( "+%i", BG_RobotSpeed( type, next ) - value ) : "" );
-	y += LINE;
-	Hangar_DrawLine( y, "SLOTS", va( "%i", info->numSlots ), "" );
 	if ( robot && !robot->upgrading && robot->level >= ROBOT_LEVELS ) {
-		Hangar_Text( PANEL_X + PANEL_W / 2, ROBOT_BUTTON_Y + 3, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
+		Hangar_Text( PANEL_X + PANEL_W / 2, ROBOT_BUTTON_Y + 7, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
 	}
 
 	// the weapons
 	Hangar_PanelFrame( WEAPON_PANEL_Y, WEAPON_PANEL_H, "WEAPONS" );
+	y = Hangar_DetailsY( info->numSlots );
 	if ( !robot ) {
-		Hangar_Text( PANEL_X + PANEL_W - PANEL_PAD, WEAPON_PANEL_Y + 7, "COMES WITH", UI_RIGHT, hangarDimColor );
-		y = Hangar_DetailsY( info->numSlots );
-		Hangar_Text( PANEL_X + PANEL_PAD, y, "Empty bay: buy a robot here.", UI_LEFT, hangarDimColor );
-		Hangar_Text( PANEL_X + PANEL_PAD, y + LINE, "A slot: VIEW WEAPON shows its weapon.", UI_LEFT, hangarDimColor );
-	} else if ( hangarMenuInfo.choosing ) {
-		Hangar_Text( PANEL_X + PANEL_PAD, Hangar_DetailsY( info->numSlots ) + 2,
-			va( "%s WEAPONS FOR SLOT %i", bg_weaponClassNames[info->slotClass[hangarMenuInfo.selectedSlot]],
-				hangarMenuInfo.selectedSlot + 1 ), UI_LEFT, hangarAccentColor );
-	} else {
-		// the weapon of the selected slot
-		y = Hangar_DetailsY( info->numSlots );
-		Hangar_Rule( y - 3 );
-		weapon = Hangar_SlotWeapon( hangarMenuInfo.selectedSlot );
-		if ( weapon ) {
-			Hangar_DrawWeaponLines( y, weapon->type, weapon->level, !weapon->upgrading );
-			if ( !weapon->upgrading && weapon->level >= WEAPON_LEVELS ) {
-				Hangar_Text( PANEL_X + PANEL_W / 2, Hangar_ActionsY( info->numSlots ) + 3, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
-			}
-		} else {
-			Hangar_Text( PANEL_X + PANEL_PAD, y, "Empty slot: put a weapon in it.", UI_LEFT, hangarDimColor );
-		}
+		Hangar_Text( PANEL_X + PANEL_W - PANEL_PAD, WEAPON_PANEL_Y + 8, "COMES WITH", UI_RIGHT, hangarDimColor );
+		Hangar_WrapText( PANEL_X + PANEL_PAD, y, "Empty bay: take a robot here or in the SHOP.",
+			( PANEL_W - 2 * PANEL_PAD ) / THINFONT_WIDTH, 3, hangarDimColor );
+		return;
 	}
-	if ( hangarMenuInfo.message[0] ) {
-		Hangar_Text( PANEL_X + PANEL_W / 2, WEAPON_PANEL_Y + WEAPON_PANEL_H - 13, hangarMenuInfo.message, UI_CENTER, color_red );
+	Hangar_Rule( y - 3 );
+	weapon = Hangar_SlotWeapon( hangarMenuInfo.selectedSlot );
+	if ( weapon ) {
+		Hangar_DrawWeaponLines( y, weapon->type, weapon->level, !weapon->upgrading );
+		if ( !weapon->upgrading && weapon->level >= WEAPON_LEVELS ) {
+			Hangar_Text( PANEL_X + PANEL_W / 2, Hangar_ActionsY( info->numSlots ) + 7, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
+		}
+	} else {
+		Hangar_WrapText( PANEL_X + PANEL_PAD, y, "Empty slot: put a weapon in it.", ( PANEL_W - 2 * PANEL_PAD ) / THINFONT_WIDTH, 2, hangarDimColor );
+	}
+}
+
+/*
+=================
+Hangar_DrawAvatar
+
+WALKER 30.11.2026: a weapon in a small dark window (3/4 view, a lamp over the camera)
+=================
+*/
+static void Hangar_DrawAvatar( int x, int y, int width, int height, int type ) {
+	static vec3_t	avatarAngles = { 12, 118, 0 };
+
+	UI_FillRect( x, y, width, height, hangarBarColor );
+	if ( type >= 0 && type < RWEAPON_COUNT ) {
+		UI_DrawRobotWeapon( x, y, width, height, hangarMenuInfo.weaponModels[type], UI_RobotWeaponBarrel( type ),
+			avatarAngles, 1.35f, 0 );
 	}
 }
 
@@ -775,49 +934,187 @@ static void Hangar_DrawButton( void *self ) {
 	hangarButton_t	*button = (hangarButton_t *)self;
 	menucommon_s	*item = &button->item.generic;
 	qboolean		focus = ( item->parent->cursor == item->menuPosition );
-	float			*color, *fill;
-	int				textY = item->y + ( button->item.height - THINFONT_HEIGHT ) / 2;
+	qboolean		narrow = button->item.width < 160;
+	float			*color, *fill, *border;
+	int				width = button->item.width, height = button->item.height;
+	int				textY = item->y + ( height - THINFONT_HEIGHT ) / 2;
 
+	if ( button->style != STYLE_PLAIN ) {
+		// WALKER 30.11.2026: STORAGE (blue) and SHOP (dark red), white letters
+		if ( button->style == STYLE_STORAGE ) {
+			fill = focus || button->marked ? hangarStorageFocusColor : hangarStorageColor;
+		} else {
+			fill = focus || button->marked ? hangarShopFocusColor : hangarShopColor;
+		}
+		UI_FillRect( item->x, item->y, width, height, fill );
+		UI_DrawRect( item->x, item->y, width, height, focus || button->marked ? colorWhite : hangarBorderColor );
+		Hangar_TextTiny( item->x + width / 2, item->y + ( height - TINYFONT_HEIGHT ) / 2, button->label, UI_CENTER, colorWhite );
+		return;
+	}
 	if ( focus ) {
 		fill = hangarButtonFocusColor;
 	} else {
 		fill = button->marked ? hangarButtonMarkedColor : hangarButtonColor;
 	}
-	UI_FillRect( item->x, item->y, button->item.width, button->item.height, fill );
-	UI_DrawRect( item->x, item->y, button->item.width, button->item.height,
-		( focus || button->marked ) ? hangarAccentColor : hangarBorderColor );
+	border = ( focus || button->marked ) ? hangarAccentColor : hangarBorderColor;
+	UI_FillRect( item->x, item->y, width, height, fill );
+	UI_DrawRect( item->x, item->y, width, height, border );
 	if ( !button->enabled ) {
 		color = hangarDimColor;
 	} else {
 		color = focus ? colorWhite : hangarAccentColor;
 	}
 	if ( button->avatar > 0 && button->avatar <= RWEAPON_COUNT ) {
-		// WALKER 30.11.2026: the weapon avatar, then the label (and the detail under it
-		// when the button is tall enough)
-		static vec3_t	avatarAngles = { 12, 118, 0 };
-		int				type = button->avatar - 1;
-		int				avatarW = button->item.height * 8 / 5, textX;
+		int		type = button->avatar - 1;
 
-		UI_FillRect( item->x + 2, item->y + 2, avatarW, button->item.height - 4, hangarBarColor );
-		UI_DrawRobotWeapon( item->x + 2, item->y + 2, avatarW, button->item.height - 4, hangarMenuInfo.weaponModels[type],
-			UI_RobotWeaponBarrel( type ), avatarAngles, 1.5f, 0 );
-		textX = item->x + avatarW + 8;
-		if ( button->item.height >= 2 * THINFONT_HEIGHT + 6 ) {
-			Hangar_Text( textX, item->y + 4, button->label, UI_LEFT, color );
-			Hangar_Text( textX, item->y + button->item.height - THINFONT_HEIGHT - 4, button->detail,
-				UI_LEFT, button->enabled ? hangarTextColor : hangarDimColor );
+		if ( narrow ) {
+			// the avatar across the button, the label under it, the detail over it
+			Hangar_DrawAvatar( item->x + 2, item->y + 2, width - 4, height - 15, type );
+			Hangar_Text( item->x + 4, item->y + height - 12, button->label, UI_LEFT, color );
+			if ( button->detail[0] ) {
+				Hangar_Text( item->x + 4, item->y + 4, button->detail, UI_LEFT, color_yellow );
+			}
 		} else {
-			Hangar_Text( textX, textY, button->label, UI_LEFT, color );
-			Hangar_Text( item->x + button->item.width - 6, textY, button->detail, UI_RIGHT, button->enabled ? hangarTextColor : hangarDimColor );
+			int		avatarW = height * 8 / 5;
+
+			Hangar_DrawAvatar( item->x + 2, item->y + 2, avatarW, height - 4, type );
+			Hangar_Text( item->x + avatarW + 8, textY, button->label, UI_LEFT, color );
+			Hangar_Text( item->x + width - 6, textY, button->detail, UI_RIGHT, button->enabled ? hangarTextColor : hangarDimColor );
 		}
+	} else if ( button->detail[0] && narrow && height >= 2 * THINFONT_HEIGHT + 2 ) {
+		// the label, the detail under it
+		Hangar_Text( item->x + 5, item->y + 2, button->label, UI_LEFT, color );
+		Hangar_Text( item->x + 5, item->y + height - THINFONT_HEIGHT - 2, button->detail, UI_LEFT,
+			button->enabled ? hangarTextColor : hangarDimColor );
 	} else if ( button->detail[0] ) {
-		Hangar_Text( item->x + 6, textY, button->label, UI_LEFT, color );
-		Hangar_Text( item->x + button->item.width - 6, textY, button->detail, UI_RIGHT, button->enabled ? hangarTextColor : hangarDimColor );
+		Hangar_Text( item->x + 5, textY, button->label, UI_LEFT, color );
+		Hangar_Text( item->x + width - 5, textY, button->detail, UI_RIGHT, button->enabled ? hangarTextColor : hangarDimColor );
 	} else {
-		Hangar_Text( item->x + button->item.width / 2, textY, button->label, UI_CENTER, color );
+		Hangar_Text( item->x + width / 2, textY, button->label, UI_CENTER, color );
 	}
 }
 
+
+/*
+=================
+Hangar_DrawStripFrame
+
+the background of the open card list with its title (an inactive menu item drawn
+after the preview and before the cards)
+=================
+*/
+static void Hangar_DrawStripFrame( void *self ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+	float			*accent;
+	const char		*title, *hint = "";
+
+	switch ( hangarMenuInfo.strip ) {
+	case STRIP_WEAPONS:
+		if ( !robot ) {
+			return;
+		}
+		accent = hangarAccentColor;
+		title = va( "%s WEAPONS FOR SLOT %i", bg_weaponClassNames[bg_robots[robot->type].slotClass[hangarMenuInfo.selectedSlot]],
+			hangarMenuInfo.selectedSlot + 1 );
+		break;
+	case STRIP_STORAGE:
+		accent = hangarStorageFocusColor;
+		title = va( "STORAGE  %i / %i", uiAccount.numStored, ROBOT_STORAGE_SIZE );
+		hint = uiAccount.numRobots < ROBOT_HANGAR_SIZE ? "a robot goes into the free bay"
+			: va( "a robot changes places with bay %i", hangarMenuInfo.selected + 1 );
+		break;
+	case STRIP_SHOP:
+		accent = hangarShopFocusColor;
+		title = "SHOP";
+		hint = trap_Cvar_VariableValue( "ui_shopFree" ) ? "free for now; into the hangar, then the storage"
+			: "into the hangar, then the storage";
+		break;
+	default:
+		return;
+	}
+	UI_FillRect( STRIP_X, STRIP_Y, STRIP_W, STRIP_H, hangarStripColor );
+	UI_FillRect( STRIP_X, STRIP_Y, STRIP_W, 2, accent );
+	Hangar_TextTiny( STRIP_X + 6, STRIP_Y + 4, title, UI_LEFT, colorWhite );
+	Hangar_Text( STRIP_X + STRIP_W - 26, STRIP_Y + 5, hint, UI_RIGHT, hangarDimColor );
+	if ( hangarMenuInfo.strip == STRIP_STORAGE && !uiAccount.numStored ) {
+		Hangar_Text( STRIP_X + STRIP_W / 2, CARDS_Y + CARD_H / 2 - 5, "THE STORAGE IS EMPTY: ROBOTS COME HERE FROM THE SHOP "
+			"WHEN THE HANGAR IS FULL", UI_CENTER, hangarDimColor );
+	}
+}
+
+
+/*
+=================
+Hangar_DrawCard
+
+a card of the open list: a weapon (avatar, name, where it is or its price) or a robot
+(model, name and level, what a click does)
+=================
+*/
+static void Hangar_DrawCard( void *self ) {
+	hangarButton_t	*button = (hangarButton_t *)self;
+	menucommon_s	*item = &button->item.generic;
+	qboolean		focus = ( item->parent->cursor == item->menuPosition );
+	int				index = item->id - ID_CARD0;
+	int				x = item->x, y = item->y, width = button->item.width, height = button->item.height;
+	int				centre = x + width / 2;
+	float			*nameColor = button->enabled ? ( focus ? colorWhite : hangarAccentColor ) : hangarDimColor;
+	const char		*name = "", *info = "";
+	float			*infoColor = hangarTextColor;
+
+	UI_FillRect( x, y, width, height, focus ? hangarButtonFocusColor : hangarButtonColor );
+	UI_DrawRect( x, y, width, height, focus ? hangarAccentColor : hangarBorderColor );
+	if ( hangarMenuInfo.strip == STRIP_WEAPONS ) {
+		int		kind = hangarMenuInfo.choiceKind[index], value = hangarMenuInfo.choiceValue[index];
+
+		if ( kind == CHOICE_OWN ) {
+			accountRobot_t	*carrier;
+			int				slot, storedIndex;
+
+			Hangar_DrawAvatar( x + 2, y + 2, width - 4, 48, uiAccount.weapons[value].type );
+			name = va( "%s LV %i", bg_robotWeapons[uiAccount.weapons[value].type].title, uiAccount.weapons[value].level );
+			carrier = UI_AccountWeaponCarrier( value, &slot, &storedIndex );
+			if ( !carrier ) {
+				info = "in store";
+			} else if ( storedIndex >= 0 ) {
+				info = va( "%s storage", bg_robots[carrier->type].title );
+			} else {
+				info = va( "%s bay %i", bg_robots[carrier->type].title, (int)( carrier - uiAccount.robots ) + 1 );
+			}
+		} else if ( kind == CHOICE_BUY ) {
+			Hangar_DrawAvatar( x + 2, y + 2, width - 4, 48, value );
+			name = bg_robotWeapons[value].title;
+			info = va( "BUY %s", Hangar_Number( bg_robotWeapons[value].price ) );
+			infoColor = button->enabled ? hangarMoneyColor : hangarDimColor;
+		} else {
+			UI_FillRect( x + 2, y + 2, width - 4, 48, hangarBarColor );
+			Hangar_Text( centre, y + 21, "- - -", UI_CENTER, hangarDimColor );
+			name = "TAKE OUT";
+			info = "empty slot";
+		}
+	} else if ( hangarMenuInfo.strip == STRIP_STORAGE && index < uiAccount.numStored ) {
+		accountRobot_t	*robot = &uiAccount.stored[index];
+
+		Hangar_FaceYaw( &hangarMenuInfo.storedPlayers[index], hangarMenuInfo.bayYaw + index * 25 );
+		UI_DrawPlayer( x + 2, y + 2, width - 4, 50, &hangarMenuInfo.storedPlayers[index], uis.realtime / 2 );
+		name = va( "%s LV %i", bg_robots[robot->type].title, robot->level );
+		info = uiAccount.numRobots < ROBOT_HANGAR_SIZE ? "TO HANGAR" : va( "SWAP BAY %i", hangarMenuInfo.selected + 1 );
+		infoColor = robot->upgrading ? color_yellow : hangarTextColor;
+		if ( robot->upgrading ) {
+			Hangar_Text( centre, y + 4, "UPGRADING", UI_CENTER, color_yellow );
+		}
+	} else if ( hangarMenuInfo.strip == STRIP_SHOP && index < ROBOT_COUNT ) {
+		int		price = Hangar_RobotPrice( index );
+
+		Hangar_FaceYaw( &hangarMenuInfo.shopPlayers[index], hangarMenuInfo.bayYaw + index * 25 );
+		UI_DrawPlayer( x + 2, y + 2, width - 4, 50, &hangarMenuInfo.shopPlayers[index], uis.realtime / 2 );
+		name = bg_robots[index].title;
+		info = price ? va( "%s CR", Hangar_Number( price ) ) : "FREE";
+		infoColor = button->enabled ? hangarMoneyColor : hangarDimColor;
+	}
+	Hangar_Text( centre, y + height - 30, name, UI_CENTER, nameColor );
+	Hangar_Text( centre, y + height - 17, info, UI_CENTER, infoColor );
+}
 
 /*
 =================
@@ -1031,6 +1328,9 @@ static void Hangar_DrawPreview( void *self ) {
 	uiPlayerOrbit = qfalse;
 	uiPlayerStudioLight = qfalse;
 	Hangar_DrawLightControls();
+	if ( hangarMenuInfo.message[0] ) {
+		Hangar_TextTiny( PREVIEW_X + PREVIEW_W / 2, PREVIEW_Y + 32, hangarMenuInfo.message, UI_CENTER, color_yellow );
+	}
 	Hangar_Text( PREVIEW_X + PREVIEW_W - 6, PREVIEW_Y + 6, "LMB turn  RMB roll  wheel zoom", UI_RIGHT, hangarDimColor );
 	if ( trap_Cvar_VariableValue( "ui_hangarLight" ) ) {
 		Hangar_Text( PREVIEW_X + PREVIEW_W - 6, PREVIEW_Y + 6 + LINE, "light: MMB, SHIFT+LMB, dial", UI_RIGHT, hangarDimColor );
@@ -1161,7 +1461,8 @@ static sfxHandle_t Hangar_Key( int key ) {
 	case K_MOUSE2:
 	case K_MOUSE3:
 		if ( uis.cursorx >= PREVIEW_X && uis.cursorx <= PREVIEW_X + PREVIEW_W &&
-			uis.cursory >= PREVIEW_Y && uis.cursory < CONTROLS_Y - 2 ) {
+			uis.cursory >= PREVIEW_Y && uis.cursory < CONTROLS_Y - 2 &&
+			!( hangarMenuInfo.strip != STRIP_NONE && uis.cursory >= STRIP_Y ) ) {
 			if ( key == K_MOUSE1 && Hangar_LightControlClick() ) {
 				Hangar_UpdateLightControl();
 				return 0;
@@ -1228,8 +1529,8 @@ static sfxHandle_t Hangar_Key( int key ) {
 		}
 		return 0;
 	case K_ESCAPE:
-		if ( hangarMenuInfo.choosing ) {
-			hangarMenuInfo.choosing = qfalse;		// out of the weapon list first
+		if ( hangarMenuInfo.strip != STRIP_NONE ) {
+			hangarMenuInfo.strip = STRIP_NONE;		// out of the card list first
 			return 0;
 		}
 		break;
@@ -1334,7 +1635,7 @@ robot that carries it), buy one and put it in, or empty the slot
 */
 static void Hangar_Choose( int index ) {
 	accountRobot_t	*robot = Hangar_SelectedRobot();
-	int				kind, value, slot, carrier;
+	int				kind, value, slot;
 
 	if ( !robot || index < 0 || index >= hangarMenuInfo.numChoices ) {
 		return;
@@ -1353,15 +1654,15 @@ static void Hangar_Choose( int index ) {
 		kind = CHOICE_OWN;
 	}
 	if ( kind == CHOICE_OWN && value >= 0 ) {
-		carrier = UI_AccountWeaponRobot( value, &slot );
-		if ( carrier >= 0 ) {
-			uiAccount.robots[carrier].slots[slot] = -1;
+		accountRobot_t	*carrier = UI_AccountWeaponCarrier( value, &slot, NULL );		// a bay or the storage
+		if ( carrier ) {
+			carrier->slots[slot] = -1;
 		}
 		robot->slots[hangarMenuInfo.selectedSlot] = value;
 	} else if ( kind == CHOICE_EMPTY ) {
 		robot->slots[hangarMenuInfo.selectedSlot] = -1;
 	}
-	hangarMenuInfo.choosing = qfalse;
+	hangarMenuInfo.strip = STRIP_NONE;
 	UI_AccountSave();
 	UI_AccountUpdate();
 }
@@ -1382,13 +1683,78 @@ static void Hangar_Buy( void ) {
 		Q_strncpyz( hangarMenuInfo.message, "The weapon store is full", sizeof( hangarMenuInfo.message ) );
 		return;
 	}
-	if ( !Hangar_Spend( 0, info->price ) ) {
+	if ( !Hangar_Spend( 0, Hangar_RobotPrice( hangarMenuInfo.shopType ) ) ) {
 		return;
 	}
 	hangarMenuInfo.selected = uiAccount.numRobots;
 	UI_AccountAddRobot( hangarMenuInfo.shopType );
 	UI_AccountSave();
 	UI_AccountUpdate();
+}
+
+
+/*
+=================
+Hangar_CardChosen
+
+WALKER 30.11.2026: a click on a card of the open list. Weapons: into the selected slot.
+Storage: the robot goes into the free bay, in a full hangar it changes places with the
+robot of the selected bay. Shop: a new robot (free for now) into the hangar, in a full
+hangar into the storage (5 robots, more for payment later)
+=================
+*/
+static void Hangar_CardChosen( int index ) {
+	if ( index < 0 || index >= hangarMenuInfo.numCards ) {
+		return;
+	}
+	if ( hangarMenuInfo.strip == STRIP_WEAPONS ) {
+		Hangar_Choose( index );
+		return;
+	}
+	if ( hangarMenuInfo.strip == STRIP_STORAGE ) {
+		int		type = uiAccount.stored[index].type;
+
+		if ( uiAccount.numRobots < ROBOT_HANGAR_SIZE ) {
+			UI_AccountSwapStored( index, -1 );
+			hangarMenuInfo.selected = uiAccount.numRobots - 1;
+		} else {
+			UI_AccountSwapStored( index, hangarMenuInfo.selected );
+		}
+		hangarMenuInfo.selectedSlot = 0;
+		Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s is in bay %i",
+			bg_robots[type].title, hangarMenuInfo.selected + 1 );
+		UI_AccountSave();
+		UI_AccountUpdate();
+		return;
+	}
+	if ( hangarMenuInfo.strip == STRIP_SHOP ) {
+		int		type = index, result;
+
+		if ( uiAccount.numRobots >= ROBOT_HANGAR_SIZE && uiAccount.numStored >= ROBOT_STORAGE_SIZE ) {
+			Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "The storage is full (%i robots)",
+				ROBOT_STORAGE_SIZE );
+			return;
+		}
+		if ( uiAccount.numWeapons + bg_robots[type].numSlots > MAX_ACCOUNT_WEAPONS ) {
+			Q_strncpyz( hangarMenuInfo.message, "The weapon store is full", sizeof( hangarMenuInfo.message ) );
+			return;
+		}
+		if ( !Hangar_Spend( 0, Hangar_RobotPrice( type ) ) ) {
+			return;
+		}
+		result = UI_AccountTakeRobot( type );
+		if ( result == 1 ) {
+			hangarMenuInfo.selected = uiAccount.numRobots - 1;
+			hangarMenuInfo.selectedSlot = 0;
+			Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s is in bay %i",
+				bg_robots[type].title, hangarMenuInfo.selected + 1 );
+		} else if ( result == 2 ) {
+			Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s went to the storage (%i / %i)",
+				bg_robots[type].title, uiAccount.numStored, ROBOT_STORAGE_SIZE );
+		}
+		UI_AccountSave();
+		UI_AccountUpdate();
+	}
 }
 
 
@@ -1411,16 +1777,17 @@ static void Hangar_Event( void *ptr, int event ) {
 			hangarMenuInfo.selected = uiAccount.numRobots;		// the first empty bay sells
 		}
 		hangarMenuInfo.selectedSlot = 0;
-		hangarMenuInfo.choosing = qfalse;
+		if ( hangarMenuInfo.strip == STRIP_WEAPONS ) {
+			hangarMenuInfo.strip = STRIP_NONE;		// storage and shop stay open: a bay is where a robot goes
+		}
 		return;
 	}
 	if ( id >= ID_SLOT0 && id < ID_SLOT0 + ROBOT_MAX_SLOTS ) {
 		hangarMenuInfo.selectedSlot = id - ID_SLOT0;
-		hangarMenuInfo.choosing = qfalse;
-		return;
+		return;		// an open weapon list follows the slot
 	}
-	if ( id >= ID_CHOICE0 && id < ID_CHOICE0 + MAX_CHOICES ) {
-		Hangar_Choose( id - ID_CHOICE0 );
+	if ( id >= ID_CARD0 && id < ID_CARD0 + MAX_CARDS ) {
+		Hangar_CardChosen( id - ID_CARD0 );
 		return;
 	}
 	switch ( id ) {
@@ -1451,10 +1818,16 @@ static void Hangar_Event( void *ptr, int event ) {
 		Hangar_UpgradeWeapon();
 		break;
 	case ID_CHANGE_WEAPON:
-		hangarMenuInfo.choosing = qtrue;
+		hangarMenuInfo.strip = hangarMenuInfo.strip == STRIP_WEAPONS ? STRIP_NONE : STRIP_WEAPONS;
+		break;
+	case ID_STORAGE:
+		hangarMenuInfo.strip = hangarMenuInfo.strip == STRIP_STORAGE ? STRIP_NONE : STRIP_STORAGE;
+		break;
+	case ID_SHOP:
+		hangarMenuInfo.strip = hangarMenuInfo.strip == STRIP_SHOP ? STRIP_NONE : STRIP_SHOP;
 		break;
 	case ID_CHOOSE_BACK:
-		hangarMenuInfo.choosing = qfalse;
+		hangarMenuInfo.strip = STRIP_NONE;
 		break;
 	case ID_BUY:
 		Hangar_Buy();
@@ -1540,6 +1913,9 @@ static void Hangar_Init( void ) {
 	for ( index = 0; index < MAX_BAYS; index++ ) {
 		hangarMenuInfo.loadedType[index] = -1;
 	}
+	for ( index = 0; index < ROBOT_STORAGE_SIZE; index++ ) {
+		hangarMenuInfo.storedLoaded[index] = -1;
+	}
 	hangarMenuInfo.shopLoaded = -1;
 	hangarMenuInfo.shopType = ROBOT_STRIZH;
 	UI_AccountUpdate();
@@ -1555,6 +1931,15 @@ static void Hangar_Init( void ) {
 	hangarMenuInfo.preview.width			= PREVIEW_W;
 	hangarMenuInfo.preview.height			= PREVIEW_H;
 	Menu_AddItem( &hangarMenuInfo.menu, &hangarMenuInfo.preview );
+
+	hangarMenuInfo.stripFrame.generic.type		= MTYPE_BITMAP;
+	hangarMenuInfo.stripFrame.generic.flags		= QMF_INACTIVE;
+	hangarMenuInfo.stripFrame.generic.ownerdraw	= Hangar_DrawStripFrame;
+	hangarMenuInfo.stripFrame.generic.x			= STRIP_X;
+	hangarMenuInfo.stripFrame.generic.y			= STRIP_Y;
+	hangarMenuInfo.stripFrame.width				= STRIP_W;
+	hangarMenuInfo.stripFrame.height			= STRIP_H;
+	Menu_AddItem( &hangarMenuInfo.menu, &hangarMenuInfo.stripFrame );
 
 	for ( index = 0; index < MAX_BAYS; index++ ) {
 		hangarMenuInfo.bays[index].generic.type		= MTYPE_BITMAP;
@@ -1577,18 +1962,25 @@ static void Hangar_Init( void ) {
 	buttonX = PANEL_X + PANEL_PAD;
 	buttonW = PANEL_W - 2 * PANEL_PAD;
 	for ( index = 0; index < ROBOT_MAX_SLOTS; index++ ) {
-		Hangar_InitButton( &hangarMenuInfo.slots[index], ID_SLOT0 + index, buttonX, SLOTS_Y + index * SLOT_STEP, buttonW, SLOT_H );
+		Hangar_InitButton( &hangarMenuInfo.slots[index], ID_SLOT0 + index, buttonX, SLOTS_Y + index * 53, buttonW, 50 );
 	}
-	Hangar_InitButton( &hangarMenuInfo.upgradeRobot, ID_UPGRADE_ROBOT, buttonX, ROBOT_BUTTON_Y, buttonW, BUTTON_H );
-	Hangar_InitButton( &hangarMenuInfo.upgradeWeapon, ID_UPGRADE_WEAPON, buttonX, SLOTS_Y, buttonW, BUTTON_H );
+	Hangar_InitButton( &hangarMenuInfo.upgradeRobot, ID_UPGRADE_ROBOT, buttonX, ROBOT_BUTTON_Y, buttonW, BUTTON2_H );
+	Hangar_InitButton( &hangarMenuInfo.upgradeWeapon, ID_UPGRADE_WEAPON, buttonX, SLOTS_Y, buttonW, BUTTON2_H );
 	Hangar_InitButton( &hangarMenuInfo.changeWeapon, ID_CHANGE_WEAPON, buttonX, SLOTS_Y, buttonW, BUTTON_H );
-	for ( index = 0; index < MAX_CHOICES; index++ ) {
-		Hangar_InitButton( &hangarMenuInfo.choices[index], ID_CHOICE0 + index, buttonX, SLOTS_Y, buttonW, CHOICE_H );
+	Hangar_InitButton( &hangarMenuInfo.shopPrev, ID_SHOP_PREV, buttonX, ROBOT_BUTTON_Y, 16, BUTTON2_H );
+	Hangar_InitButton( &hangarMenuInfo.buy, ID_BUY, buttonX + 19, ROBOT_BUTTON_Y, buttonW - 38, BUTTON2_H );
+	Hangar_InitButton( &hangarMenuInfo.shopNext, ID_SHOP_NEXT, buttonX + buttonW - 16, ROBOT_BUTTON_Y, 16, BUTTON2_H );
+
+	// WALKER 30.11.2026: the list of cards over the preview (weapons, storage, shop) and the
+	// STORAGE and SHOP buttons under the panels
+	for ( index = 0; index < MAX_CARDS; index++ ) {
+		Hangar_InitButton( &hangarMenuInfo.cards[index], ID_CARD0 + index, STRIP_X + 4 + index * ( CARD_W + CARD_GAP ),
+			CARDS_Y, CARD_W, CARD_H );
+		hangarMenuInfo.cards[index].item.generic.ownerdraw = Hangar_DrawCard;
 	}
-	Hangar_InitButton( &hangarMenuInfo.chooseBack, ID_CHOOSE_BACK, buttonX + buttonW - 44, SLOTS_Y, 44, 13 );
-	Hangar_InitButton( &hangarMenuInfo.shopPrev, ID_SHOP_PREV, buttonX, SLOTS_Y, 24, BUTTON_H );
-	Hangar_InitButton( &hangarMenuInfo.buy, ID_BUY, buttonX + 30, SLOTS_Y, buttonW - 60, BUTTON_H );
-	Hangar_InitButton( &hangarMenuInfo.shopNext, ID_SHOP_NEXT, buttonX + buttonW - 24, SLOTS_Y, 24, BUTTON_H );
+	Hangar_InitButton( &hangarMenuInfo.stripClose, ID_CHOOSE_BACK, STRIP_X + STRIP_W - 20, STRIP_Y + 3, 16, 12 );
+	Hangar_InitButton( &hangarMenuInfo.storage, ID_STORAGE, PANEL_X, BAY_Y, PANEL_W, STORE_BUTTON_H );
+	Hangar_InitButton( &hangarMenuInfo.shop, ID_SHOP, PANEL_X, BAY_Y + BAY_H - STORE_BUTTON_H, PANEL_W, STORE_BUTTON_H );
 
 	// preview controls: a row at the bottom of the preview
 	Hangar_InitButton( &hangarMenuInfo.autoRotate, ID_AUTOROTATE, PREVIEW_X + 4, CONTROLS_Y, CONTROL_W, CONTROL_H );

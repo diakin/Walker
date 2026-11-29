@@ -3,7 +3,9 @@
 WALKER: pilot accounts.
 
 An account keeps the pilot: nick, level and experience, currency, development
-points, the robots of the hangar with their levels and upgrades, and the weapons
+points, the robots of the hangar with their levels and upgrades, the robots of the
+storage (30.11.2026: up to 5, not taken into battles; "stored" lines, written
+like the "robot" ones) and the weapons
 (each with its own level, mounted in a slot of a robot or kept in the store). It
 is a text file accounts/<nick>.acc in the game folder of the player, saved after
 every change (version 2; version 1 files, one built-in weapon per robot, are
@@ -91,14 +93,9 @@ Account_AddRobot
 a robot with new weapons of its default set in the slots
 =================
 */
-static accountRobot_t *Account_AddRobot( account_t *account, int type, int level, int weaponLevel ) {
-	accountRobot_t	*robot;
-	int				slot;
+static void Account_FillRobot( account_t *account, accountRobot_t *robot, int type, int level, int weaponLevel ) {
+	int		slot;
 
-	if ( type < 0 || type >= ROBOT_COUNT || account->numRobots >= ROBOT_HANGAR_SIZE ) {
-		return NULL;
-	}
-	robot = &account->robots[account->numRobots++];
 	memset( robot, 0, sizeof( *robot ) );
 	robot->type = type;
 	robot->level = level < 1 ? 1 : ( level > ROBOT_LEVELS ? ROBOT_LEVELS : level );
@@ -108,6 +105,28 @@ static accountRobot_t *Account_AddRobot( account_t *account, int type, int level
 			robot->slots[slot] = Account_AddWeapon( account, bg_robots[type].defaultWeapon[slot], weaponLevel );
 		}
 	}
+}
+
+static accountRobot_t *Account_AddRobot( account_t *account, int type, int level, int weaponLevel ) {
+	accountRobot_t	*robot;
+
+	if ( type < 0 || type >= ROBOT_COUNT || account->numRobots >= ROBOT_HANGAR_SIZE ) {
+		return NULL;
+	}
+	robot = &account->robots[account->numRobots++];
+	Account_FillRobot( account, robot, type, level, weaponLevel );
+	return robot;
+}
+
+// WALKER 30.11.2026: a new robot into the storage
+static accountRobot_t *Account_StoreRobot( account_t *account, int type, int level, int weaponLevel ) {
+	accountRobot_t	*robot;
+
+	if ( type < 0 || type >= ROBOT_COUNT || account->numStored >= ROBOT_STORAGE_SIZE ) {
+		return NULL;
+	}
+	robot = &account->stored[account->numStored++];
+	Account_FillRobot( account, robot, type, level, weaponLevel );
 	return robot;
 }
 
@@ -127,6 +146,11 @@ static qboolean Account_EnsureRobot( account_t *account, int type ) {
 	for ( index = 0; index < account->numRobots; index++ ) {
 		if ( account->robots[index].type == type ) {
 			return qfalse;
+		}
+	}
+	for ( index = 0; index < account->numStored; index++ ) {
+		if ( account->stored[index].type == type ) {
+			return qfalse;		// moved to the storage by the pilot: leave it there
 		}
 	}
 	if ( account->numRobots < ROBOT_HANGAR_SIZE ) {
@@ -169,10 +193,17 @@ slots point at weapons that exist, fit and are not mounted twice
 =================
 */
 static void Account_Check( account_t *account ) {
-	int		robot, slot, other, otherSlot;
+	accountRobot_t	*all[ROBOT_HANGAR_SIZE + ROBOT_STORAGE_SIZE];
+	int				count = 0, robot, slot, other, otherSlot;
 
 	for ( robot = 0; robot < account->numRobots; robot++ ) {
-		accountRobot_t	*entry = &account->robots[robot];
+		all[count++] = &account->robots[robot];
+	}
+	for ( robot = 0; robot < account->numStored; robot++ ) {
+		all[count++] = &account->stored[robot];		// WALKER 30.11.2026: storage robots keep their weapons
+	}
+	for ( robot = 0; robot < count; robot++ ) {
+		accountRobot_t	*entry = all[robot];
 		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 			int		weapon = entry->slots[slot];
 			if ( weapon < 0 ) {
@@ -184,7 +215,7 @@ static void Account_Check( account_t *account ) {
 			}
 			for ( other = 0; other <= robot; other++ ) {
 				for ( otherSlot = 0; otherSlot < ROBOT_MAX_SLOTS; otherSlot++ ) {
-					if ( ( other < robot || otherSlot < slot ) && account->robots[other].slots[otherSlot] == weapon ) {
+					if ( ( other < robot || otherSlot < slot ) && all[other]->slots[otherSlot] == weapon ) {
 						entry->slots[slot] = -1;
 					}
 				}
@@ -262,6 +293,28 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			if ( index >= 0 ) {
 				account->weapons[index].upgrading = upgrading != 0;
 				account->weapons[index].upgradeEnd = upgradeEnd;
+			}
+		} else if ( !Q_stricmp( token, "stored" ) ) {
+			// WALKER 30.11.2026: stored <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3>
+			int				type = BG_RobotByName( COM_Parse( &cursor ) );
+			int				level = atoi( COM_Parse( &cursor ) );
+			int				values[5], count, slot;
+			accountRobot_t	*robot;
+
+			for ( count = 0; count < 5; count++ ) {
+				values[count] = atoi( COM_Parse( &cursor ) );
+			}
+			if ( type < 0 || account->numStored >= ROBOT_STORAGE_SIZE ) {
+				continue;
+			}
+			robot = &account->stored[account->numStored++];
+			memset( robot, 0, sizeof( *robot ) );
+			robot->type = type;
+			robot->level = level < 1 ? 1 : ( level > ROBOT_LEVELS ? ROBOT_LEVELS : level );
+			robot->upgrading = values[0] != 0;
+			robot->upgradeEnd = values[1];
+			for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+				robot->slots[slot] = values[2 + slot];
 			}
 		} else if ( !Q_stricmp( token, "robot" ) ) {
 			int				type = BG_RobotByName( COM_Parse( &cursor ) );
@@ -347,6 +400,11 @@ static void Account_Write( const account_t *account ) {
 		Q_strcat( text, sizeof( text ), va( "robot %s %i %i %i %i %i %i\n", bg_robots[robot->type].id,
 			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2] ) );
 	}
+	for ( index = 0; index < account->numStored; index++ ) {
+		const accountRobot_t	*robot = &account->stored[index];
+		Q_strcat( text, sizeof( text ), va( "stored %s %i %i %i %i %i %i\n", bg_robots[robot->type].id,
+			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2] ) );
+	}
 	if ( trap_FS_FOpenFile( path, &file, FS_WRITE ) < 0 || !file ) {
 		Com_Printf( "^1Could not save the account %s\n", path );
 		return;
@@ -385,6 +443,76 @@ int UI_AccountWeaponRobot( int weapon, int *slot ) {
 		}
 	}
 	return -1;
+}
+
+
+accountRobot_t *UI_AccountWeaponCarrier( int weapon, int *slot, int *storedIndex ) {
+	int		robot, index;
+
+	if ( storedIndex ) {
+		*storedIndex = -1;
+	}
+	robot = UI_AccountWeaponRobot( weapon, slot );
+	if ( robot >= 0 ) {
+		return &uiAccount.robots[robot];
+	}
+	for ( robot = 0; robot < uiAccount.numStored; robot++ ) {
+		for ( index = 0; index < ROBOT_MAX_SLOTS; index++ ) {
+			if ( uiAccount.stored[robot].slots[index] == weapon ) {
+				if ( slot ) {
+					*slot = index;
+				}
+				if ( storedIndex ) {
+					*storedIndex = robot;
+				}
+				return &uiAccount.stored[robot];
+			}
+		}
+	}
+	return NULL;
+}
+
+
+/*
+=================
+UI_AccountTakeRobot / UI_AccountSwapStored
+
+WALKER 30.11.2026: a new robot (the shop) goes into the hangar while it has room,
+then into the storage. A storage robot goes into an empty bay, or changes places
+with the robot of a bay (with their weapons)
+=================
+*/
+int UI_AccountTakeRobot( int type ) {
+	if ( Account_AddRobot( &uiAccount, type, 1, 1 ) ) {
+		return 1;
+	}
+	if ( Account_StoreRobot( &uiAccount, type, 1, 1 ) ) {
+		return 2;
+	}
+	return 0;
+}
+
+void UI_AccountSwapStored( int storedIndex, int bay ) {
+	accountRobot_t	robot;
+	int				index;
+
+	if ( storedIndex < 0 || storedIndex >= uiAccount.numStored ) {
+		return;
+	}
+	robot = uiAccount.stored[storedIndex];
+	if ( bay < 0 || bay >= uiAccount.numRobots ) {
+		if ( uiAccount.numRobots >= ROBOT_HANGAR_SIZE ) {
+			return;
+		}
+		uiAccount.robots[uiAccount.numRobots++] = robot;
+		for ( index = storedIndex; index < uiAccount.numStored - 1; index++ ) {
+			uiAccount.stored[index] = uiAccount.stored[index + 1];
+		}
+		uiAccount.numStored--;
+		return;
+	}
+	uiAccount.stored[storedIndex] = uiAccount.robots[bay];
+	uiAccount.robots[bay] = robot;
 }
 
 
@@ -554,6 +682,17 @@ void UI_AccountUpdate( void ) {
 	}
 	for ( index = 0; index < uiAccount.numRobots; index++ ) {
 		accountRobot_t	*robot = &uiAccount.robots[index];
+		if ( robot->upgrading && now >= robot->upgradeEnd ) {
+			if ( robot->level < ROBOT_LEVELS ) {
+				robot->level++;
+			}
+			robot->upgrading = qfalse;
+			robot->upgradeEnd = 0;
+			changed = qtrue;
+		}
+	}
+	for ( index = 0; index < uiAccount.numStored; index++ ) {
+		accountRobot_t	*robot = &uiAccount.stored[index];
 		if ( robot->upgrading && now >= robot->upgradeEnd ) {
 			if ( robot->level < ROBOT_LEVELS ) {
 				robot->level++;

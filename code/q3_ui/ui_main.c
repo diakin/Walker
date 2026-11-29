@@ -221,6 +221,8 @@ static cvarTable_t		cvarTable[] = {
 	{ NULL, "ui_account", "", CVAR_ARCHIVE },			// WALKER: last pilot account
 	{ NULL, "ui_gameType", "8", CVAR_ARCHIVE },		// WALKER: game type of the start server menu (GT_BEACONS)
 	{ NULL, "ui_testHangar", "1", CVAR_ARCHIVE },		// WALKER: fill the hangar with free robots (testing)
+	{ NULL, "ui_hangarNoWeapons", "0", CVAR_ARCHIVE },	// WALKER 30.11.2026: the hangar robot drawn without weapons
+	{ NULL, "ui_shopFree", "1", 0 },					// WALKER 30.11.2026: robots of the shop for free (for now)
 	{ NULL, "walker_robots", "", CVAR_USERINFO },		// WALKER: robots of the account the player takes into a battle
 	{ NULL, "walker_level", "1", CVAR_USERINFO },		// WALKER: level of the pilot
 	{ NULL, "walker_reward", "", 0 },					// WALKER: reward of the last battle (cgame -> ui)

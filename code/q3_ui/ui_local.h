@@ -735,7 +735,8 @@ void UI_SelectBotsMenu( void );
 #define THINFONT_HEIGHT	10
 
 #define	MAX_ACCOUNTS		12
-#define	MAX_ACCOUNT_WEAPONS	24		// weapons of a pilot, mounted or in the store
+#define	MAX_ACCOUNT_WEAPONS	40		// weapons of a pilot, mounted or in the store (24 before the robot storage)
+#define	ROBOT_STORAGE_SIZE	5		// WALKER 30.11.2026: robots kept out of the hangar (more for payment later)
 
 typedef struct {
 	int			type;			// robotWeapon_t
@@ -761,6 +762,8 @@ typedef struct {
 	int				points;			// development points
 	int				numRobots;
 	accountRobot_t	robots[ROBOT_HANGAR_SIZE];
+	int				numStored;		// WALKER 30.11.2026: the robot storage, not taken into battles
+	accountRobot_t	stored[ROBOT_STORAGE_SIZE];
 	int				numWeapons;
 	accountWeapon_t	weapons[MAX_ACCOUNT_WEAPONS];
 	char			lastReward[32];	// id of the last battle whose reward was taken
@@ -779,6 +782,9 @@ qboolean	UI_AccountRobotReady( const accountRobot_t *robot );
 int			UI_AccountAddWeapon( int type, int level );		// index or -1 (store full)
 qboolean	UI_AccountAddRobot( int type );					// with its default weapons
 int			UI_AccountWeaponRobot( int weapon, int *slot );	// robot carrying the weapon, -1 in the store
+accountRobot_t	*UI_AccountWeaponCarrier( int weapon, int *slot, int *storedIndex );	// in the hangar or the storage, NULL none
+int			UI_AccountTakeRobot( int type );				// 1 - into the hangar, 2 - into the storage, 0 - no room
+void		UI_AccountSwapStored( int storedIndex, int bay );	// storage robot into the bay, the bay's robot into the storage
 void		UI_AccountEnsure( void );
 
 // ui_hangar.c (WALKER)
