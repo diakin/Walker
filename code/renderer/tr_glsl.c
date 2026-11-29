@@ -39,6 +39,7 @@ static GLint	( APIENTRY *qglGetUniformLocation )( GLuint program, const GLchar *
 static void		( APIENTRY *qglUniform1i )( GLint location, GLint value );
 static void		( APIENTRY *qglUniform1f )( GLint location, GLfloat value );
 static void		( APIENTRY *qglUniform4fv )( GLint location, GLsizei count, const GLfloat *value );
+static void		( APIENTRY *qglUniform2f )( GLint location, GLfloat v0, GLfloat v1 );
 static void		( APIENTRY *qglUniform3f )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2 );
 static void		( APIENTRY *qglUniform4f )( GLint location, GLfloat v0, GLfloat v1, GLfloat v2, GLfloat v3 );
 static void		( APIENTRY *qglBindAttribLocation )( GLuint program, GLuint index, const GLchar *name );
@@ -58,9 +59,17 @@ static qboolean	glslAvailable;
 #define	MESH_ATTRIB_FRAME		0		// generic 0 is the vertex position
 #define	MESH_ATTRIB_OLDFRAME	6		// 1, 6, 7: not taken by NVIDIA's fixed arrays
 #define	MESH_ATTRIB_TEXCOORD	7
-static GLuint	meshProgram;
-static GLint	meshBackLerp, meshLightDir, meshAmbient, meshDirected, meshViewOrigin, meshSpecularOrigin;
-static GLint	meshColorMode, meshAlphaMode, meshTcMode, meshColor, meshFogOn, meshTexture;
+#define	MESH_ATTRIB_BONE		1		// WALKER 29.11.2026: rigid parts: position 0, normal 6, bone 1
+#define	MESH_ATTRIB_NORMAL		6
+typedef struct {
+	GLuint	program;
+	GLint	backLerp, lightDir, ambient, directed, viewOrigin, specularOrigin;
+	GLint	colorMode, alphaMode, tcMode, color, fogOn, texture, bones, viewFacing;
+} meshProgram_t;
+static meshProgram_t	meshPlain, meshRigid, *meshUsed = &meshPlain;
+static const char		*meshAttribs[6] = { "frameNew", "frameOld", "texCoord", "rigidPosition", "rigidNormal", "rigidBone" };
+static const int		meshAttribLocations[6] = { MESH_ATTRIB_FRAME, MESH_ATTRIB_OLDFRAME, MESH_ATTRIB_TEXCOORD,
+							MESH_ATTRIB_FRAME, MESH_ATTRIB_NORMAL, MESH_ATTRIB_BONE };
 
 // the material program: all material classes of a robot part in one pass; the second
 // one lights every pixel with the normal tilted by the relief map (materialBump)
@@ -69,8 +78,9 @@ typedef struct {
 	GLint	backLerp, lightDir, ambient, directed, viewOrigin, specularOrigin;
 	GLint	glow, fogOn, baseMap, envMap, maskMap, bumpMap, bumpScale, shaderTime;
 	GLint	worldAxis[3], specularScale, reflectionScale;	// WALKER 29.11.2026
+	GLint	bones;
 } materialProgram_t;
-static materialProgram_t	materialPlain, materialBump;
+static materialProgram_t	materialPlain, materialBump, materialPlainRigid, materialBumpRigid;
 
 // the vertex program of map surfaces with deformVertexes lodshift (tr_shade.c)
 static GLuint	shiftProgram;
@@ -229,37 +239,74 @@ with the same formulas. The OpenGL haze is applied in the fragment program
 chose for the blend of the stage.
 ===========================================================================
 */
+/*
+===========================================================================
+WALKER 29.11.2026: the place and normal of a vertex in the model
+
+Baked frames: the blend of two MD3 frames (backLerp). Rigid parts (RIGID defined,
+tr_local.h md3Rigid_t): the vertex in the coordinates of its bone, the bone's pose
+(a quaternion and the origin, blended by the processor between the two frames)
+from the array "bones", two vec4 a bone.
+===========================================================================
+*/
+#if RIGID_MAX_BONES != 48
+#error "the array bones of VERTEX_POSE_GLSL is RIGID_MAX_BONES * 2 vec4"
+#endif
+#define VERTEX_POSE_GLSL \
+	"#ifdef RIGID\n" \
+	"attribute vec3 rigidPosition;\n" \
+	"attribute vec3 rigidNormal;\n" \
+	"attribute vec4 rigidBone;\n" \
+	"uniform vec4 bones[96];\n" \
+	"vec3 boneRotate( vec4 quat, vec3 v ) {\n" \
+	"	return v + 2.0 * cross( quat.xyz, cross( quat.xyz, v ) + quat.w * v );\n" \
+	"}\n" \
+	"void vertexPose( out vec3 position, out vec3 normal ) {\n" \
+	"	int base = int( rigidBone.x ) * 2;\n" \
+	"	vec4 quat = bones[base];\n" \
+	"	position = boneRotate( quat, rigidPosition ) + bones[base + 1].xyz;\n" \
+	"	normal = boneRotate( quat, rigidNormal );\n" \
+	"}\n" \
+	"#else\n" \
+	"attribute vec4 frameNew;\n" \
+	"attribute vec4 frameOld;\n" \
+	"uniform float backLerp;\n" \
+	"vec3 unpackNormal( float latLong ) {\n" \
+	"	float value = latLong < 0.0 ? latLong + 65536.0 : latLong;\n" \
+	"	float lat = floor( value / 256.0 );\n" \
+	"	float lng = value - lat * 256.0;\n" \
+	"	lat *= 6.28318530718 / 256.0;\n" \
+	"	lng *= 6.28318530718 / 256.0;\n" \
+	"	return vec3( cos( lat ) * sin( lng ), sin( lat ) * sin( lng ), cos( lng ) );\n" \
+	"}\n" \
+	"void vertexPose( out vec3 position, out vec3 normal ) {\n" \
+	"	position = mix( frameNew.xyz, frameOld.xyz, backLerp ) * ( 1.0 / 64.0 );\n" \
+	"	normal = mix( unpackNormal( frameNew.w ), unpackNormal( frameOld.w ), backLerp );\n" \
+	"	if ( backLerp > 0.0 ) {\n" \
+	"		normal = normalize( normal );\n" \
+	"	}\n" \
+	"}\n" \
+	"#endif\n"
+
 static const char *meshVertexSource =
-	"attribute vec4 frameNew;\n"
-	"attribute vec4 frameOld;\n"
+	VERTEX_POSE_GLSL
 	"attribute vec2 texCoord;\n"
-	"uniform float backLerp;\n"
 	"uniform vec3 lightDir;\n"
 	"uniform vec3 ambientLight;\n"
 	"uniform vec3 directedLight;\n"
 	"uniform vec3 viewOrigin;\n"
 	"uniform vec3 specularOrigin;\n"
 	"uniform float colorMode;\n"		// 1: lightingDiffuse
-	"uniform float alphaMode;\n"		// 1: lightingSpecular
+	"uniform float alphaMode;\n"		// 1: lightingSpecular, 2: viewFacing
+	"uniform vec2 viewFacing;\n"		// its minimum and exponent
 	"uniform float tcMode;\n"			// 1: environment
 	"uniform vec4 constColor;\n"
 	"varying vec2 tc;\n"
 	"varying vec4 color;\n"
 	"varying float eyeDistance;\n"
-	"vec3 unpackNormal( float latLong ) {\n"
-	"	float value = latLong < 0.0 ? latLong + 65536.0 : latLong;\n"
-	"	float lat = floor( value / 256.0 );\n"
-	"	float lng = value - lat * 256.0;\n"
-	"	lat *= 6.28318530718 / 256.0;\n"
-	"	lng *= 6.28318530718 / 256.0;\n"
-	"	return vec3( cos( lat ) * sin( lng ), sin( lat ) * sin( lng ), cos( lng ) );\n"
-	"}\n"
 	"void main() {\n"
-	"	vec3 position = mix( frameNew.xyz, frameOld.xyz, backLerp ) * ( 1.0 / 64.0 );\n"
-	"	vec3 normal = mix( unpackNormal( frameNew.w ), unpackNormal( frameOld.w ), backLerp );\n"
-	"	if ( backLerp > 0.0 ) {\n"
-	"		normal = normalize( normal );\n"
-	"	}\n"
+	"	vec3 position, normal;\n"
+	"	vertexPose( position, normal );\n"
 	"	vec4 vertex = vec4( position, 1.0 );\n"
 	"	vec4 eye = gl_ModelViewMatrix * vertex;\n"
 	"	gl_Position = gl_ModelViewProjectionMatrix * vertex;\n"
@@ -270,7 +317,10 @@ static const char *meshVertexSource =
 	"		float incoming = dot( normal, lightDir );\n"
 	"		color.rgb = min( incoming <= 0.0 ? ambientLight : ambientLight + incoming * directedLight, vec3( 1.0 ) );\n"
 	"	}\n"
-	"	if ( alphaMode > 0.5 ) {\n"
+	"	if ( alphaMode > 1.5 ) {\n"
+	"		float facing = max( dot( normal, normalize( viewOrigin - position ) ), 0.0 );\n"
+	"		color.a = clamp( viewFacing.x + ( 1.0 - viewFacing.x ) * pow( facing, viewFacing.y ), 0.0, 1.0 );\n"
+	"	} else if ( alphaMode > 0.5 ) {\n"
 	"		vec3 toLight = normalize( specularOrigin - position );\n"
 	"		vec3 reflected = normal * 2.0 * dot( normal, toLight ) - toLight;\n"
 	"		vec3 viewer = viewOrigin - position;\n"
@@ -325,25 +375,15 @@ used (Tarini 2012).
 ===========================================================================
 */
 static const char *materialVertexSource =
-	"attribute vec4 frameNew;\n"
-	"attribute vec4 frameOld;\n"
+	VERTEX_POSE_GLSL
 	"attribute vec2 texCoord;\n"
-	"uniform float backLerp;\n"
 	"varying vec2 tc;\n"
 	"varying vec3 modelPosition;\n"
 	"varying vec3 modelNormal;\n"
 	"varying float eyeDistance;\n"
-	"vec3 unpackNormal( float latLong ) {\n"
-	"	float value = latLong < 0.0 ? latLong + 65536.0 : latLong;\n"
-	"	float lat = floor( value / 256.0 );\n"
-	"	float lng = value - lat * 256.0;\n"
-	"	lat *= 6.28318530718 / 256.0;\n"
-	"	lng *= 6.28318530718 / 256.0;\n"
-	"	return vec3( cos( lat ) * sin( lng ), sin( lat ) * sin( lng ), cos( lng ) );\n"
-	"}\n"
 	"void main() {\n"
-	"	vec3 position = mix( frameNew.xyz, frameOld.xyz, backLerp ) * ( 1.0 / 64.0 );\n"
-	"	modelNormal = mix( unpackNormal( frameNew.w ), unpackNormal( frameOld.w ), backLerp );\n"
+	"	vec3 position;\n"
+	"	vertexPose( position, modelNormal );\n"
 	"	vec4 vertex = vec4( position, 1.0 );\n"
 	"	vec4 eye = gl_ModelViewMatrix * vertex;\n"
 	"	gl_Position = gl_ModelViewProjectionMatrix * vertex;\n"
@@ -577,11 +617,9 @@ one of the two material programs and the places of its uniforms
 =================
 */
 static void GLSL_MaterialProgram( materialProgram_t *target, const char *vertexSource, const char *fragmentSource, const char *name ) {
-	static const char	*attribs[3] = { "frameNew", "frameOld", "texCoord" };
-	static const int	locations[3] = { MESH_ATTRIB_FRAME, MESH_ATTRIB_OLDFRAME, MESH_ATTRIB_TEXCOORD };
 	GLuint				program;
 
-	program = GLSL_ProgramAttribs( vertexSource, fragmentSource, name, attribs, locations, 3 );
+	program = GLSL_ProgramAttribs( vertexSource, fragmentSource, name, meshAttribs, meshAttribLocations, 6 );
 	if ( !program ) {
 		return;
 	}
@@ -605,6 +643,42 @@ static void GLSL_MaterialProgram( materialProgram_t *target, const char *vertexS
 	target->worldAxis[2] = qglGetUniformLocation( program, "worldAxis2" );
 	target->specularScale = qglGetUniformLocation( program, "specularScale" );
 	target->reflectionScale = qglGetUniformLocation( program, "reflectionScale" );
+	target->bones = qglGetUniformLocation( program, "bones" );		// -1 in the baked ones
+}
+
+// WALKER 29.11.2026: the source with RIGID defined (the bone variant)
+static const char *GLSL_RigidSource( const char *source ) {
+	static char	buffer[16384];
+
+	Com_sprintf( buffer, sizeof( buffer ), "#define RIGID\n%s", source );
+	if ( strlen( buffer ) >= sizeof( buffer ) - 1 ) {
+		return NULL;
+	}
+	return buffer;
+}
+
+static void GLSL_MeshProgram( meshProgram_t *target, const char *vertexSource, const char *name ) {
+	GLuint	program = vertexSource ? GLSL_ProgramAttribs( vertexSource, meshFragmentSource, name, meshAttribs, meshAttribLocations, 6 ) : 0;
+
+	Com_Memset( target, 0, sizeof( *target ) );
+	if ( !program ) {
+		return;
+	}
+	target->program = program;
+	target->backLerp = qglGetUniformLocation( program, "backLerp" );
+	target->lightDir = qglGetUniformLocation( program, "lightDir" );
+	target->ambient = qglGetUniformLocation( program, "ambientLight" );
+	target->directed = qglGetUniformLocation( program, "directedLight" );
+	target->viewOrigin = qglGetUniformLocation( program, "viewOrigin" );
+	target->specularOrigin = qglGetUniformLocation( program, "specularOrigin" );
+	target->colorMode = qglGetUniformLocation( program, "colorMode" );
+	target->alphaMode = qglGetUniformLocation( program, "alphaMode" );
+	target->tcMode = qglGetUniformLocation( program, "tcMode" );
+	target->color = qglGetUniformLocation( program, "constColor" );
+	target->fogOn = qglGetUniformLocation( program, "fogOn" );
+	target->texture = qglGetUniformLocation( program, "texture0" );
+	target->bones = qglGetUniformLocation( program, "bones" );
+	target->viewFacing = qglGetUniformLocation( program, "viewFacing" );
 }
 
 /*
@@ -624,10 +698,14 @@ void GLSL_Init( void ) {
 	r_robotReflection = ri.Cvar_Get( "r_robotReflection", "1", CVAR_ARCHIVE );
 	glslAvailable = qfalse;
 	dlightProgram = 0;
-	meshProgram = 0;
+	Com_Memset( &meshPlain, 0, sizeof( meshPlain ) );
+	Com_Memset( &meshRigid, 0, sizeof( meshRigid ) );
+	meshUsed = &meshPlain;
 	shiftProgram = 0;
 	Com_Memset( &materialPlain, 0, sizeof( materialPlain ) );
 	Com_Memset( &materialBump, 0, sizeof( materialBump ) );
+	Com_Memset( &materialPlainRigid, 0, sizeof( materialPlainRigid ) );
+	Com_Memset( &materialBumpRigid, 0, sizeof( materialBumpRigid ) );
 
 	qglCreateShader = GLSL_Proc( "glCreateShader", &ok );
 	qglShaderSource = GLSL_Proc( "glShaderSource", &ok );
@@ -645,6 +723,7 @@ void GLSL_Init( void ) {
 	qglUniform1i = GLSL_Proc( "glUniform1i", &ok );
 	qglUniform1f = GLSL_Proc( "glUniform1f", &ok );
 	qglUniform4fv = GLSL_Proc( "glUniform4fv", &ok );
+	qglUniform2f = GLSL_Proc( "glUniform2f", &ok );
 	qglUniform3f = GLSL_Proc( "glUniform3f", &ok );
 	qglUniform4f = GLSL_Proc( "glUniform4f", &ok );
 	qglBindAttribLocation = GLSL_Proc( "glBindAttribLocation", &ok );
@@ -663,27 +742,18 @@ void GLSL_Init( void ) {
 		dlightColorsLocation = qglGetUniformLocation( dlightProgram, "colors" );
 		dlightFogLocation = qglGetUniformLocation( dlightProgram, "fogDensity" );
 	}
-	{
-		static const char	*attribs[3] = { "frameNew", "frameOld", "texCoord" };
-		static const int	locations[3] = { MESH_ATTRIB_FRAME, MESH_ATTRIB_OLDFRAME, MESH_ATTRIB_TEXCOORD };
-		meshProgram = GLSL_ProgramAttribs( meshVertexSource, meshFragmentSource, "models", attribs, locations, 3 );
-	}
-	if ( meshProgram ) {
-		meshBackLerp = qglGetUniformLocation( meshProgram, "backLerp" );
-		meshLightDir = qglGetUniformLocation( meshProgram, "lightDir" );
-		meshAmbient = qglGetUniformLocation( meshProgram, "ambientLight" );
-		meshDirected = qglGetUniformLocation( meshProgram, "directedLight" );
-		meshViewOrigin = qglGetUniformLocation( meshProgram, "viewOrigin" );
-		meshSpecularOrigin = qglGetUniformLocation( meshProgram, "specularOrigin" );
-		meshColorMode = qglGetUniformLocation( meshProgram, "colorMode" );
-		meshAlphaMode = qglGetUniformLocation( meshProgram, "alphaMode" );
-		meshTcMode = qglGetUniformLocation( meshProgram, "tcMode" );
-		meshColor = qglGetUniformLocation( meshProgram, "constColor" );
-		meshFogOn = qglGetUniformLocation( meshProgram, "fogOn" );
-		meshTexture = qglGetUniformLocation( meshProgram, "texture0" );
+	GLSL_MeshProgram( &meshPlain, meshVertexSource, "models" );
+	if ( meshPlain.program ) {
+		GLSL_MeshProgram( &meshRigid, GLSL_RigidSource( meshVertexSource ), "models of rigid parts" );
 	}
 	GLSL_MaterialProgram( &materialPlain, materialVertexSource, materialFragmentSource, "materials" );
 	GLSL_MaterialProgram( &materialBump, materialVertexSource, materialBumpFragmentSource, "materials with relief" );
+	if ( materialPlain.program ) {
+		GLSL_MaterialProgram( &materialPlainRigid, GLSL_RigidSource( materialVertexSource ), materialFragmentSource, "materials of rigid parts" );
+	}
+	if ( materialBump.program ) {
+		GLSL_MaterialProgram( &materialBumpRigid, GLSL_RigidSource( materialVertexSource ), materialBumpFragmentSource, "materials with relief of rigid parts" );
+	}
 	shiftProgram = GLSL_Program( shiftVertexSource, NULL, "lodshift" );
 	if ( shiftProgram ) {
 		shiftEye = qglGetUniformLocation( shiftProgram, "eye" );
@@ -699,9 +769,9 @@ void GLSL_Init( void ) {
 		shiftPlaneT[1] = qglGetUniformLocation( shiftProgram, "planeT1" );
 	}
 	glslAvailable = qtrue;
-	ri.Printf( PRINT_ALL, "GLSL: on%s%s%s%s\n", dlightProgram ? ", dynamic lights in one pass" : "",
-		meshProgram ? ", models in video memory" : "", materialPlain.program ? ", materials in one pass" : "",
-		materialBump.program ? ", relief maps" : "" );
+	ri.Printf( PRINT_ALL, "GLSL: on%s%s%s%s%s\n", dlightProgram ? ", dynamic lights in one pass" : "",
+		meshPlain.program ? ", models in video memory" : "", materialPlain.program ? ", materials in one pass" : "",
+		materialBump.program ? ", relief maps" : "", GLSL_RigidAvailable() ? ", rigid parts on the video card" : "" );
 }
 
 
@@ -745,45 +815,86 @@ the caller binds the model's buffers, draws the ranges after every stage
 =================
 */
 qboolean GLSL_MeshAvailable( void ) {
-	return glslAvailable && meshProgram && r_glsl->integer;
+	return glslAvailable && meshPlain.program && r_glsl->integer;
+}
+
+// WALKER 29.11.2026: all bone variants built (each needs 96 vec4 of uniforms)
+qboolean GLSL_RigidAvailable( void ) {
+	if ( !glslAvailable || !meshRigid.program || !r_glsl->integer ) {
+		return qfalse;
+	}
+	if ( materialPlain.program && !materialPlainRigid.program ) {
+		return qfalse;
+	}
+	if ( materialBump.program && !materialBumpRigid.program ) {
+		return qfalse;
+	}
+	return qtrue;
 }
 
 extern vec3_t	lightOrigin;	// tr_shade_calc.c, the light point of lightingSpecular
 
-void GLSL_MeshBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp ) {
-	trRefEntity_t	*ent = backEnd.currentEntity;
-	int				frameSize = model->numVerts * sizeof( md3XyzNormal_t );
+// the vertex arrays of the model: two baked frames, or the rigid parts and their bones
+static void GLSL_MeshArrays( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp, GLint backLerpLocation, GLint bonesLocation ) {
+	if ( model->rigid ) {
+		static md3RigidPose_t	poses[RIGID_MAX_BONES];
 
-	qglUseProgram( meshProgram );
-	qglUniform1f( meshBackLerp, backLerp );
-	qglUniform3f( meshLightDir, ent->lightDir[0], ent->lightDir[1], ent->lightDir[2] );
-	qglUniform3f( meshAmbient, ent->ambientLight[0] / 255.0f, ent->ambientLight[1] / 255.0f, ent->ambientLight[2] / 255.0f );
-	qglUniform3f( meshDirected, ent->directedLight[0] / 255.0f, ent->directedLight[1] / 255.0f, ent->directedLight[2] / 255.0f );
-	qglUniform3f( meshViewOrigin, backEnd.or.viewOrigin[0], backEnd.or.viewOrigin[1], backEnd.or.viewOrigin[2] );
-	qglUniform3f( meshSpecularOrigin, lightOrigin[0], lightOrigin[1], lightOrigin[2] );
-	qglUniform1i( meshTexture, 0 );
+		R_RigidBlendPoses( model->rigid, frame, oldFrame, backLerp, poses );
+		qglUniform4fv( bonesLocation, model->rigid->numBones * 2, poses[0].quat );
+		qglVertexAttribPointer( MESH_ATTRIB_FRAME, 3, GL_FLOAT, GL_FALSE, sizeof( md3RigidVertex_t ),
+			(const void *)(size_t)model->framesOffset );
+		qglVertexAttribPointer( MESH_ATTRIB_NORMAL, 3, GL_FLOAT, GL_FALSE, sizeof( md3RigidVertex_t ),
+			(const void *)(size_t)( model->framesOffset + 12 ) );
+		qglVertexAttribPointer( MESH_ATTRIB_BONE, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof( md3RigidVertex_t ),
+			(const void *)(size_t)( model->framesOffset + 24 ) );
+		qglEnableVertexAttribArray( MESH_ATTRIB_NORMAL );
+		qglEnableVertexAttribArray( MESH_ATTRIB_BONE );
+	} else {
+		int		frameSize = model->numVerts * sizeof( md3XyzNormal_t );
 
-	qglVertexAttribPointer( MESH_ATTRIB_FRAME, 4, GL_SHORT, GL_FALSE, sizeof( md3XyzNormal_t ),
-		(const void *)(size_t)( model->framesOffset + frame * frameSize ) );
-	qglVertexAttribPointer( MESH_ATTRIB_OLDFRAME, 4, GL_SHORT, GL_FALSE, sizeof( md3XyzNormal_t ),
-		(const void *)(size_t)( model->framesOffset + oldFrame * frameSize ) );
+		qglUniform1f( backLerpLocation, backLerp );
+		qglVertexAttribPointer( MESH_ATTRIB_FRAME, 4, GL_SHORT, GL_FALSE, sizeof( md3XyzNormal_t ),
+			(const void *)(size_t)( model->framesOffset + frame * frameSize ) );
+		qglVertexAttribPointer( MESH_ATTRIB_OLDFRAME, 4, GL_SHORT, GL_FALSE, sizeof( md3XyzNormal_t ),
+			(const void *)(size_t)( model->framesOffset + oldFrame * frameSize ) );
+		qglEnableVertexAttribArray( MESH_ATTRIB_OLDFRAME );
+	}
 	qglVertexAttribPointer( MESH_ATTRIB_TEXCOORD, 2, GL_FLOAT, GL_FALSE, 2 * sizeof( float ),
 		(const void *)(size_t)model->stOffset );
 	qglEnableVertexAttribArray( MESH_ATTRIB_FRAME );
-	qglEnableVertexAttribArray( MESH_ATTRIB_OLDFRAME );
 	qglEnableVertexAttribArray( MESH_ATTRIB_TEXCOORD );
 }
 
+void GLSL_MeshBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp ) {
+	trRefEntity_t	*ent = backEnd.currentEntity;
+
+	meshUsed = model->rigid ? &meshRigid : &meshPlain;
+	qglUseProgram( meshUsed->program );
+	qglUniform3f( meshUsed->lightDir, ent->lightDir[0], ent->lightDir[1], ent->lightDir[2] );
+	qglUniform3f( meshUsed->ambient, ent->ambientLight[0] / 255.0f, ent->ambientLight[1] / 255.0f, ent->ambientLight[2] / 255.0f );
+	qglUniform3f( meshUsed->directed, ent->directedLight[0] / 255.0f, ent->directedLight[1] / 255.0f, ent->directedLight[2] / 255.0f );
+	qglUniform3f( meshUsed->viewOrigin, backEnd.or.viewOrigin[0], backEnd.or.viewOrigin[1], backEnd.or.viewOrigin[2] );
+	qglUniform3f( meshUsed->specularOrigin, lightOrigin[0], lightOrigin[1], lightOrigin[2] );
+	qglUniform1i( meshUsed->texture, 0 );
+	GLSL_MeshArrays( model, frame, oldFrame, backLerp, meshUsed->backLerp, meshUsed->bones );
+}
+
 void GLSL_MeshStage( qboolean diffuse, qboolean specular, qboolean environment, const byte *color, qboolean fogOn ) {
-	qglUniform1f( meshColorMode, diffuse ? 1.0f : 0.0f );
-	qglUniform1f( meshAlphaMode, specular ? 1.0f : 0.0f );
-	qglUniform1f( meshTcMode, environment ? 1.0f : 0.0f );
-	qglUniform4f( meshColor, color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, color[3] / 255.0f );
-	qglUniform1f( meshFogOn, fogOn ? 1.0f : 0.0f );
+	qglUniform1f( meshUsed->colorMode, diffuse ? 1.0f : 0.0f );
+	qglUniform1f( meshUsed->alphaMode, specular ? 1.0f : 0.0f );
+	qglUniform1f( meshUsed->tcMode, environment ? 1.0f : 0.0f );
+	qglUniform4f( meshUsed->color, color[0] / 255.0f, color[1] / 255.0f, color[2] / 255.0f, color[3] / 255.0f );
+	qglUniform1f( meshUsed->fogOn, fogOn ? 1.0f : 0.0f );
+}
+
+void GLSL_MeshViewFacing( float minimum, float exponent ) {
+	qglUniform1f( meshUsed->alphaMode, 2.0f );
+	qglUniform2f( meshUsed->viewFacing, minimum, exponent > 0.01f ? exponent : 0.01f );
 }
 
 void GLSL_MeshEnd( void ) {
-	qglDisableVertexAttribArray( MESH_ATTRIB_OLDFRAME );
+	qglDisableVertexAttribArray( MESH_ATTRIB_OLDFRAME );		// the same as MESH_ATTRIB_NORMAL
+	qglDisableVertexAttribArray( MESH_ATTRIB_BONE );
 	qglDisableVertexAttribArray( MESH_ATTRIB_TEXCOORD );
 	qglDisableVertexAttribArray( MESH_ATTRIB_FRAME );
 	qglUseProgram( 0 );
@@ -800,7 +911,7 @@ caller binds the atlas to unit 0, the reflection to unit 1, the mask to unit 2
 =================
 */
 qboolean GLSL_MaterialAvailable( void ) {
-	return glslAvailable && meshProgram && materialPlain.program && r_glsl->integer && r_materialPass->integer
+	return glslAvailable && meshPlain.program && materialPlain.program && r_glsl->integer && r_materialPass->integer
 		&& glConfig.maxActiveTextures >= 3;
 }
 
@@ -813,11 +924,12 @@ qboolean GLSL_MaterialBumpAvailable( void ) {
 // Quake units per atlas unit (its map bound to unit 3 by the caller)
 void GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp, float glow, qboolean fogOn, float bumpScale ) {
 	trRefEntity_t		*ent = backEnd.currentEntity;
-	int					frameSize = model->numVerts * sizeof( md3XyzNormal_t );
 	materialProgram_t	*used = bumpScale > 0 && GLSL_MaterialBumpAvailable() ? &materialBump : &materialPlain;
 
+	if ( model->rigid ) {
+		used = ( used == &materialBump ) ? &materialBumpRigid : &materialPlainRigid;
+	}
 	qglUseProgram( used->program );
-	qglUniform1f( used->backLerp, backLerp );
 	qglUniform3f( used->lightDir, ent->lightDir[0], ent->lightDir[1], ent->lightDir[2] );
 	qglUniform3f( used->ambient, ent->ambientLight[0] / 255.0f, ent->ambientLight[1] / 255.0f, ent->ambientLight[2] / 255.0f );
 	qglUniform3f( used->directed, ent->directedLight[0] / 255.0f, ent->directedLight[1] / 255.0f, ent->directedLight[2] / 255.0f );
@@ -835,20 +947,11 @@ void GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, f
 	qglUniform1i( used->maskMap, 2 );
 	// the nozzle embers: seconds, wrapped (the noise hash loses precision on big numbers)
 	qglUniform1f( used->shaderTime, (float)fmod( tess.shaderTime, 256.0 ) );
-	if ( used == &materialBump ) {
+	if ( used == &materialBump || used == &materialBumpRigid ) {
 		qglUniform1i( used->bumpMap, 3 );
 		qglUniform1f( used->bumpScale, bumpScale );
 	}
-
-	qglVertexAttribPointer( MESH_ATTRIB_FRAME, 4, GL_SHORT, GL_FALSE, sizeof( md3XyzNormal_t ),
-		(const void *)(size_t)( model->framesOffset + frame * frameSize ) );
-	qglVertexAttribPointer( MESH_ATTRIB_OLDFRAME, 4, GL_SHORT, GL_FALSE, sizeof( md3XyzNormal_t ),
-		(const void *)(size_t)( model->framesOffset + oldFrame * frameSize ) );
-	qglVertexAttribPointer( MESH_ATTRIB_TEXCOORD, 2, GL_FLOAT, GL_FALSE, 2 * sizeof( float ),
-		(const void *)(size_t)model->stOffset );
-	qglEnableVertexAttribArray( MESH_ATTRIB_FRAME );
-	qglEnableVertexAttribArray( MESH_ATTRIB_OLDFRAME );
-	qglEnableVertexAttribArray( MESH_ATTRIB_TEXCOORD );
+	GLSL_MeshArrays( model, frame, oldFrame, backLerp, used->backLerp, used->bones );
 }
 
 void GLSL_MaterialEnd( void ) {

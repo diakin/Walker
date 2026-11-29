@@ -823,6 +823,45 @@ void		R_ModelInit (void);
 qboolean	R_IsGLB( const void *buffer, int length );
 void		*R_ConvertGLB( const char *modelName, const void *buffer, int length, int *outSize, void **handle );
 void		R_FreeGLB( void *handle );
+
+/*
+WALKER 29.11.2026: rigid parts (tr_model_glb.c, tr_model.c)
+
+A GLB model without skin weights is kept as rigid parts instead of a baked MD3:
+its MD3 image keeps the header, the bounds and tags of every frame (culling,
+levels of detail, R_LerpTag and the game code are unchanged), but each surface
+has one set of vertexes in the coordinates of its bone (md3RigidVertex_t, floats)
+and the frames are the poses of the bones (md3RigidPose_t: a rotation quaternion
+and the origin, in model coordinates). The surface's flags carry MD3_SURF_RIGID and
+the distance back to the md3Rigid_t block of its model. r_glbRigid 0 bakes as before.
+*/
+#define	MD3_SURF_RIGID			0x40000000
+#define	MD3_SURF_RIGID_DISTANCE	0x3fffffff
+#define	RIGID_IDENT				( ( 'D' << 24 ) + ( 'G' << 16 ) + ( 'I' << 8 ) + 'R' )
+#define	RIGID_MAX_BONES			48		// 2 vec4 a bone: 96 of the 128 vec4 GL 2.0 guarantees
+
+typedef struct {
+	float	quat[4];		// x y z w, model coordinates
+	float	origin[4];		// the fourth is 0
+} md3RigidPose_t;
+
+typedef struct {
+	int		ident;			// RIGID_IDENT
+	int		numBones;		// bone 0: the root, no motion
+	int		numFrames;
+	int		ofsPoses;		// from this block: numFrames * numBones md3RigidPose_t
+} md3Rigid_t;
+
+typedef struct {
+	float	xyz[3];			// in the coordinates of the bone
+	float	normal[3];
+	byte	bone[4];		// [0]: the bone; 28 bytes, as in video memory
+} md3RigidVertex_t;
+
+const md3Rigid_t *R_SurfaceRigid( const md3Surface_t *surface );
+void	R_RigidBlendPoses( const md3Rigid_t *rigid, int frame, int oldFrame, float backLerp, md3RigidPose_t *out );
+void	R_RigidTransform( const md3RigidPose_t *pose, const float *in, float *out );		// point
+void	R_RigidRotate( const md3RigidPose_t *pose, const float *in, float *out );			// direction
 model_t		*R_GetModelByHandle( qhandle_t hModel );
 int			R_LerpTag( orientation_t *tag, qhandle_t handle, int startFrame, int endFrame, 
 					 float frac, const char *tagName );
@@ -1374,6 +1413,7 @@ typedef struct {						// WALKER: an MD3 level of detail in video memory (tr_vbo.
 	int				numFrames;
 	int				stOffset;			// texture coordinates, 2 floats a vertex
 	int				framesOffset;		// then the frames, md3XyzNormal_t a vertex
+	const md3Rigid_t	*rigid;			// WALKER 29.11.2026: set: one set of md3RigidVertex_t at framesOffset, bones
 } meshModelVBO_t;
 
 typedef struct {
@@ -1463,8 +1503,10 @@ void		GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, 
 qboolean	GLSL_MaterialBumpAvailable( void );
 void		GLSL_MaterialEnd( void );
 void		GLSL_MeshBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp );
+qboolean	GLSL_RigidAvailable( void );		// WALKER 29.11.2026: the bone variants of the model programs
 void		GLSL_MeshStage( qboolean diffuse, qboolean specular, qboolean environment, const byte *color, qboolean fogOn );
 void		GLSL_MeshEnd( void );
+void		GLSL_MeshViewFacing( float minimum, float exponent );	// WALKER 29.11.2026: alphaGen viewFacing of the stage
 qboolean	GLSL_LodShiftAvailable( void );
 void		GLSL_LodShiftBegin( const deformStage_t *deform );
 void		GLSL_LodShiftUnit( int unit, qboolean vector, const vec3_t planeS, const vec3_t planeT );

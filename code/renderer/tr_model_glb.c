@@ -42,6 +42,11 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 //    morph targets, sparse accessors and compressed extensions are not
 //  - triangle winding is reversed (glTF front faces are counter-clockwise,
 //    Quake front faces are clockwise)
+//  - WALKER 29.11.2026: a model without skin weights becomes rigid parts
+//    (GLB_WriteRigid, md3Rigid_t in tr_local.h): the vertexes once in the
+//    coordinates of their bone, a frame is the pose of every bone; with skin
+//    weights, more than RIGID_MAX_BONES parts, a scaled bone or r_glbRigid 0
+//    every frame keeps every vertex as before (GLB_WriteMD3)
 
 #include "tr_local.h"
 
@@ -1735,8 +1740,40 @@ MD3 IMAGE
 ==============================================================================
 */
 
+// the tags of the evaluated frame
+static void GLB_WriteTags( glbContext_t *ctx, md3Tag_t *tags ) {
+	int		tagIndex, i;
+
+	for ( tagIndex = 0 ; tagIndex < ctx->numTags ; tagIndex++ ) {
+		glbNode_t	*node = &ctx->nodes[ctx->tagNodes[tagIndex]];
+		md3Tag_t	*tag = &tags[tagIndex];
+		static const float	localForward[3] = { 0, 0, 1 }, localLeft[3] = { 1, 0, 0 }, localUp[3] = { 0, 1, 0 };
+		float		origin[3], direction[3], axis[3][3];
+		int			axisIndex;
+
+		Q_strncpyz( tag->name, node->name, sizeof( tag->name ) );
+		GLB_ToQuake( node->world + 12, ctx->scale, origin );
+		// the tag's own glTF +Z, +X, +Y become Quake forward, left, up
+		Mat4_TransformVector( node->world, localForward, direction );
+		GLB_ToQuake( direction, 1.0f, axis[0] );
+		Mat4_TransformVector( node->world, localLeft, direction );
+		GLB_ToQuake( direction, 1.0f, axis[1] );
+		Mat4_TransformVector( node->world, localUp, direction );
+		GLB_ToQuake( direction, 1.0f, axis[2] );
+		for ( axisIndex = 0 ; axisIndex < 3 ; axisIndex++ ) {
+			VectorNormalize( axis[axisIndex] );
+		}
+		for ( i = 0 ; i < 3 ; i++ ) {
+			tag->origin[i] = LittleFloat( origin[i] );
+			tag->axis[0][i] = LittleFloat( axis[0][i] );
+			tag->axis[1][i] = LittleFloat( axis[1][i] );
+			tag->axis[2][i] = LittleFloat( axis[2][i] );
+		}
+	}
+}
+
 static void *GLB_WriteMD3( glbContext_t *ctx, int *outSize ) {
-	int				size, surfaceIndex, frame, tagIndex, vert, i;
+	int				size, surfaceIndex, frame, vert, i;
 	int				ofsFrames, ofsTags, ofsSurfaces;
 	byte			*buffer;
 	md3Header_t		*header;
@@ -1861,37 +1898,343 @@ static void *GLB_WriteMD3( glbContext_t *ctx, int *outSize ) {
 		frames[frame].radius = LittleFloat( radius );
 		Q_strncpyz( frames[frame].name, "glb", sizeof( frames[frame].name ) );
 
-		for ( tagIndex = 0 ; tagIndex < ctx->numTags ; tagIndex++ ) {
-			glbNode_t	*node = &ctx->nodes[ctx->tagNodes[tagIndex]];
-			md3Tag_t	*tag = &tags[frame * ctx->numTags + tagIndex];
-			static const float	localForward[3] = { 0, 0, 1 }, localLeft[3] = { 1, 0, 0 }, localUp[3] = { 0, 1, 0 };
-			float		origin[3], direction[3], axis[3][3];
-			int			axisIndex;
-
-			Q_strncpyz( tag->name, node->name, sizeof( tag->name ) );
-			GLB_ToQuake( node->world + 12, ctx->scale, origin );
-			// the tag's own glTF +Z, +X, +Y become Quake forward, left, up
-			Mat4_TransformVector( node->world, localForward, direction );
-			GLB_ToQuake( direction, 1.0f, axis[0] );
-			Mat4_TransformVector( node->world, localLeft, direction );
-			GLB_ToQuake( direction, 1.0f, axis[1] );
-			Mat4_TransformVector( node->world, localUp, direction );
-			GLB_ToQuake( direction, 1.0f, axis[2] );
-			for ( axisIndex = 0 ; axisIndex < 3 ; axisIndex++ ) {
-				VectorNormalize( axis[axisIndex] );
-			}
-			for ( i = 0 ; i < 3 ; i++ ) {
-				tag->origin[i] = LittleFloat( origin[i] );
-				tag->axis[0][i] = LittleFloat( axis[0][i] );
-				tag->axis[1][i] = LittleFloat( axis[1][i] );
-				tag->axis[2][i] = LittleFloat( axis[2][i] );
-			}
-		}
+		GLB_WriteTags( ctx, tags + frame * ctx->numTags );
 	}
 	if ( coordsClamped ) {
 		ri.Printf( PRINT_WARNING, "R_LoadGLB: %s: vertices outside +-512 units were clamped, check the scale\n",
 			ctx->modelName );
 	}
+	*outSize = size;
+	return buffer;
+}
+
+/*
+==============================================================================
+
+RIGID PARTS (WALKER 29.11.2026)
+
+A model without skin weights: every mesh node moves with its nearest animated
+node or ancestor (its bone) or not at all (bone 0). The vertexes are kept once,
+in the coordinates of the bone at frame 0; a frame is the pose of every bone.
+See md3Rigid_t in tr_local.h. NULL: not possible (skin weights, too many bones,
+a bone with scale or shear), the caller bakes the frames as before.
+==============================================================================
+*/
+
+#define	RIGID_ORTHO_EPSILON		0.002f
+
+// the pose of the evaluated node in Quake coordinates; qfalse: scaled or sheared
+static qboolean GLB_NodePose( glbContext_t *ctx, const glbNode_t *node, md3RigidPose_t *pose ) {
+	static const float	gltfOfQuake[3][3] = { { 0, 0, 1 }, { 1, 0, 0 }, { 0, 1, 0 } };
+	float	columns[3][3], direction[3], trace, root;
+	int		axis, other;
+
+	for ( axis = 0 ; axis < 3 ; axis++ ) {
+		Mat4_TransformVector( node->world, gltfOfQuake[axis], direction );
+		GLB_ToQuake( direction, 1.0f, columns[axis] );
+		if ( fabs( VectorLength( columns[axis] ) - 1.0f ) > RIGID_ORTHO_EPSILON ) {
+			return qfalse;
+		}
+	}
+	for ( axis = 0 ; axis < 3 ; axis++ ) {
+		for ( other = axis + 1 ; other < 3 ; other++ ) {
+			if ( fabs( DotProduct( columns[axis], columns[other] ) ) > RIGID_ORTHO_EPSILON ) {
+				return qfalse;
+			}
+		}
+	}
+	{
+		vec3_t	cross;
+		CrossProduct( columns[0], columns[1], cross );
+		if ( DotProduct( cross, columns[2] ) < 0 ) {
+			return qfalse;		// a mirror
+		}
+	}
+	// quaternion of the matrix whose columns are the images of the Quake axes
+	// (element [row][column] = columns[column][row])
+	trace = columns[0][0] + columns[1][1] + columns[2][2];
+	if ( trace > 0 ) {
+		root = (float)sqrt( trace + 1.0f ) * 2.0f;
+		pose->quat[3] = 0.25f * root;
+		pose->quat[0] = ( columns[1][2] - columns[2][1] ) / root;
+		pose->quat[1] = ( columns[2][0] - columns[0][2] ) / root;
+		pose->quat[2] = ( columns[0][1] - columns[1][0] ) / root;
+	} else if ( columns[0][0] > columns[1][1] && columns[0][0] > columns[2][2] ) {
+		root = (float)sqrt( 1.0f + columns[0][0] - columns[1][1] - columns[2][2] ) * 2.0f;
+		pose->quat[3] = ( columns[1][2] - columns[2][1] ) / root;
+		pose->quat[0] = 0.25f * root;
+		pose->quat[1] = ( columns[1][0] + columns[0][1] ) / root;
+		pose->quat[2] = ( columns[2][0] + columns[0][2] ) / root;
+	} else if ( columns[1][1] > columns[2][2] ) {
+		root = (float)sqrt( 1.0f + columns[1][1] - columns[0][0] - columns[2][2] ) * 2.0f;
+		pose->quat[3] = ( columns[2][0] - columns[0][2] ) / root;
+		pose->quat[0] = ( columns[1][0] + columns[0][1] ) / root;
+		pose->quat[1] = 0.25f * root;
+		pose->quat[2] = ( columns[2][1] + columns[1][2] ) / root;
+	} else {
+		root = (float)sqrt( 1.0f + columns[2][2] - columns[0][0] - columns[1][1] ) * 2.0f;
+		pose->quat[3] = ( columns[0][1] - columns[1][0] ) / root;
+		pose->quat[0] = ( columns[2][0] + columns[0][2] ) / root;
+		pose->quat[1] = ( columns[2][1] + columns[1][2] ) / root;
+		pose->quat[2] = 0.25f * root;
+	}
+	Quat_Normalize( pose->quat );
+	GLB_ToQuake( node->world + 12, ctx->scale, pose->origin );
+	pose->origin[3] = 0;
+	return qtrue;
+}
+
+static void GLB_InversePose( const md3RigidPose_t *pose, const float *point, const float *direction, float *localPoint, float *localDirection ) {
+	md3RigidPose_t	inverse;
+	vec3_t			relative;
+
+	inverse.quat[0] = -pose->quat[0];
+	inverse.quat[1] = -pose->quat[1];
+	inverse.quat[2] = -pose->quat[2];
+	inverse.quat[3] = pose->quat[3];
+	VectorSubtract( point, pose->origin, relative );
+	R_RigidRotate( &inverse, relative, localPoint );
+	R_RigidRotate( &inverse, direction, localDirection );
+}
+
+static void *GLB_WriteRigid( glbContext_t *ctx, int *outSize, int verify ) {
+	int				*primitiveBone, *boneNode, *nodeAnimated;
+	int				numBones = 1, index, frame, bone, surfaceIndex, vert, i;
+	int				size, ofsFrames, ofsTags, ofsRigid, ofsPoses, ofsSurfaces;
+	byte			*buffer, *surfaceCursor;
+	md3Header_t		*header;
+	md3Frame_t		*frames;
+	md3Rigid_t		*rigid;
+	md3RigidPose_t	*poses;
+	vec3_t			*boneMins, *boneMaxs;
+
+	for ( index = 0 ; index < ctx->numPrimitives ; index++ ) {
+		if ( ctx->primitives[index].joints ) {
+			return NULL;		// skin weights: baked
+		}
+	}
+
+	// bones: the animated nodes the meshes hang on
+	nodeAnimated = GLB_Alloc( &ctx->memory, ( ctx->numNodes + 1 ) * sizeof( int ) );
+	for ( index = 0 ; index < ctx->numChannels ; index++ ) {
+		if ( ctx->channels[index].node >= 0 && ctx->channels[index].node < ctx->numNodes ) {
+			nodeAnimated[ctx->channels[index].node] = 1;
+		}
+	}
+	boneNode = GLB_Alloc( &ctx->memory, RIGID_MAX_BONES * sizeof( int ) );
+	boneNode[0] = -1;
+	primitiveBone = GLB_Alloc( &ctx->memory, ( ctx->numPrimitives + 1 ) * sizeof( int ) );
+	for ( index = 0 ; index < ctx->numPrimitives ; index++ ) {
+		int		node = ctx->primitives[index].node, depth = 0;
+
+		while ( node >= 0 && !nodeAnimated[node] && depth++ < ctx->numNodes ) {
+			node = ctx->nodes[node].parent;
+		}
+		if ( depth > ctx->numNodes ) {
+			node = -1;
+		}
+		for ( bone = 0 ; bone < numBones ; bone++ ) {
+			if ( boneNode[bone] == node ) {
+				break;
+			}
+		}
+		if ( bone == numBones ) {
+			if ( numBones >= RIGID_MAX_BONES ) {
+				ri.Printf( PRINT_DEVELOPER, "R_LoadGLB: %s: more than %i moving parts, baked\n", ctx->modelName, RIGID_MAX_BONES );
+				return NULL;
+			}
+			boneNode[numBones++] = node;
+		}
+		primitiveBone[index] = bone;
+	}
+
+	// the layout
+	ofsFrames = sizeof( md3Header_t );
+	ofsTags = ofsFrames + ctx->numFrames * sizeof( md3Frame_t );
+	ofsRigid = ofsTags + ctx->numFrames * ctx->numTags * sizeof( md3Tag_t );
+	ofsPoses = sizeof( md3Rigid_t );
+	ofsSurfaces = ofsRigid + ofsPoses + ctx->numFrames * numBones * sizeof( md3RigidPose_t );
+	size = ofsSurfaces;
+	for ( surfaceIndex = 0 ; surfaceIndex < ctx->numSurfaces ; surfaceIndex++ ) {
+		glbSurface_t	*surface = ctx->surfaces[surfaceIndex];
+		size += sizeof( md3Surface_t ) + sizeof( md3Shader_t ) + surface->numTris * sizeof( md3Triangle_t )
+			+ surface->numVerts * sizeof( md3St_t ) + surface->numVerts * sizeof( md3RigidVertex_t );
+	}
+	if ( size - ofsRigid > MD3_SURF_RIGID_DISTANCE ) {
+		return NULL;
+	}
+
+	buffer = GLB_Alloc( &ctx->memory, size );
+	header = (md3Header_t *)buffer;
+	frames = (md3Frame_t *)( buffer + ofsFrames );
+	rigid = (md3Rigid_t *)( buffer + ofsRigid );
+	poses = (md3RigidPose_t *)( buffer + ofsRigid + ofsPoses );
+
+	header->ident = LittleLong( MD3_IDENT );
+	header->version = LittleLong( MD3_VERSION );
+	Q_strncpyz( header->name, ctx->modelName, sizeof( header->name ) );
+	header->numFrames = LittleLong( ctx->numFrames );
+	header->numTags = LittleLong( ctx->numTags );
+	header->numSurfaces = LittleLong( ctx->numSurfaces );
+	header->ofsFrames = LittleLong( ofsFrames );
+	header->ofsTags = LittleLong( ofsTags );
+	header->ofsSurfaces = LittleLong( ofsSurfaces );
+	header->ofsEnd = LittleLong( size );
+	rigid->ident = RIGID_IDENT;
+	rigid->numBones = numBones;
+	rigid->numFrames = ctx->numFrames;
+	rigid->ofsPoses = ofsPoses;
+
+	// the poses and tags of every frame
+	for ( frame = 0 ; frame < ctx->numFrames ; frame++ ) {
+		md3RigidPose_t	*framePoses = poses + frame * numBones;
+
+		GLB_EvaluateFrame( ctx, frame );
+		framePoses[0].quat[3] = 1;
+		for ( bone = 1 ; bone < numBones ; bone++ ) {
+			if ( !GLB_NodePose( ctx, &ctx->nodes[boneNode[bone]], &framePoses[bone] ) ) {
+				ri.Printf( PRINT_DEVELOPER, "R_LoadGLB: %s: part '%s' is scaled or sheared, baked\n",
+					ctx->modelName, ctx->nodes[boneNode[bone]].name );
+				return NULL;
+			}
+			if ( frame > 0 ) {
+				const float	*previous = poses[( frame - 1 ) * numBones + bone].quat;
+				float		*current = framePoses[bone].quat;
+				if ( previous[0] * current[0] + previous[1] * current[1] + previous[2] * current[2] + previous[3] * current[3] < 0 ) {
+					for ( i = 0 ; i < 4 ; i++ ) {
+						current[i] = -current[i];
+					}
+				}
+			}
+		}
+		GLB_WriteTags( ctx, (md3Tag_t *)( buffer + ofsTags ) + frame * ctx->numTags );
+	}
+
+	// the surfaces: vertexes in the coordinates of the bone at frame 0
+	boneMins = GLB_Alloc( &ctx->memory, numBones * sizeof( vec3_t ) );
+	boneMaxs = GLB_Alloc( &ctx->memory, numBones * sizeof( vec3_t ) );
+	for ( bone = 0 ; bone < numBones ; bone++ ) {
+		ClearBounds( boneMins[bone], boneMaxs[bone] );
+	}
+	GLB_EvaluateFrame( ctx, 0 );
+	surfaceCursor = buffer + ofsSurfaces;
+	for ( surfaceIndex = 0 ; surfaceIndex < ctx->numSurfaces ; surfaceIndex++ ) {
+		glbSurface_t		*surface = ctx->surfaces[surfaceIndex];
+		md3Surface_t		*out = (md3Surface_t *)surfaceCursor;
+		md3Shader_t			*shader;
+		md3Triangle_t		*triangles;
+		md3St_t				*st;
+		md3RigidVertex_t	*vertexes;
+		int					ofsShaders = sizeof( md3Surface_t );
+		int					ofsTriangles = ofsShaders + sizeof( md3Shader_t );
+		int					ofsSt = ofsTriangles + surface->numTris * sizeof( md3Triangle_t );
+		int					ofsXyz = ofsSt + surface->numVerts * sizeof( md3St_t );
+		int					ofsEnd = ofsXyz + surface->numVerts * sizeof( md3RigidVertex_t );
+
+		out->ident = LittleLong( MD3_IDENT );
+		Q_strncpyz( out->name, surface->name, sizeof( out->name ) );
+		out->flags = LittleLong( MD3_SURF_RIGID | (int)( surfaceCursor - (byte *)rigid ) );
+		out->numFrames = LittleLong( 1 );
+		out->numShaders = LittleLong( 1 );
+		out->numVerts = LittleLong( surface->numVerts );
+		out->numTriangles = LittleLong( surface->numTris );
+		out->ofsTriangles = LittleLong( ofsTriangles );
+		out->ofsShaders = LittleLong( ofsShaders );
+		out->ofsSt = LittleLong( ofsSt );
+		out->ofsXyzNormals = LittleLong( ofsXyz );
+		out->ofsEnd = LittleLong( ofsEnd );
+
+		shader = (md3Shader_t *)( surfaceCursor + ofsShaders );
+		Q_strncpyz( shader->name, surface->shader, sizeof( shader->name ) );
+		triangles = (md3Triangle_t *)( surfaceCursor + ofsTriangles );
+		for ( i = 0 ; i < surface->numTris ; i++ ) {
+			triangles[i].indexes[0] = LittleLong( surface->tris[i * 3 + 0] );
+			triangles[i].indexes[1] = LittleLong( surface->tris[i * 3 + 1] );
+			triangles[i].indexes[2] = LittleLong( surface->tris[i * 3 + 2] );
+		}
+		st = (md3St_t *)( surfaceCursor + ofsSt );
+		vertexes = (md3RigidVertex_t *)( surfaceCursor + ofsXyz );
+		for ( vert = 0 ; vert < surface->numVerts ; vert++ ) {
+			glbPrimitive_t	*primitive = &ctx->primitives[surface->vertPrimitive[vert]];
+			float			position[3], normal[3];
+
+			st[vert].st[0] = LittleFloat( primitive->texcoords[surface->vertIndex[vert] * 2 + 0] );
+			st[vert].st[1] = LittleFloat( primitive->texcoords[surface->vertIndex[vert] * 2 + 1] );
+			bone = primitiveBone[surface->vertPrimitive[vert]];
+			GLB_VertexPose( ctx, primitive, surface->vertIndex[vert], position, normal );
+			GLB_InversePose( &poses[bone], position, normal, vertexes[vert].xyz, vertexes[vert].normal );
+			VectorNormalize( vertexes[vert].normal );
+			vertexes[vert].bone[0] = (byte)bone;
+			vertexes[vert].bone[1] = vertexes[vert].bone[2] = vertexes[vert].bone[3] = 0;
+			AddPointToBounds( vertexes[vert].xyz, boneMins[bone], boneMaxs[bone] );
+		}
+		surfaceCursor += ofsEnd;
+	}
+
+	// the bounds of every frame: the corners of each bone's box in its pose
+	for ( frame = 0 ; frame < ctx->numFrames ; frame++ ) {
+		vec3_t		mins, maxs;
+		float		radius = 0;
+
+		ClearBounds( mins, maxs );
+		for ( bone = 0 ; bone < numBones ; bone++ ) {
+			int		corner;
+			if ( boneMins[bone][0] > boneMaxs[bone][0] ) {
+				continue;		// no vertexes
+			}
+			for ( corner = 0 ; corner < 8 ; corner++ ) {
+				vec3_t	local, placed;
+				local[0] = ( corner & 1 ) ? boneMaxs[bone][0] : boneMins[bone][0];
+				local[1] = ( corner & 2 ) ? boneMaxs[bone][1] : boneMins[bone][1];
+				local[2] = ( corner & 4 ) ? boneMaxs[bone][2] : boneMins[bone][2];
+				R_RigidTransform( &poses[frame * numBones + bone], local, placed );
+				AddPointToBounds( placed, mins, maxs );
+				if ( VectorLength( placed ) > radius ) {
+					radius = VectorLength( placed );
+				}
+			}
+		}
+		for ( i = 0 ; i < 3 ; i++ ) {
+			frames[frame].bounds[0][i] = LittleFloat( mins[i] );
+			frames[frame].bounds[1][i] = LittleFloat( maxs[i] );
+			frames[frame].localOrigin[i] = 0;
+		}
+		frames[frame].radius = LittleFloat( radius );
+		Q_strncpyz( frames[frame].name, "rigid", sizeof( frames[frame].name ) );
+	}
+
+	// r_glbRigid 2: how far the parts are from the baked vertexes
+	if ( verify ) {
+		float	worstDistance = 0, worstCosine = 1;
+		for ( frame = 0 ; frame < ctx->numFrames ; frame++ ) {
+			GLB_EvaluateFrame( ctx, frame );
+			surfaceCursor = buffer + ofsSurfaces;
+			for ( surfaceIndex = 0 ; surfaceIndex < ctx->numSurfaces ; surfaceIndex++ ) {
+				glbSurface_t		*surface = ctx->surfaces[surfaceIndex];
+				md3Surface_t		*out = (md3Surface_t *)surfaceCursor;
+				md3RigidVertex_t	*vertexes = (md3RigidVertex_t *)( surfaceCursor + out->ofsXyzNormals );
+				for ( vert = 0 ; vert < surface->numVerts ; vert++ ) {
+					float	position[3], normal[3], placed[3], turned[3], distance;
+					const md3RigidPose_t	*pose = &poses[frame * numBones + vertexes[vert].bone[0]];
+
+					GLB_VertexPose( ctx, &ctx->primitives[surface->vertPrimitive[vert]], surface->vertIndex[vert], position, normal );
+					R_RigidTransform( pose, vertexes[vert].xyz, placed );
+					R_RigidRotate( pose, vertexes[vert].normal, turned );
+					distance = Distance( position, placed );
+					if ( distance > worstDistance ) {
+						worstDistance = distance;
+					}
+					if ( DotProduct( normal, turned ) < worstCosine ) {
+						worstCosine = DotProduct( normal, turned );
+					}
+				}
+				surfaceCursor += out->ofsEnd;
+			}
+		}
+		ri.Printf( PRINT_ALL, "R_LoadGLB: %s: rigid check: %i bones, largest error %.4f units, normal %.3f degrees\n",
+			ctx->modelName, numBones, worstDistance, acos( worstCosine > 1 ? 1 : worstCosine ) * 180.0 / M_PI );
+	}
+
 	*outSize = size;
 	return buffer;
 }
@@ -2001,7 +2344,7 @@ in which case nothing has to be freed.
 void *R_ConvertGLB( const char *modelName, const void *buffer, int length, int *outSize, void **handle ) {
 	glbContext_t	*ctx;
 	void			*md3 = NULL;
-	cvar_t			*dumpCvar;
+	cvar_t			*dumpCvar, *rigidCvar;
 	int				index, surfaceVerts = 0, surfaceTris = 0;
 
 	*outSize = 0;
@@ -2018,7 +2361,14 @@ void *R_ConvertGLB( const char *modelName, const void *buffer, int length, int *
 		R_FreeGLB( ctx );
 		return NULL;
 	}
-	md3 = GLB_WriteMD3( ctx, outSize );
+	// WALKER 29.11.2026: rigid parts where possible (r_glbRigid 0: the frames baked as before)
+	rigidCvar = ri.Cvar_Get( "r_glbRigid", "1", CVAR_ARCHIVE | CVAR_LATCH );
+	if ( rigidCvar->integer ) {
+		md3 = GLB_WriteRigid( ctx, outSize, rigidCvar->integer == 2 );
+	}
+	if ( !md3 ) {
+		md3 = GLB_WriteMD3( ctx, outSize );
+	}
 
 	for ( index = 0 ; index < ctx->numSurfaces ; index++ ) {
 		surfaceVerts += ctx->surfaces[index]->numVerts;

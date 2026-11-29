@@ -253,6 +253,101 @@ fail:
 
 /*
 =================
+R_SurfaceRigid / R_RigidBlendPoses / R_RigidTransform / R_RigidRotate
+
+WALKER 29.11.2026: rigid parts (see tr_local.h); the GLB loader writes them
+little-endian, as the machines the game runs on are
+=================
+*/
+const md3Rigid_t *R_SurfaceRigid( const md3Surface_t *surface ) {
+	if ( !( surface->flags & MD3_SURF_RIGID ) ) {
+		return NULL;
+	}
+	return (const md3Rigid_t *)( (const byte *)surface - ( surface->flags & MD3_SURF_RIGID_DISTANCE ) );
+}
+
+// the poses of all bones between two frames: the rotation by spherical
+// interpolation, the origin linearly (backLerp 0: frame, 1: oldFrame)
+void R_RigidBlendPoses( const md3Rigid_t *rigid, int frame, int oldFrame, float backLerp, md3RigidPose_t *out ) {
+	const md3RigidPose_t	*poses = (const md3RigidPose_t *)( (const byte *)rigid + rigid->ofsPoses );
+	const md3RigidPose_t	*newPoses, *oldPoses;
+	int						bone;
+
+	if ( frame < 0 || frame >= rigid->numFrames ) {
+		frame = 0;
+	}
+	if ( oldFrame < 0 || oldFrame >= rigid->numFrames ) {
+		oldFrame = frame;
+	}
+	newPoses = poses + frame * rigid->numBones;
+	oldPoses = poses + oldFrame * rigid->numBones;
+	if ( backLerp <= 0 || frame == oldFrame ) {
+		Com_Memcpy( out, newPoses, rigid->numBones * sizeof( md3RigidPose_t ) );
+		return;
+	}
+	for ( bone = 0 ; bone < rigid->numBones ; bone++ ) {
+		const float	*fromQuat = newPoses[bone].quat, *toQuat = oldPoses[bone].quat;
+		float		cosine = fromQuat[0] * toQuat[0] + fromQuat[1] * toQuat[1] + fromQuat[2] * toQuat[2] + fromQuat[3] * toQuat[3];
+		float		sign = 1.0f, fromWeight, toWeight, length;
+		int			i;
+
+		if ( cosine < 0 ) {
+			cosine = -cosine;
+			sign = -1.0f;		// the short way round
+		}
+		if ( cosine > 0.9995f ) {
+			fromWeight = 1.0f - backLerp;
+			toWeight = backLerp;
+		} else {
+			float	angle = (float)acos( cosine );
+			float	inverseSine = 1.0f / (float)sin( angle );
+			fromWeight = (float)sin( ( 1.0f - backLerp ) * angle ) * inverseSine;
+			toWeight = (float)sin( backLerp * angle ) * inverseSine;
+		}
+		toWeight *= sign;
+		for ( i = 0 ; i < 4 ; i++ ) {
+			out[bone].quat[i] = fromQuat[i] * fromWeight + toQuat[i] * toWeight;
+		}
+		length = out[bone].quat[0] * out[bone].quat[0] + out[bone].quat[1] * out[bone].quat[1]
+			+ out[bone].quat[2] * out[bone].quat[2] + out[bone].quat[3] * out[bone].quat[3];
+		if ( length > 0 ) {
+			length = 1.0f / (float)sqrt( length );
+			for ( i = 0 ; i < 4 ; i++ ) {
+				out[bone].quat[i] *= length;
+			}
+		}
+		for ( i = 0 ; i < 3 ; i++ ) {
+			out[bone].origin[i] = newPoses[bone].origin[i] + ( oldPoses[bone].origin[i] - newPoses[bone].origin[i] ) * backLerp;
+		}
+		out[bone].origin[3] = 0;
+	}
+}
+
+// v + 2 * cross( q.xyz, cross( q.xyz, v ) + q.w * v ), the same as the vertex programs
+void R_RigidRotate( const md3RigidPose_t *pose, const float *in, float *out ) {
+	const float	*quat = pose->quat;
+	vec3_t		inner, outer;
+
+	inner[0] = quat[1] * in[2] - quat[2] * in[1] + quat[3] * in[0];
+	inner[1] = quat[2] * in[0] - quat[0] * in[2] + quat[3] * in[1];
+	inner[2] = quat[0] * in[1] - quat[1] * in[0] + quat[3] * in[2];
+	outer[0] = quat[1] * inner[2] - quat[2] * inner[1];
+	outer[1] = quat[2] * inner[0] - quat[0] * inner[2];
+	outer[2] = quat[0] * inner[1] - quat[1] * inner[0];
+	out[0] = in[0] + 2.0f * outer[0];
+	out[1] = in[1] + 2.0f * outer[1];
+	out[2] = in[2] + 2.0f * outer[2];
+}
+
+void R_RigidTransform( const md3RigidPose_t *pose, const float *in, float *out ) {
+	R_RigidRotate( pose, in, out );
+	out[0] += pose->origin[0];
+	out[1] += pose->origin[1];
+	out[2] += pose->origin[2];
+}
+
+/*
+=================
 R_LoadMD3
 =================
 */
@@ -387,6 +482,25 @@ static qboolean R_LoadMD3 (model_t *mod, int lod, void *buffer, const char *mod_
             st->st[0] = LittleFloat( st->st[0] );
             st->st[1] = LittleFloat( st->st[1] );
         }
+
+		// WALKER 29.11.2026: rigid part: one set of float vertexes in bone coordinates
+		if ( surf->flags & MD3_SURF_RIGID ) {
+			md3RigidVertex_t	*rigidVertex = (md3RigidVertex_t *)( (byte *)surf + surf->ofsXyzNormals );
+			const md3Rigid_t	*rigid = R_SurfaceRigid( surf );
+
+			if ( surf->numFrames != 1 || rigid->ident != RIGID_IDENT || rigid->numFrames != mod->md3[lod]->numFrames ) {
+				ri.Printf( PRINT_WARNING, "R_LoadMD3: %s: broken rigid surface\n", mod_name );
+				return qfalse;
+			}
+			for ( j = 0 ; j < surf->numVerts ; j++, rigidVertex++ ) {
+				if ( rigidVertex->bone[0] >= rigid->numBones ) {
+					ri.Printf( PRINT_WARNING, "R_LoadMD3: %s: bone out of range\n", mod_name );
+					return qfalse;
+				}
+			}
+			surf = (md3Surface_t *)( (byte *)surf + surf->ofsEnd );
+			continue;
+		}
 
 		// swap all the XyzNormals
         xyz = (md3XyzNormal_t *) ( (byte *)surf + surf->ofsXyzNormals );

@@ -785,6 +785,7 @@ static qboolean RB_StageMeshCapable( shaderStage_t *stage ) {
 	case AGEN_WAVEFORM:
 	case AGEN_ENTITY:
 	case AGEN_LIGHTING_SPECULAR:
+	case AGEN_VIEW_FACING:		// WALKER 29.11.2026: the polished rods
 		break;
 	default:
 		return qfalse;
@@ -972,6 +973,9 @@ static void RB_DrawMeshVBO( void ) {
 		GL_State( stage->stateBits );
 		R_BindAnimatedImage( &stage->bundle[0] );
 		GLSL_MeshStage( diffuse, specular, stage->bundle[0].tcGen == TCGEN_ENVIRONMENT_MAPPED, color, RB_HardwareFogOn() );
+		if ( stage->alphaGen == AGEN_VIEW_FACING ) {
+			GLSL_MeshViewFacing( stage->alphaWave.base, stage->alphaWave.amplitude );
+		}
 		R_VBODrawRanges( tess.numVboRanges, tess.vboCounts, tess.vboOffsets );
 	}
 	RB_HardwareFogEnd();

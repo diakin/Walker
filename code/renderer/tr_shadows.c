@@ -333,6 +333,11 @@ the points are blended (about a quarter of the vertexes), the facing of the
 triangles is computed and the edges whose triangles face differently give the
 quads. The quads of all surfaces of an entity go to one array and are drawn
 with two glDrawArrays (both stencil passes) instead of glBegin per surface.
+
+WALKER 29.11.2026: a rigid part (tr_local.h, md3Rigid_t): the points are welded in
+the same bone only, the normal and bone of every triangle are kept at the load;
+each frame the light is turned into every bone, the facing is one dot product a
+triangle and only the end points of the silhouette edges are placed.
 ===========================================================================
 */
 
@@ -344,6 +349,8 @@ typedef struct shadowMesh_s {
 	int						*triPoints;		// three points a triangle
 	int						numEdges;
 	int						*edges;			// point A, point B (as triangle 1 goes), triangle 1, triangle 2 or -1
+	float					*triNormals;	// WALKER 29.11.2026: rigid part: the normal of each triangle in its bone
+	byte					*triBones;		// and that bone
 	struct shadowMesh_s		*next;
 } shadowMesh_t;
 
@@ -356,6 +363,8 @@ static int				shadowNumQuadVerts;
 
 static float			shadowPoints[MD3_MAX_VERTS][3];
 static byte				shadowFacing[MD3_MAX_TRIANGLES];
+static int				shadowPointStamp[MD3_MAX_VERTS];	// rigid parts: the point is placed in this call
+static int				shadowStamp;
 
 static int ShadowMeshHashKey( const md3Surface_t *surface ) {
 	return ( (size_t)surface >> 4 ) & ( SHADOW_MESH_HASH - 1 );
@@ -394,6 +403,7 @@ void R_ShadowBuildMesh( md3Header_t *header ) {
 		int				numFrames = surface->numFrames;
 		short			*xyzNormals = (short *)( (byte *)surface + surface->ofsXyzNormals );
 		int				*triangles = (int *)( (byte *)surface + surface->ofsTriangles );
+		const md3RigidVertex_t	*rigidVertexes = R_SurfaceRigid( surface ) ? (const md3RigidVertex_t *)xyzNormals : NULL;
 		int				*vertexPoint, *hashHead, *hashNext, *edgeHead, *edgeNext, *edgePaired;
 		int				vertex, other, tri, corner, frame, bucket;
 		shadowMesh_t	*mesh;
@@ -419,6 +429,29 @@ void R_ShadowBuildMesh( md3Header_t *header ) {
 		}
 		for ( vertex = 0 ; vertex < numVerts ; vertex++ ) {
 			short	*xyz = xyzNormals + vertex * 4;
+
+			// WALKER 29.11.2026: a rigid part: the same place in the same bone
+			if ( rigidVertexes ) {
+				const md3RigidVertex_t	*first = rigidVertexes + vertex;
+				bucket = ( (int)( first->xyz[0] * 64 ) * 73856093 ^ (int)( first->xyz[1] * 64 ) * 19349663
+					^ (int)( first->xyz[2] * 64 ) * 83492791 ^ first->bone[0] ) & ( WELD_HASH_SIZE - 1 );
+				vertexPoint[vertex] = -1;
+				for ( other = hashHead[bucket] ; other >= 0 ; other = hashNext[other] ) {
+					const md3RigidVertex_t	*second = rigidVertexes + other;
+					if ( first->bone[0] == second->bone[0] && first->xyz[0] == second->xyz[0]
+						&& first->xyz[1] == second->xyz[1] && first->xyz[2] == second->xyz[2] ) {
+						vertexPoint[vertex] = vertexPoint[other];
+						break;
+					}
+				}
+				if ( vertexPoint[vertex] < 0 ) {
+					vertexPoint[vertex] = mesh->numPoints;
+					mesh->pointVertex[mesh->numPoints++] = vertex;
+					hashNext[vertex] = hashHead[bucket];
+					hashHead[bucket] = vertex;
+				}
+				continue;
+			}
 
 			bucket = ( xyz[0] * 73856093 ^ xyz[1] * 19349663 ^ xyz[2] * 83492791 ) & ( WELD_HASH_SIZE - 1 );
 			vertexPoint[vertex] = -1;
@@ -448,6 +481,23 @@ void R_ShadowBuildMesh( md3Header_t *header ) {
 		ri.Hunk_FreeTempMemory( hashNext );
 		ri.Hunk_FreeTempMemory( hashHead );
 		ri.Hunk_FreeTempMemory( vertexPoint );
+
+		// WALKER 29.11.2026: a rigid part: the triangles do not change in their bones
+		if ( rigidVertexes ) {
+			mesh->triNormals = ri.Hunk_Alloc( numTris * 3 * sizeof( float ), h_low );
+			mesh->triBones = ri.Hunk_Alloc( numTris, h_low );
+			for ( tri = 0 ; tri < numTris ; tri++ ) {
+				const float	*first = rigidVertexes[mesh->pointVertex[mesh->triPoints[tri * 3 + 0]]].xyz;
+				const float	*second = rigidVertexes[mesh->pointVertex[mesh->triPoints[tri * 3 + 1]]].xyz;
+				const float	*third = rigidVertexes[mesh->pointVertex[mesh->triPoints[tri * 3 + 2]]].xyz;
+				vec3_t		side1, side2;
+
+				VectorSubtract( second, first, side1 );
+				VectorSubtract( third, first, side2 );
+				CrossProduct( side1, side2, mesh->triNormals + tri * 3 );
+				mesh->triBones[tri] = rigidVertexes[mesh->pointVertex[mesh->triPoints[tri * 3 + 0]]].bone[0];
+			}
+		}
 
 		// edges: a directed edge A->B of a triangle pairs with a free B->A of another
 		edgeHead = ri.Hunk_AllocateTempMemory( mesh->numPoints * sizeof( int ) );
@@ -590,6 +640,9 @@ qboolean RB_MeshShadow( md3Surface_t *surface ) {
 	float			newScale, oldScale, backlerp;
 	vec3_t			lightDir, offset;
 	int				point, tri, edge, frame, oldFrame;
+	const md3Rigid_t	*rigid;
+	const md3RigidVertex_t	*rigidVertexes = NULL;
+	static md3RigidPose_t	rigidPoses[RIGID_MAX_BONES];
 
 	if ( glConfig.stencilBits < 4 ) {
 		return qtrue;
@@ -607,6 +660,36 @@ qboolean RB_MeshShadow( md3Surface_t *surface ) {
 		oldFrame = frame;
 	}
 	backlerp = frame == oldFrame ? 0 : backEnd.currentEntity->e.backlerp;
+
+	// WALKER 29.11.2026: a rigid part: the light turned into each bone, the facing from
+	// the triangle normals of the load; only the points of the silhouette are placed
+	rigid = R_SurfaceRigid( surface );
+	if ( rigid && mesh->triNormals ) {
+		vec3_t	boneLight[RIGID_MAX_BONES];
+		int		bone;
+
+		rigidVertexes = (const md3RigidVertex_t *)( (byte *)surface + surface->ofsXyzNormals );
+		frame = backEnd.currentEntity->e.frame;
+		oldFrame = backEnd.currentEntity->e.oldframe;
+		R_RigidBlendPoses( rigid, frame, oldFrame, frame == oldFrame ? 0 : backEnd.currentEntity->e.backlerp, rigidPoses );
+		RB_ShadowLightDir( lightDir );
+		for ( bone = 0 ; bone < rigid->numBones ; bone++ ) {
+			md3RigidPose_t	inverse = rigidPoses[bone];
+			inverse.quat[0] = -inverse.quat[0];
+			inverse.quat[1] = -inverse.quat[1];
+			inverse.quat[2] = -inverse.quat[2];
+			R_RigidRotate( &inverse, lightDir, boneLight[bone] );
+		}
+		for ( tri = 0 ; tri < mesh->numTris ; tri++ ) {
+			shadowFacing[tri] = DotProduct( mesh->triNormals + tri * 3, boneLight[mesh->triBones[tri]] ) > 0;
+		}
+		if ( ++shadowStamp == 0 ) {
+			Com_Memset( shadowPointStamp, 0, sizeof( shadowPointStamp ) );
+			shadowStamp = 1;
+		}
+		goto edges;
+	}
+
 	newScale = MD3_XYZ_SCALE * ( 1.0f - backlerp );
 	oldScale = MD3_XYZ_SCALE * backlerp;
 	newXyz = (short *)( (byte *)surface + surface->ofsXyzNormals ) + frame * surface->numVerts * 4;
@@ -634,6 +717,7 @@ qboolean RB_MeshShadow( md3Surface_t *surface ) {
 		shadowFacing[tri] = DotProduct( normal, lightDir ) > 0;
 	}
 
+edges:
 	// the edges between a facing and a not facing triangle (or a facing one alone)
 	VectorScale( lightDir, -512, offset );
 	for ( edge = 0 ; edge < mesh->numEdges ; edge++ ) {
@@ -648,6 +732,16 @@ qboolean RB_MeshShadow( md3Surface_t *surface ) {
 		}
 		if ( shadowNumQuadVerts + 4 > SHADOW_MAX_QUAD_VERTS ) {
 			RB_DrawShadowQuads();
+		}
+		if ( rigidVertexes ) {
+			int		end;
+			for ( end = 0 ; end < 2 ; end++ ) {
+				if ( shadowPointStamp[def[end]] != shadowStamp ) {
+					const md3RigidVertex_t	*vertex = rigidVertexes + mesh->pointVertex[def[end]];
+					R_RigidTransform( &rigidPoses[vertex->bone[0]], vertex->xyz, shadowPoints[def[end]] );
+					shadowPointStamp[def[end]] = shadowStamp;
+				}
+			}
 		}
 		// as the facing triangle goes round; into world coordinates
 		from = shadowPoints[facing1 ? def[0] : def[1]];

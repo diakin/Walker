@@ -553,6 +553,7 @@ void R_VBOBuildMesh( md3Header_t *header ) {
 	byte			*data;
 	glIndex_t		*indexes;
 	int				surfaceNum, frame, numVerts = 0, numIndexes = 0, vertexBase, indexBase, size, offset;
+	const md3Rigid_t	*rigid;
 
 	if ( !vboFunctions || !r_vbo->integer || !GLSL_MeshAvailable() || !header ) {
 		return;
@@ -564,8 +565,15 @@ void R_VBOBuildMesh( md3Header_t *header ) {
 	if ( R_VBOMeshSurface( surface ) ) {
 		return;		// the same level loaded twice
 	}
+	rigid = R_SurfaceRigid( surface );
+	if ( rigid && !GLSL_RigidAvailable() ) {
+		return;		// WALKER 29.11.2026: rigid parts without the bone programs: the processor
+	}
 	for ( surfaceNum = 0; surfaceNum < header->numSurfaces; surfaceNum++ ) {
-		if ( surface->numFrames != header->numFrames ) {
+		if ( R_SurfaceRigid( surface ) != rigid ) {
+			return;
+		}
+		if ( !rigid && surface->numFrames != header->numFrames ) {
 			return;
 		}
 		numVerts += surface->numVerts;
@@ -581,7 +589,12 @@ void R_VBOBuildMesh( md3Header_t *header ) {
 	model->numFrames = header->numFrames;
 	model->stOffset = 0;
 	model->framesOffset = numVerts * 2 * sizeof( float );
-	size = model->framesOffset + header->numFrames * numVerts * sizeof( md3XyzNormal_t );
+	model->rigid = rigid;
+	if ( rigid ) {
+		size = model->framesOffset + numVerts * sizeof( md3RigidVertex_t );	// one set, in the bones
+	} else {
+		size = model->framesOffset + header->numFrames * numVerts * sizeof( md3XyzNormal_t );
+	}
 
 	data = ri.Hunk_AllocateTempMemory( size );
 	indexes = ri.Hunk_AllocateTempMemory( numIndexes * sizeof( glIndex_t ) );
@@ -594,7 +607,11 @@ void R_VBOBuildMesh( md3Header_t *header ) {
 
 		Com_Memcpy( data + model->stOffset + vertexBase * 2 * sizeof( float ),
 			(byte *)surface + surface->ofsSt, surface->numVerts * 2 * sizeof( float ) );
-		for ( frame = 0; frame < header->numFrames; frame++ ) {
+		if ( rigid ) {
+			Com_Memcpy( data + model->framesOffset + vertexBase * sizeof( md3RigidVertex_t ),
+				(byte *)surface + surface->ofsXyzNormals, surface->numVerts * sizeof( md3RigidVertex_t ) );
+		}
+		for ( frame = 0; !rigid && frame < header->numFrames; frame++ ) {
 			offset = model->framesOffset + ( frame * numVerts + vertexBase ) * sizeof( md3XyzNormal_t );
 			Com_Memcpy( data + offset, (byte *)surface + surface->ofsXyzNormals + frame * surface->numVerts * sizeof( md3XyzNormal_t ),
 				surface->numVerts * sizeof( md3XyzNormal_t ) );
@@ -633,8 +650,8 @@ void R_VBOBuildMesh( md3Header_t *header ) {
 	}
 	numMeshModels++;
 	meshBytes += size + numIndexes * sizeof( glIndex_t );
-	ri.Printf( PRINT_DEVELOPER, "VBO: model %i surfaces, %i vertexes, %i frames, %i KB (models %i KB)\n",
-		header->numSurfaces, numVerts, header->numFrames, ( size + numIndexes * (int)sizeof( glIndex_t ) ) / 1024, meshBytes / 1024 );
+	ri.Printf( PRINT_DEVELOPER, "VBO: model %i surfaces, %i vertexes, %i frames%s, %i KB (models %i KB)\n",
+		header->numSurfaces, numVerts, header->numFrames, rigid ? " (bones)" : "", ( size + numIndexes * (int)sizeof( glIndex_t ) ) / 1024, meshBytes / 1024 );
 }
 
 void R_VBOBindMesh( const meshModelVBO_t *model ) {

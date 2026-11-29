@@ -613,6 +613,27 @@ static void VectorArrayNormalize(vec4_t *normals, unsigned int count)
 
 
 /*
+** RigidMeshVertexes
+**
+** WALKER 29.11.2026: a rigid part (tr_local.h, md3Rigid_t): every vertex placed by
+** the pose of its bone, blended between the two frames
+*/
+static void RigidMeshVertexes( md3Surface_t *surf, const md3Rigid_t *rigid, float backlerp ) {
+	static md3RigidPose_t	poses[RIGID_MAX_BONES];
+	const md3RigidVertex_t	*vertex = (const md3RigidVertex_t *)( (byte *)surf + surf->ofsXyzNormals );
+	float					*outXyz = tess.xyz[tess.numVertexes];
+	float					*outNormal = tess.normal[tess.numVertexes];
+	int						vertNum;
+
+	R_RigidBlendPoses( rigid, backEnd.currentEntity->e.frame, backEnd.currentEntity->e.oldframe, backlerp, poses );
+	for ( vertNum = 0 ; vertNum < surf->numVerts ; vertNum++, vertex++, outXyz += 4, outNormal += 4 ) {
+		const md3RigidPose_t	*pose = &poses[vertex->bone[0]];
+		R_RigidTransform( pose, vertex->xyz, outXyz );
+		R_RigidRotate( pose, vertex->normal, outNormal );
+	}
+}
+
+/*
 ** LerpMeshVertexes
 */
 static void LerpMeshVertexes (md3Surface_t *surf, float backlerp) 
@@ -624,6 +645,12 @@ static void LerpMeshVertexes (md3Surface_t *surf, float backlerp)
 	int		vertNum;
 	unsigned lat, lng;
 	int		numVerts;
+	const md3Rigid_t	*rigid = R_SurfaceRigid( surf );
+
+	if ( rigid ) {
+		RigidMeshVertexes( surf, rigid, backlerp );
+		return;
+	}
 
 	outXyz = tess.xyz[tess.numVertexes];
 	outNormal = tess.normal[tess.numVertexes];
