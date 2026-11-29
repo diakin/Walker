@@ -188,39 +188,34 @@ taran_rng = np.random.default_rng(2911)     # TARAN (29.11.2026): свой ге�
 
 
 def heavy_cannon_shot():
-    """TARAN: тяжёлый орудийный выстрел, глухой и низкий (29.11.2026).
+    """TARAN: тяжёлый орудийный выстрел - глухое короткое «пум», без эха (29.11.2026).
 
-    Прежний звук (до 29.11.2026) по спектру: почти вся энергия ниже 100 Гц, полоса 100-300 Гц
-    пустая (2 %), а 300-2000 Гц - около 20 % с пиками 680-870 Гц, которые тянулись в хвосте
-    реверберации 0,3-1,0 с. Его просили сделать глуше и ниже (было похоже на удар по железной
-    бочке). Теперь: средние частоты срезаны (всё ниже 1,6 кГц), реверберация тоже только ниже
-    900 Гц, тело выстрела 70-300 Гц, удар-гул ниже (35 -> 30 Гц) с призвуком второй гармоники
-    для маленьких динамиков, щелчок короткий и приглушённый.
+    Первая правка 29.11.2026 убрала звон 680-870 Гц (просили глуше, без «удара по железной
+    бочке»), но оставила реверберацию; следом просили убрать и её: ближе к настоящему
+    выстрелу, глухо, без металла. Теперь: короткий низкий толчок воздуха - гул 100 -> 42 Гц
+    с гармониками, тело 60-350 Гц, мягкое начало «п» 150-900 Гц в первые миллисекунды;
+    всё ниже 900 Гц, звук гаснет за 0,6 с, без эха и резонансов.
     """
     seconds = 1.6
     # прежние вызовы общего генератора, чтобы остальные звуки не изменились
     noise(seconds), noise(seconds)
     rng.normal(0, 1, int(0.6 * 2 * RATE))
+
+    seconds = 0.6
     t = time(seconds)
 
     def local_noise():
         return taran_rng.normal(0, 1, int(seconds * RATE))
 
-    body = band(local_noise(), 70, 300, 4) * envelope(seconds, 0.003, 0.3)
-    blast = band(local_noise(), 0, 700, 4) * envelope(seconds, 0.002, 0.12)
-    thud = band(local_noise(), 300, 1600, 2) * envelope(seconds, 0.0008, 0.012)
-    sweep = 2 * np.pi * np.cumsum(30 + 40 * np.exp(-t * 14)) / RATE
-    boom = np.sin(sweep) * envelope(seconds, 0.003, 0.5)
-    boom = np.tanh(boom * 1.8) / np.tanh(1.8)          # вторая и третья гармоники: слышно и без сабвуфера
-    shot = band(mix(body * 3.0, blast * 1.6, thud * 0.5, boom * 0.9), 0, 1600, 4)
-
-    room = 0.5
-    impulse_length = int(room * 2 * RATE)
-    impulse = taran_rng.normal(0, 1, impulse_length) * np.exp(-np.arange(impulse_length) / (room * RATE / 3))
-    impulse = band(impulse, 60, 900, 4)
-    tail = signal.fftconvolve(shot, impulse)[:len(shot) + impulse_length]
-    tail = tail / (np.max(np.abs(tail)) or 1) * np.max(np.abs(shot))
-    return mix(shot, tail * 0.3)
+    sweep = 2 * np.pi * np.cumsum(42 + 58 * np.exp(-t * 25)) / RATE
+    boom = np.sin(sweep) * envelope(seconds, 0.002, 0.16)
+    boom = np.tanh(boom * 3.0) / np.tanh(3.0)           # гармоники 80-250 Гц: слышно и без сабвуфера
+    body = band(local_noise(), 60, 350, 4) * envelope(seconds, 0.002, 0.09)
+    push = band(local_noise(), 0, 120, 2) * envelope(seconds, 0.004, 0.22)
+    pop = band(local_noise(), 150, 900, 2) * envelope(seconds, 0.0005, 0.008)
+    shot = band(mix(boom * 1.0, body * 3.2, push * 0.8, pop * 0.6), 0, 900, 4)
+    fade = np.clip((seconds - t) / 0.12, 0, 1)            # хвост к нулю, без щелчка в конце
+    return shot * fade
 
 
 def rocket_pod_shot():
