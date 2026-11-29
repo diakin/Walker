@@ -2243,6 +2243,9 @@ void RE_LoadWorldMap( const char *name ) {
 	// WALKER: the map's faces and triangles into video memory (tr_vbo.c)
 	R_VBOBuildWorld();
 
+	// WALKER: what the robots reflect on this level - its sky (tr_reflect.c)
+	R_BuildSkyReflection();
+
 	// WALKER: the game needs the sun direction to know whether a robot stands in the shade
 	// (cg_players.c, CG_PlayerShadow); empty on a map without sun
 	if ( VectorLength( tr.sunLight ) > 0 ) {

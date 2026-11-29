@@ -938,7 +938,7 @@ static void RB_DrawMeshVBO( void ) {
 		RB_HardwareFogStage( tess.xstages[0]->stateBits );
 		GL_State( tess.xstages[0]->stateBits );
 		GL_SelectTexture( 1 );
-		GL_Bind( shader->materialEnv );
+		GL_Bind( R_ReflectionImage() );		// WALKER 29.11.2026: the sky of the level / the studio (tr_reflect.c)
 		GL_SelectTexture( 0 );
 		qglActiveTextureARB( GL_TEXTURE0_ARB + 2 );		// unit 2: not tracked by GL_Bind
 		qglBindTexture( GL_TEXTURE_2D, shader->materialMask->texnum );

@@ -2273,6 +2273,9 @@ void	R_InitImages( void ) {
 
 	// create default texture and white texture
 	R_CreateBuiltinImages();
+
+	// WALKER: what the robots reflect without a world (the hangar), tr_reflect.c
+	R_BuildStudioReflection();
 }
 
 /*

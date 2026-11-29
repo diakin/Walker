@@ -1790,4 +1790,9 @@ void R_DoneFreeType();
 void RE_RegisterFont(const char *fontName, int pointSize, fontInfo_t *font);
 
 
+// WALKER: what the robots reflect (tr_reflect.c)
+void		R_BuildSkyReflection( void );
+void		R_BuildStudioReflection( void );
+image_t		*R_ReflectionImage( void );
+
 #endif //TR_LOCAL_H

@@ -548,6 +548,12 @@ Esc -> END BATTLE (TEST) (или команда cmd endbattle) завершае�
   створки сопел STRIZH (29.11.2026, make_robots.py, bake_walker.py): 24 створки вплотную и
                       24 уплотнительные поверх стыков, сильнее сужаются к срезу; металл с
                       цветами побежалости (сталь, солома, бронза, синий), как у сопла Су-27
+  блики и отражение неба (29.11.2026, renderer/tr_glsl.c, renderer/tr_reflect.c, tr_shade.c,
+                      tr_bsp.c, tr_image.c): свет роботов в каждой точке; блик от солнца карты
+                      (было: неподвижная точка из Quake III), мягкий широкий и узкий яркий,
+                      сила по Френелю; отражение неба уровня (карта широта-долгота из коробки
+                      неба) вместо постоянной картинки, в ангаре - студия; r_robotSpecular,
+                      r_robotReflection
   выбор робота перед высадкой (29.11.2026, g_robots.c, g_active.c, g_client.c, g_combat.c,
                       g_cmds.c, g_beacons.c, bg_robots.c/h, cg_beacons.c, cg_draw.c, cg_view.c,
                       cg_scoreboard.c, q3_ui/ui_robotchoice.c): в начале боя и после потери

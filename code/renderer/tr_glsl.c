@@ -49,6 +49,8 @@ static void		( APIENTRY *qglDisableVertexAttribArray )( GLuint index );
 cvar_t			*r_glsl;
 cvar_t			*r_materialPass;	// WALKER: 0: the material classes of a robot part each with its own shader
 cvar_t			*r_normalMaps;		// WALKER: 0: the relief maps of the robots (materialBump) not used
+cvar_t			*r_robotSpecular;	// WALKER: brightness of the highlights of the robots (1)
+cvar_t			*r_robotReflection;	// WALKER: brightness of what the robots reflect (1)
 
 static qboolean	glslAvailable;
 
@@ -66,6 +68,7 @@ typedef struct {
 	GLuint	program;
 	GLint	backLerp, lightDir, ambient, directed, viewOrigin, specularOrigin;
 	GLint	glow, fogOn, baseMap, envMap, maskMap, bumpMap, bumpScale, shaderTime;
+	GLint	worldAxis[3], specularScale, reflectionScale;	// WALKER 29.11.2026
 } materialProgram_t;
 static materialProgram_t	materialPlain, materialBump;
 
@@ -290,16 +293,30 @@ static const char *meshVertexSource =
 Materials in one pass
 
 A robot part has one atlas; its material classes were shaders of up to three
-stages each on the same atlas (bake_walker.py):
-  paint  base * diffuse + reflection * 0.40 * shine        (blend src_alpha, one)
-  metal  base * diffuse, * ( 1 + reflection * 0.55 ),      (blend dst_color, one)
-         + reflection * 0.55 * shine
-  glass  base * diffuse + reflection * 0.35                (blend one, one)
-  glow   base * wave, unlit
-Each stage a draw call, and every class its own batch: up to eight draws for
-a part. Here the class of every texel comes from a mask (r: multiplied in,
-g: added, b: added with the shine, a: glow), the stages are summed in the same
-order with the same clamps the frame buffer gave between them.
+stages each on the same atlas (bake_walker.py). Here the class of every texel
+comes from a mask (make_material_pass.py): r - metal (0.55 for metal, less for
+the bare metal of chips), g - glass, b - gloss (0.40 paint, 0.55 metal, lower
+for dirt and dust, near 1 for oil), a - glow.
+
+29.11.2026: light of a photograph, every pixel (both programs):
+  - diffuse: the ambient of the place, a little more from above than from below
+    (the sky lights the tops), and the sun (lightDir: on a map with q3map_sun the
+    direction of the sun, tr_light.c) on the side turned to it; metal gets less
+    diffuse light and more reflection;
+  - highlights from the sun: a soft wide one and over it a narrow bright one; the
+    glossier the surface, the narrower and brighter (Blinn-Phong, exponent up to
+    3000); their strength by Fresnel: paint reflects about 4.5 % face on (a
+    lacquer), more and more towards the edges; metal reflects its own colour;
+    in the shade the light of the sun is weak (directedLight from the light grid),
+    so are the highlights;
+  - reflection: the sky of the level (or the studio of the hangar) from the
+    latitude-longitude map of tr_reflect.c in the reflected direction turned
+    into the world (worldAxis); glossy - sharp, matte - a blurred mip level; by
+    the same Fresnel; a reflection going under the surface is cut (the robot
+    does not reflect the sky through itself).
+The map's seam at the azimuth +-180 degrees does not take a blurred level: of
+two equal coordinates (u and u - 1) the one changing slower in the pixel is
+used (Tarini 2012).
 ===========================================================================
 */
 static const char *materialVertexSource =
@@ -307,15 +324,9 @@ static const char *materialVertexSource =
 	"attribute vec4 frameOld;\n"
 	"attribute vec2 texCoord;\n"
 	"uniform float backLerp;\n"
-	"uniform vec3 lightDir;\n"
-	"uniform vec3 ambientLight;\n"
-	"uniform vec3 directedLight;\n"
-	"uniform vec3 viewOrigin;\n"
-	"uniform vec3 specularOrigin;\n"
 	"varying vec2 tc;\n"
-	"varying vec2 envTc;\n"
-	"varying vec3 diffuse;\n"
-	"varying float shine;\n"
+	"varying vec3 modelPosition;\n"
+	"varying vec3 modelNormal;\n"
 	"varying float eyeDistance;\n"
 	"vec3 unpackNormal( float latLong ) {\n"
 	"	float value = latLong < 0.0 ? latLong + 65536.0 : latLong;\n"
@@ -327,26 +338,13 @@ static const char *materialVertexSource =
 	"}\n"
 	"void main() {\n"
 	"	vec3 position = mix( frameNew.xyz, frameOld.xyz, backLerp ) * ( 1.0 / 64.0 );\n"
-	"	vec3 normal = mix( unpackNormal( frameNew.w ), unpackNormal( frameOld.w ), backLerp );\n"
-	"	if ( backLerp > 0.0 ) {\n"
-	"		normal = normalize( normal );\n"
-	"	}\n"
+	"	modelNormal = mix( unpackNormal( frameNew.w ), unpackNormal( frameOld.w ), backLerp );\n"
 	"	vec4 vertex = vec4( position, 1.0 );\n"
 	"	vec4 eye = gl_ModelViewMatrix * vertex;\n"
 	"	gl_Position = gl_ModelViewProjectionMatrix * vertex;\n"
 	"	gl_ClipVertex = eye;\n"
 	"	eyeDistance = length( eye.xyz );\n"
-	"	float incoming = dot( normal, lightDir );\n"
-	"	diffuse = min( incoming <= 0.0 ? ambientLight : ambientLight + incoming * directedLight, vec3( 1.0 ) );\n"
-	"	vec3 toLight = normalize( specularOrigin - position );\n"
-	"	vec3 reflected = normal * 2.0 * dot( normal, toLight ) - toLight;\n"
-	"	vec3 viewer = viewOrigin - position;\n"
-	"	float lit = max( dot( reflected, viewer ) * inversesqrt( dot( viewer, viewer ) ), 0.0 );\n"
-	"	lit *= lit;\n"
-	"	shine = min( lit * lit, 1.0 );\n"
-	"	vec3 toViewer = normalize( viewer );\n"
-	"	vec3 mirrored = normal * 2.0 * dot( normal, toViewer ) - toViewer;\n"
-	"	envTc = vec2( 0.5 + mirrored.y * 0.5, 0.5 - mirrored.z * 0.5 );\n"
+	"	modelPosition = position;\n"
 	"	tc = texCoord;\n"
 	"}\n";
 
@@ -390,101 +388,106 @@ weaker flares) and the colour at 0.6.
 	"	return color * 0.6;\n" \
 	"}\n"
 
+#define MATERIAL_SHADE_GLSL \
+	"uniform sampler2D baseMap;\n" \
+	"uniform sampler2D envMap;\n" \
+	"uniform sampler2D maskMap;\n" \
+	"uniform float glow;\n" \
+	"uniform float fogOn;\n" \
+	"uniform vec3 lightDir;\n" \
+	"uniform vec3 ambientLight;\n" \
+	"uniform vec3 directedLight;\n" \
+	"uniform vec3 viewOrigin;\n" \
+	"uniform vec3 worldAxis0;\n" \
+	"uniform vec3 worldAxis1;\n" \
+	"uniform vec3 worldAxis2;\n" \
+	"uniform float specularScale;\n" \
+	"uniform float reflectionScale;\n" \
+	"varying vec2 tc;\n" \
+	"varying vec3 modelPosition;\n" \
+	"varying vec3 modelNormal;\n" \
+	"varying float eyeDistance;\n" \
+	"vec3 toWorld( vec3 direction ) {\n" \
+	"	return direction.x * worldAxis0 + direction.y * worldAxis1 + direction.z * worldAxis2;\n" \
+	"}\n" \
+	"vec3 environment( vec3 direction, float blur ) {\n" \
+	"	vec3 world = normalize( toWorld( direction ) );\n" \
+	"	float azimuth = atan( world.y, world.x ) * 0.15915494 + 0.5;\n" \
+	"	float other = fract( azimuth + 0.5 ) - 0.5;\n" \
+	"	if ( fwidth( other ) < fwidth( azimuth ) - 0.0001 ) {\n" \
+	"		azimuth = other;\n" \
+	"	}\n" \
+	"	float polar = acos( clamp( world.z, -1.0, 1.0 ) ) * 0.31830989;\n" \
+	"	return texture2D( envMap, vec2( azimuth, polar ), blur ).rgb;\n" \
+	"}\n" \
+	"vec3 shade( vec3 normal, vec3 surfaceNormal ) {\n" \
+	"	vec3 base = texture2D( baseMap, tc ).rgb;\n" \
+	"	vec4 mask = texture2D( maskMap, tc );\n" \
+	"	float metal = clamp( mask.r * 1.82, 0.0, 1.0 );\n" \
+	"	float gloss = clamp( mask.b * 1.45, 0.0, 1.0 );\n" \
+	"	float glass = mask.g * ( 1.0 - mask.a );\n" \
+	"	vec3 viewer = normalize( viewOrigin - modelPosition );\n" \
+	"	float facing = max( dot( normal, viewer ), 0.0 );\n" \
+	"	float incoming = max( dot( normal, lightDir ), 0.0 );\n" \
+	"	float up = normalize( toWorld( normal ) ).z;\n" \
+	"	vec3 diffuse = min( ambientLight * ( 0.85 + 0.25 * up ) + directedLight * incoming, vec3( 1.0 ) );\n" \
+	"	vec3 color = base * diffuse * ( 1.0 - 0.6 * metal );\n" \
+	"	vec3 edge = vec3( pow( 1.0 - facing, 5.0 ) );\n" \
+	"	vec3 reflectance = mix( vec3( 0.045 ), base * 1.15 + 0.08, metal );\n" \
+	"	vec3 fresnel = reflectance + ( vec3( 1.0 ) - reflectance ) * edge * gloss * gloss;\n" \
+	"	vec3 halfway = normalize( lightDir + viewer );\n" \
+	"	float alignment = max( dot( normal, halfway ), 0.0 );\n" \
+	"	float sharpPower = mix( 60.0, 3000.0, gloss * gloss );\n" \
+	"	float soft = pow( alignment, mix( 8.0, 32.0, gloss ) ) * 0.25;\n" \
+	"	float sharp = pow( alignment, sharpPower ) * sharpPower * 0.012;\n" \
+	"	float lit = incoming > 0.0 ? smoothstep( 0.0, 0.08, incoming ) : 0.0;\n" \
+	"	color += directedLight * fresnel * ( soft + sharp ) * lit * 1.6 * specularScale;\n" \
+	"	vec3 mirrored = reflect( -viewer, normal );\n" \
+	"	float under = clamp( 1.0 + dot( mirrored, surfaceNormal ) * 3.0, 0.0, 1.0 );\n" \
+	"	vec3 sky = environment( mirrored, ( 1.0 - gloss ) * 6.5 );\n" \
+	"	color += sky * fresnel * under * under * ( 0.3 + 0.7 * gloss ) * reflectionScale;\n" \
+	"	color += sky * glass * 0.8 * reflectionScale;\n" \
+	"	vec3 glowing = clamp( base * glow, 0.0, 1.0 );\n" \
+	"	if ( mask.g * mask.a > 0.004 ) {\n" \
+	"		glowing = mix( glowing, emberColor( base, tc ), mask.g );\n" \
+	"	}\n" \
+	"	vec3 result = mix( color, glowing, mask.a );\n" \
+	"	if ( fogOn > 0.5 ) {\n" \
+	"		float visible = clamp( exp( -gl_Fog.density * eyeDistance ), 0.0, 1.0 );\n" \
+	"		result = mix( gl_Fog.color.rgb, result, visible );\n" \
+	"	}\n" \
+	"	return result;\n" \
+	"}\n"
+
 static const char *materialFragmentSource =
-	"uniform sampler2D baseMap;\n"
-	"uniform sampler2D envMap;\n"
-	"uniform sampler2D maskMap;\n"
-	"uniform float glow;\n"
-	"uniform float fogOn;\n"
 	EMBER_GLSL
-	"varying vec2 tc;\n"
-	"varying vec2 envTc;\n"
-	"varying vec3 diffuse;\n"
-	"varying float shine;\n"
-	"varying float eyeDistance;\n"
+	MATERIAL_SHADE_GLSL
 	"void main() {\n"
-	"	vec3 base = texture2D( baseMap, tc ).rgb;\n"
-	"	vec4 mask = texture2D( maskMap, tc );\n"
-	"	vec3 env = texture2D( envMap, envTc ).rgb;\n"
-	"	vec3 lit = clamp( base * diffuse, 0.0, 1.0 );\n"
-	"	lit = clamp( lit + lit * env * mask.r, 0.0, 1.0 );\n"
-	"	lit = clamp( lit + env * mask.g, 0.0, 1.0 );\n"
-	"	lit = clamp( lit + env * ( mask.b * shine ), 0.0, 1.0 );\n"
-	"	vec3 glowing = clamp( base * glow, 0.0, 1.0 );\n"
-	"	if ( mask.g * mask.a > 0.004 ) {\n"		// the noise only where the nozzles are
-	"		glowing = mix( glowing, emberColor( base, tc ), mask.g );\n"
-	"	}\n"
-	"	vec3 result = mix( lit, glowing, mask.a );\n"
-	"	if ( fogOn > 0.5 ) {\n"
-	"		float visible = clamp( exp( -gl_Fog.density * eyeDistance ), 0.0, 1.0 );\n"
-	"		result = mix( gl_Fog.color.rgb, result, visible );\n"
-	"	}\n"
-	"	gl_FragColor = vec4( result, 1.0 );\n"
+	"	vec3 normal = normalize( modelNormal );\n"
+	"	gl_FragColor = vec4( shade( normal, normal ), 1.0 );\n"
 	"}\n";
 
 /*
 ===========================================================================
 Materials with relief (materialBump, 27.11.2026)
 
-The same classes and sums, but the light is found for every pixel: the normal is
-tilted by the relief map of the part (bake_walker.py: seams, rivets, bolts,
-grilles). The map holds the slopes of the relief height along the atlas axes,
-dh/du and dh/dv; on the surface they become the gradient of the height with the
-derivatives of the position and the atlas coordinates in the pixel (surface
-gradient, Mikkelsen 2010), so no tangents are stored, the frames of a part may
-move as they like and the pieces of the atlas may lie at any angle. The tilted
-normal is n - grad h.
+The same light, but the normal is tilted by the relief map of the part
+(bake_walker.py: seams, rivets, bolts, grilles). The map holds the slopes of the
+relief height along the atlas axes, dh/du and dh/dv; on the surface they become
+the gradient of the height with the derivatives of the position and the atlas
+coordinates in the pixel (surface gradient, Mikkelsen 2010), so no tangents are
+stored, the frames of a part may move as they like and the pieces of the atlas
+may lie at any angle. The tilted normal is n - grad h.
 ===========================================================================
 */
-static const char *materialBumpVertexSource =
-	"attribute vec4 frameNew;\n"
-	"attribute vec4 frameOld;\n"
-	"attribute vec2 texCoord;\n"
-	"uniform float backLerp;\n"
-	"varying vec2 tc;\n"
-	"varying vec3 modelPosition;\n"
-	"varying vec3 modelNormal;\n"
-	"varying float eyeDistance;\n"
-	"vec3 unpackNormal( float latLong ) {\n"
-	"	float value = latLong < 0.0 ? latLong + 65536.0 : latLong;\n"
-	"	float lat = floor( value / 256.0 );\n"
-	"	float lng = value - lat * 256.0;\n"
-	"	lat *= 6.28318530718 / 256.0;\n"
-	"	lng *= 6.28318530718 / 256.0;\n"
-	"	return vec3( cos( lat ) * sin( lng ), sin( lat ) * sin( lng ), cos( lng ) );\n"
-	"}\n"
-	"void main() {\n"
-	"	vec3 position = mix( frameNew.xyz, frameOld.xyz, backLerp ) * ( 1.0 / 64.0 );\n"
-	"	modelNormal = mix( unpackNormal( frameNew.w ), unpackNormal( frameOld.w ), backLerp );\n"
-	"	vec4 vertex = vec4( position, 1.0 );\n"
-	"	vec4 eye = gl_ModelViewMatrix * vertex;\n"
-	"	gl_Position = gl_ModelViewProjectionMatrix * vertex;\n"
-	"	gl_ClipVertex = eye;\n"
-	"	eyeDistance = length( eye.xyz );\n"
-	"	modelPosition = position;\n"
-	"	tc = texCoord;\n"
-	"}\n";
-
 static const char *materialBumpFragmentSource =
-	"uniform sampler2D baseMap;\n"
-	"uniform sampler2D envMap;\n"
-	"uniform sampler2D maskMap;\n"
 	"uniform sampler2D bumpMap;\n"
 	"uniform float bumpScale;\n"		// slope of the map's full range, Quake units per atlas unit
-	"uniform float glow;\n"
-	"uniform float fogOn;\n"
 	EMBER_GLSL
-	"uniform vec3 lightDir;\n"
-	"uniform vec3 ambientLight;\n"
-	"uniform vec3 directedLight;\n"
-	"uniform vec3 viewOrigin;\n"
-	"uniform vec3 specularOrigin;\n"
-	"varying vec2 tc;\n"
-	"varying vec3 modelPosition;\n"
-	"varying vec3 modelNormal;\n"
-	"varying float eyeDistance;\n"
+	MATERIAL_SHADE_GLSL
 	"void main() {\n"
-	"	vec3 normal = normalize( modelNormal );\n"
+	"	vec3 surface = normalize( modelNormal );\n"
+	"	vec3 normal = surface;\n"
 	"	vec2 slope = ( texture2D( bumpMap, tc ).rg * 2.0 - 1.0 ) * bumpScale;\n"
 	"	vec3 positionX = dFdx( modelPosition );\n"
 	"	vec3 positionY = dFdy( modelPosition );\n"
@@ -495,34 +498,7 @@ static const char *materialBumpFragmentSource =
 	"	float area = dot( positionX, across1 );\n"
 	"	vec3 gradient = sign( area ) * ( heightX * across1 + heightY * across2 );\n"
 	"	normal = normalize( abs( area ) * normal - gradient );\n"
-	"	float incoming = dot( normal, lightDir );\n"
-	"	vec3 diffuse = min( incoming <= 0.0 ? ambientLight : ambientLight + incoming * directedLight, vec3( 1.0 ) );\n"
-	"	vec3 toLight = normalize( specularOrigin - modelPosition );\n"
-	"	vec3 reflected = normal * 2.0 * dot( normal, toLight ) - toLight;\n"
-	"	vec3 viewer = viewOrigin - modelPosition;\n"
-	"	float lit = max( dot( reflected, viewer ) * inversesqrt( dot( viewer, viewer ) ), 0.0 );\n"
-	"	lit *= lit;\n"
-	"	float shine = min( lit * lit, 1.0 );\n"
-	"	vec3 toViewer = normalize( viewer );\n"
-	"	vec3 mirrored = normal * 2.0 * dot( normal, toViewer ) - toViewer;\n"
-	"	vec2 envTc = vec2( 0.5 + mirrored.y * 0.5, 0.5 - mirrored.z * 0.5 );\n"
-	"	vec3 base = texture2D( baseMap, tc ).rgb;\n"
-	"	vec4 mask = texture2D( maskMap, tc );\n"
-	"	vec3 env = texture2D( envMap, envTc ).rgb;\n"
-	"	vec3 color = clamp( base * diffuse, 0.0, 1.0 );\n"
-	"	color = clamp( color + color * env * mask.r, 0.0, 1.0 );\n"
-	"	color = clamp( color + env * mask.g, 0.0, 1.0 );\n"
-	"	color = clamp( color + env * ( mask.b * shine ), 0.0, 1.0 );\n"
-	"	vec3 glowing = clamp( base * glow, 0.0, 1.0 );\n"
-	"	if ( mask.g * mask.a > 0.004 ) {\n"		// the noise only where the nozzles are
-	"		glowing = mix( glowing, emberColor( base, tc ), mask.g );\n"
-	"	}\n"
-	"	vec3 result = mix( color, glowing, mask.a );\n"
-	"	if ( fogOn > 0.5 ) {\n"
-	"		float visible = clamp( exp( -gl_Fog.density * eyeDistance ), 0.0, 1.0 );\n"
-	"		result = mix( gl_Fog.color.rgb, result, visible );\n"
-	"	}\n"
-	"	gl_FragColor = vec4( result, 1.0 );\n"
+	"	gl_FragColor = vec4( shade( normal, surface ), 1.0 );\n"
 	"}\n";
 
 /*
@@ -618,6 +594,11 @@ static void GLSL_MaterialProgram( materialProgram_t *target, const char *vertexS
 	target->bumpMap = qglGetUniformLocation( program, "bumpMap" );		// -1 in the plain one
 	target->bumpScale = qglGetUniformLocation( program, "bumpScale" );
 	target->shaderTime = qglGetUniformLocation( program, "shaderTime" );
+	target->worldAxis[0] = qglGetUniformLocation( program, "worldAxis0" );
+	target->worldAxis[1] = qglGetUniformLocation( program, "worldAxis1" );
+	target->worldAxis[2] = qglGetUniformLocation( program, "worldAxis2" );
+	target->specularScale = qglGetUniformLocation( program, "specularScale" );
+	target->reflectionScale = qglGetUniformLocation( program, "reflectionScale" );
 }
 
 /*
@@ -633,6 +614,8 @@ void GLSL_Init( void ) {
 	r_glsl = ri.Cvar_Get( "r_glsl", "1", CVAR_ARCHIVE );
 	r_materialPass = ri.Cvar_Get( "r_materialPass", "1", CVAR_ARCHIVE );
 	r_normalMaps = ri.Cvar_Get( "r_normalMaps", "1", CVAR_ARCHIVE );
+	r_robotSpecular = ri.Cvar_Get( "r_robotSpecular", "1", CVAR_ARCHIVE );
+	r_robotReflection = ri.Cvar_Get( "r_robotReflection", "1", CVAR_ARCHIVE );
 	glslAvailable = qfalse;
 	dlightProgram = 0;
 	meshProgram = 0;
@@ -694,7 +677,7 @@ void GLSL_Init( void ) {
 		meshTexture = qglGetUniformLocation( meshProgram, "texture0" );
 	}
 	GLSL_MaterialProgram( &materialPlain, materialVertexSource, materialFragmentSource, "materials" );
-	GLSL_MaterialProgram( &materialBump, materialBumpVertexSource, materialBumpFragmentSource, "materials with relief" );
+	GLSL_MaterialProgram( &materialBump, materialVertexSource, materialBumpFragmentSource, "materials with relief" );
 	shiftProgram = GLSL_Program( shiftVertexSource, NULL, "lodshift" );
 	if ( shiftProgram ) {
 		shiftEye = qglGetUniformLocation( shiftProgram, "eye" );
@@ -833,7 +816,12 @@ void GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, f
 	qglUniform3f( used->ambient, ent->ambientLight[0] / 255.0f, ent->ambientLight[1] / 255.0f, ent->ambientLight[2] / 255.0f );
 	qglUniform3f( used->directed, ent->directedLight[0] / 255.0f, ent->directedLight[1] / 255.0f, ent->directedLight[2] / 255.0f );
 	qglUniform3f( used->viewOrigin, backEnd.or.viewOrigin[0], backEnd.or.viewOrigin[1], backEnd.or.viewOrigin[2] );
-	qglUniform3f( used->specularOrigin, lightOrigin[0], lightOrigin[1], lightOrigin[2] );
+	// WALKER 29.11.2026: the reflection is looked up in the world: the axes of the entity
+	qglUniform3f( used->worldAxis[0], ent->e.axis[0][0], ent->e.axis[0][1], ent->e.axis[0][2] );
+	qglUniform3f( used->worldAxis[1], ent->e.axis[1][0], ent->e.axis[1][1], ent->e.axis[1][2] );
+	qglUniform3f( used->worldAxis[2], ent->e.axis[2][0], ent->e.axis[2][1], ent->e.axis[2][2] );
+	qglUniform1f( used->specularScale, r_robotSpecular->value );
+	qglUniform1f( used->reflectionScale, r_robotReflection->value );
 	qglUniform1f( used->glow, glow );
 	qglUniform1f( used->fogOn, fogOn ? 1.0f : 0.0f );
 	qglUniform1i( used->baseMap, 0 );
