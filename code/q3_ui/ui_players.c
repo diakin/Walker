@@ -1451,3 +1451,115 @@ void UI_PlayerInfo_SetInfo( playerInfo_t *pi, int legsAnim, int torsoAnim, vec3_
 		UI_ForceTorsoAnim( pi, torsoAnim );
 	}
 }
+
+
+/*
+===============
+UI_DrawRobotWeapon
+
+WALKER 30.11.2026: a robot weapon alone: in the hangar preview (VIEW WEAPON, under the
+key light with its shadow on the floor below) and as the avatars of the weapon panel.
+The gun model and its barrel block (tag_barrel; it turns slowly when time is not 0),
+framed by their bounds, turned by angles (pitch, yaw, roll) round their centre,
+zoom > 1 brings it closer
+===============
+*/
+void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel, qhandle_t barrelModel, const vec3_t angles, float zoom, int time ) {
+	refdef_t		refdef;
+	refEntity_t		gun, barrel;
+	orientation_t	tag;
+	vec3_t			mins, maxs, barrelMins, barrelMaxs, centre, local, spinAngles, place;
+	vec3_t			spin[3];
+	float			radius, len, xx;
+	int				i;
+
+	if ( !gunModel ) {
+		return;
+	}
+	UI_AdjustFrom640( &x, &y, &w, &h );
+	memset( &refdef, 0, sizeof( refdef ) );
+	refdef.rdflags = RDF_NOWORLDMODEL;
+	AxisClear( refdef.viewaxis );
+	refdef.x = x;
+	refdef.y = y;
+	refdef.width = w;
+	refdef.height = h;
+	refdef.fov_x = (int)( (float)refdef.width / 640.0f * 90.0f );
+	xx = refdef.width / tan( refdef.fov_x / 360 * M_PI );
+	refdef.fov_y = atan2( refdef.height, xx ) * ( 360 / M_PI );
+	refdef.time = time;
+
+	// the bounds of the gun with its barrel block on the tag
+	trap_R_ModelBounds( gunModel, mins, maxs );
+	memset( &tag, 0, sizeof( tag ) );
+	AxisClear( tag.axis );
+	if ( barrelModel ) {
+		// the return value of the syscall is not to be trusted in the UI (the engine
+		// gives 0); a missing tag leaves the cleared one: the block at the gun origin
+		trap_CM_LerpTag( &tag, gunModel, 0, 0, 0, "tag_barrel" );
+		trap_R_ModelBounds( barrelModel, barrelMins, barrelMaxs );
+		VectorAdd( barrelMins, tag.origin, barrelMins );
+		VectorAdd( barrelMaxs, tag.origin, barrelMaxs );
+		AddPointToBounds( barrelMins, mins, maxs );
+		AddPointToBounds( barrelMaxs, mins, maxs );
+	}
+	VectorAdd( mins, maxs, local );
+	VectorScale( local, 0.5f, local );
+	VectorSubtract( maxs, mins, place );
+	radius = 0.5f * VectorLength( place );
+	if ( radius < 1 ) {
+		radius = 1;
+	}
+	// the bounding sphere (any side may face the camera) inside the narrower field of view
+	len = radius / ( 0.95f * sin( DEG2RAD( refdef.fov_y < refdef.fov_x ? refdef.fov_y : refdef.fov_x ) * 0.5f ) );
+	if ( zoom > 0 ) {
+		len /= zoom;
+	}
+	VectorSet( centre, len, 0, 0 );
+
+	trap_R_ClearScene();
+	if ( uiPlayerStudioLight ) {
+		refdef.rdflags |= RDF_STUDIOLIGHT;
+		UI_StudioLight( centre );
+		UI_StudioFloor( centre, centre[2] - radius * 1.05f );
+	} else {
+		// the avatars: a lamp above the camera, on the left
+		vec3_t	lamp;
+
+		VectorSet( lamp, 0, len * 0.6f, len * 0.8f );
+		trap_R_AddLightToScene( lamp, len * 3, 1.0f, 0.95f, 0.88f );
+	}
+
+	memset( &gun, 0, sizeof( gun ) );
+	AnglesToAxis( angles, gun.axis );
+	// the centre of the bounds on the line of sight
+	VectorCopy( centre, gun.origin );
+	for ( i = 0; i < 3; i++ ) {
+		VectorMA( gun.origin, -local[i], gun.axis[i], gun.origin );
+	}
+	VectorCopy( gun.origin, gun.oldorigin );
+	VectorCopy( centre, gun.lightingOrigin );
+	gun.hModel = gunModel;
+	gun.renderfx = RF_LIGHTING_ORIGIN | ( uiPlayerStudioLight ? 0 : RF_NOSHADOW );
+	trap_R_AddRefEntityToScene( &gun );
+
+	if ( barrelModel ) {
+		vec3_t	tagAxis[3];
+
+		memset( &barrel, 0, sizeof( barrel ) );
+		VectorSet( spinAngles, 0, 0, AngleMod( time * 0.12f ) );		// a slow turn, to show the barrels
+		AnglesToAxis( spinAngles, spin );
+		MatrixMultiply( spin, tag.axis, tagAxis );
+		MatrixMultiply( tagAxis, gun.axis, barrel.axis );
+		VectorCopy( gun.origin, barrel.origin );
+		for ( i = 0; i < 3; i++ ) {
+			VectorMA( barrel.origin, tag.origin[i], gun.axis[i], barrel.origin );
+		}
+		VectorCopy( barrel.origin, barrel.oldorigin );
+		VectorCopy( centre, barrel.lightingOrigin );
+		barrel.hModel = barrelModel;
+		barrel.renderfx = gun.renderfx;
+		trap_R_AddRefEntityToScene( &barrel );
+	}
+	trap_R_RenderScene( &refdef );
+}

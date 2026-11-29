@@ -530,6 +530,7 @@ typedef struct {
 } playerInfo_t;
 
 void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int time );
+void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel, qhandle_t barrelModel, const vec3_t angles, float zoom, int time );	// WALKER 30.11.2026
 // WALKER: hangar view turns the whole model around its centre (pitch and roll in
 // degrees, on top of the model's yaw); off for the usual player previews
 extern qboolean	uiPlayerOrbit;
@@ -561,6 +562,7 @@ typedef struct {
 	qhandle_t			menuBackShader;
 	qhandle_t			menuBackNoLogoShader;
 	qhandle_t			charset;
+	qhandle_t			charsetThin;		// WALKER 30.11.2026
 	qhandle_t			charsetProp;
 	qhandle_t			charsetPropGlow;
 	qhandle_t			charsetPropB;
@@ -727,6 +729,10 @@ void UI_SelectBotsMenu( void );
 #define UI_TINYFONT		0x00000080
 #define TINYFONT_WIDTH	6
 #define TINYFONT_HEIGHT	12
+// WALKER 30.11.2026: the thin font (gfx/2d/thinchars), 5x10: the hangar panels
+#define UI_THINFONT		0x00000100
+#define THINFONT_WIDTH	5
+#define THINFONT_HEIGHT	10
 
 #define	MAX_ACCOUNTS		12
 #define	MAX_ACCOUNT_WEAPONS	24		// weapons of a pilot, mounted or in the store

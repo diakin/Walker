@@ -639,7 +639,7 @@ void UI_DrawProportionalString_AutoWrapped( int x, int y, int xmax, int ystep, c
 UI_DrawString2
 =================
 */
-static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int charw, int charh )
+static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int charw, int charh, qhandle_t font )
 {
 	const char* s;
 	char	ch;
@@ -684,7 +684,7 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 		{
 			frow = (ch>>4)*0.0625;
 			fcol = (ch&15)*0.0625;
-			trap_R_DrawStretchPic( ax, ay, aw, ah, fcol, frow, fcol + 0.0625, frow + 0.0625, uis.charset );
+			trap_R_DrawStretchPic( ax, ay, aw, ah, fcol, frow, fcol + 0.0625, frow + 0.0625, font );
 		}
 
 		ax += aw;
@@ -708,6 +708,7 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	vec4_t	lowlight;
 	float	*drawcolor;
 	vec4_t	dropcolor;
+	qhandle_t	font = ( ( style & UI_THINFONT ) && uis.charsetThin ) ? uis.charsetThin : uis.charset;
 
 	if( !str ) {
 		return;
@@ -716,7 +717,12 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	if ((style & UI_BLINK) && ((uis.realtime/BLINK_DIVISOR) & 1))
 		return;
 
-	if (style & UI_TINYFONT)
+	if (style & UI_THINFONT)
+	{
+		charw =	THINFONT_WIDTH;		// WALKER 30.11.2026
+		charh =	THINFONT_HEIGHT;
+	}
+	else if (style & UI_TINYFONT)
 	{
 		charw =	TINYFONT_WIDTH;		// WALKER
 		charh =	TINYFONT_HEIGHT;
@@ -772,10 +778,10 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	{
 		dropcolor[0] = dropcolor[1] = dropcolor[2] = 0;
 		dropcolor[3] = drawcolor[3];
-		UI_DrawString2(x+2,y+2,str,dropcolor,charw,charh);
+		UI_DrawString2(x+2,y+2,str,dropcolor,charw,charh,font);
 	}
 
-	UI_DrawString2(x,y,str,drawcolor,charw,charh);
+	UI_DrawString2(x,y,str,drawcolor,charw,charh,font);
 }
 
 /*
