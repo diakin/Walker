@@ -44,9 +44,14 @@ int demo_protocols[] =
 // configs, a saved 128 would stay): with the K7 hydraulics (lower.glb +7 MB of frames) a
 // bot entering a battle could not get the 16 MB of temporary memory to load the 2048
 // atlas of its robot ("Hunk_AllocateTempMemory: failed on 16777224").
-// 512 since 29.11.2026: the game may take up to 1 GB of RAM; detailed robots (STRIZH with a
-// cockpit interior, 2048 atlases) are not to be limited by the hunk
-#define MIN_COMHUNKMEGS 512
+// 512 by default since 29.11.2026: the game may take up to 1 GB of RAM; detailed robots
+// (STRIZH with a cockpit interior, 2048 atlases) are not to be limited by the hunk.
+// The minimum is 256 (a battle used 108-168 MB): on 32-bit Windows the process has 2 GB of
+// addresses and one free 512 MB block may not exist, so Com_InitHunkMemory steps down
+// (HUNK_FALLBACK_MEGS) instead of failing. Saved old defaults (128, 192) are taken as 512.
+#define MIN_COMHUNKMEGS 256
+#define MAX_COMHUNKMEGS 2000	// s_hunkTotal is an int: 2000 MB still fits
+static const int HUNK_FALLBACK_MEGS[] = { 384, 256 };
 #ifdef MACOS_X
 #define DEF_COMHUNKMEGS "512"
 #define DEF_COMZONEMEGS "64"
@@ -1528,6 +1533,8 @@ Com_InitZoneMemory
 void Com_InitHunkMemory( void ) {
 	cvar_t	*cv;
 	int nMinAlloc;
+	int requestedMegs;
+	int fallbackIndex;
 	char *pMsg = NULL;
 
 	// make sure the file system has allocated and "not" freed any temp blocks
@@ -1551,18 +1558,37 @@ void Com_InitHunkMemory( void ) {
 		pMsg = "Minimum com_hunkMegs is %i, allocating %i megs.\n";
 	}
 
-	if ( cv->integer < nMinAlloc ) {
-		s_hunkTotal = 1024 * 1024 * nMinAlloc;
-	    Com_Printf(pMsg, nMinAlloc, s_hunkTotal / (1024 * 1024));
-	} else {
-		s_hunkTotal = cv->integer * 1024 * 1024;
+	requestedMegs = cv->integer;
+	if ( !( com_dedicated && com_dedicated->integer ) && ( requestedMegs == 128 || requestedMegs == 192 ) ) {
+		requestedMegs = atoi( DEF_COMHUNKMEGS );	// WALKER: old default kept in a player's config
 	}
-
+	if ( requestedMegs > MAX_COMHUNKMEGS ) {
+		requestedMegs = MAX_COMHUNKMEGS;
+	}
+	if ( requestedMegs < nMinAlloc ) {
+		requestedMegs = nMinAlloc;
+		Com_Printf( pMsg, nMinAlloc, requestedMegs );
+	}
+	s_hunkTotal = requestedMegs * 1024 * 1024;
 
 	// bk001205 - was malloc
 	s_hunkData = calloc( s_hunkTotal + 31, 1 );
+	// WALKER: no single free block of this size (32-bit Windows: 2 GB of addresses) - try less
+	for ( fallbackIndex = 0; !s_hunkData && fallbackIndex < (int)( sizeof( HUNK_FALLBACK_MEGS ) / sizeof( HUNK_FALLBACK_MEGS[0] ) ); fallbackIndex++ ) {
+		int fallbackMegs = HUNK_FALLBACK_MEGS[fallbackIndex];
+		if ( fallbackMegs >= s_hunkTotal / ( 1024 * 1024 ) || fallbackMegs < nMinAlloc ) {
+			continue;
+		}
+		Com_Printf( "^3WARNING: could not allocate %i megs for the hunk, trying %i\n",
+			s_hunkTotal / ( 1024 * 1024 ), fallbackMegs );
+		s_hunkTotal = fallbackMegs * 1024 * 1024;
+		s_hunkData = calloc( s_hunkTotal + 31, 1 );
+	}
 	if ( !s_hunkData ) {
 		Com_Error( ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / (1024*1024) );
+	}
+	if ( s_hunkTotal / ( 1024 * 1024 ) != requestedMegs ) {
+		Com_Printf( "Hunk: %i megs allocated instead of %i\n", s_hunkTotal / ( 1024 * 1024 ), requestedMegs );
 	}
 	// cacheline align
 	s_hunkData = (byte *) ( ( (int)s_hunkData + 31 ) & ~31 );
