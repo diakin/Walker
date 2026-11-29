@@ -43,13 +43,15 @@ int demo_protocols[] =
 // WALKER: 192 since 27.11.2026, also the minimum (com_hunkMegs is kept in the players'
 // configs, a saved 128 would stay): with the K7 hydraulics (lower.glb +7 MB of frames) a
 // bot entering a battle could not get the 16 MB of temporary memory to load the 2048
-// atlas of its robot ("Hunk_AllocateTempMemory: failed on 16777224")
-#define MIN_COMHUNKMEGS 192
+// atlas of its robot ("Hunk_AllocateTempMemory: failed on 16777224").
+// 512 since 29.11.2026: the game may take up to 1 GB of RAM; detailed robots (STRIZH with a
+// cockpit interior, 2048 atlases) are not to be limited by the hunk
+#define MIN_COMHUNKMEGS 512
 #ifdef MACOS_X
-#define DEF_COMHUNKMEGS "192"
+#define DEF_COMHUNKMEGS "512"
 #define DEF_COMZONEMEGS "64"
 #else
-#define DEF_COMHUNKMEGS "192"	// WALKER: big terrain, 2048 colour map, bot navigation, robot frames
+#define DEF_COMHUNKMEGS "512"	// WALKER: big terrain, 2048 colour map, bot navigation, robot frames
 #define DEF_COMZONEMEGS "64"	// WALKER: bot navigation (AAS) of wk_islands needs about 20 MB
 #endif
 

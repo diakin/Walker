@@ -534,79 +534,372 @@ def rung(part, material, x_value, y_value, z_value, outward, width=1.6, depth=0.
         cylinder(part, material, (x_value + end * width / 2, y_value, z_value), (x_value + end * width / 2, tip, z_value), 0.18, 5, caps=False)
 
 
+def lathe(part, material, origin, axis, profile, sides=16, smooth=True, closed=False, inward=False, orient=True):
+    """тело вращения: профиль [(вдоль оси, радиус)] вокруг оси из origin. smooth - нормали
+    усреднены по профилю (купол, тор), иначе каждый отрезок профиля со своими (кольца, фаски;
+    у отрезка нормаль (-dr, da): её сторону задаёт порядок точек). inward - видна внутренняя
+    сторона (раструб сопла, отражатель фары): у гладкого профиля сторона выбирается по
+    радиальной части нормали, порядок точек не важен."""
+    origin, axis = np.asarray(origin, dtype=float), np.asarray(axis, dtype=float)
+    axis /= np.linalg.norm(axis)
+    helper = np.array([0, 0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0, 0])
+    side_u = np.cross(axis, helper); side_u /= np.linalg.norm(side_u)
+    side_v = np.cross(axis, side_u)
+    if not smooth:
+        segments = list(zip(profile, profile[1:] + ([profile[0]] if closed else [])))
+        for first, second in segments:
+            if abs(first[0] - second[0]) + abs(first[1] - second[1]) > 1e-6:
+                lathe(part, material, origin, axis, [first, second], sides, True, False, inward, orient=False)
+        return
+    points = list(profile)
+    count = len(points)
+    segment_normals = []
+    for index in range(count if closed else count - 1):
+        (a0, r0), (a1, r1) = points[index], points[(index + 1) % count]
+        normal = np.array([-(r1 - r0), a1 - a0])
+        length = np.linalg.norm(normal)
+        segment_normals.append(normal / length if length > 1e-9 else np.array([0.0, 1.0]))
+    if orient and not closed:
+        # наружу - радиальная часть нормали в среднем положительна, внутрь - отрицательна
+        radial = sum(normal[1] * np.hypot(points[index + 1][0] - points[index][0], points[index + 1][1] - points[index][1])
+                     for index, normal in enumerate(segment_normals))
+        if (radial < 0) != inward and abs(radial) > 1e-9:
+            segment_normals = [-normal for normal in segment_normals]
+    vertex_normals = []
+    for index in range(count):
+        near = []
+        if closed or index > 0:
+            near.append(segment_normals[index - 1])
+        if closed or index < count - 1:
+            near.append(segment_normals[index % len(segment_normals)])
+        normal = np.sum(near, axis=0)
+        normal /= max(np.linalg.norm(normal), 1e-9)
+        vertex_normals.append(normal)
+    positions, normals, uvs, faces = [], [], [], []
+    rings = count + (1 if closed else 0)
+    for ring in range(rings):
+        along, radius = points[ring % count]
+        normal_along, normal_radial = vertex_normals[ring % count]
+        for step in range(sides + 1):
+            angle = 2 * math.pi * step / sides
+            direction = side_u * math.cos(angle) + side_v * math.sin(angle)
+            positions.append(origin + axis * along + direction * radius)
+            normals.append(axis * normal_along + direction * normal_radial)
+            uvs.append((step / sides, along / 8.0))
+    for ring in range(rings - 1):
+        for step in range(sides):
+            a = ring * (sides + 1) + step
+            b, c, d = a + 1, a + sides + 2, a + sides + 1
+            faces += [(a, b, c), (a, c, d)]
+    # обход - по нормали: проверка по самому большому треугольнику
+    point_array = np.asarray(positions)
+    best, best_area = faces[0], 0
+    for face in faces:
+        area = np.linalg.norm(np.cross(point_array[face[1]] - point_array[face[0]], point_array[face[2]] - point_array[face[0]]))
+        if area > best_area:
+            best, best_area = face, area
+    if best_area < 1e-12:
+        return
+    face_normal = np.cross(point_array[best[1]] - point_array[best[0]], point_array[best[2]] - point_array[best[0]])
+    if np.dot(face_normal, normals[best[0]] + normals[best[1]] + normals[best[2]]) < 0:
+        faces = [(face[0], face[2], face[1]) for face in faces]
+    part.add(material, positions, normals, uvs, faces)
+
+
+def torus(part, material, centre, axis, major, minor, segments=16, sides=8):
+    """кольцо с отверстием (проушина): круг сечения minor вокруг оси на расстоянии major."""
+    profile = [(minor * math.sin(2 * math.pi * k / sides), major + minor * math.cos(2 * math.pi * k / sides)) for k in range(sides)]
+    lathe(part, material, centre, axis, profile, segments, smooth=True, closed=True)
+
+
+def bolt(part, centre, axis, radius=0.17, height=0.18, material='metal'):
+    """головка болта: шестигранник с фаской."""
+    centre, axis = np.asarray(centre, dtype=float), np.asarray(axis, dtype=float)
+    axis /= np.linalg.norm(axis)
+    lathe(part, material, centre, axis, [(0.0, radius), (height * 0.7, radius), (height, radius * 0.7), (height, 0.0)], 6, smooth=False)
+
+
+def hose(part, material, points, radius=0.3, sides=6, clamps=()):
+    """шланг по ломаной: отрезки-цилиндры, на стыках шарики; хомуты - номера точек."""
+    points = [np.asarray(point, dtype=float) for point in points]
+    for first, second in zip(points, points[1:]):
+        cylinder(part, material, first, second, radius, sides, caps=False)
+    for point in points[1:-1]:
+        lathe(part, material, point - np.array([0, 0, radius]), (0, 0, 1),
+              [(0, 0.0), (radius * 0.3, radius * 0.75), (radius, radius), (radius * 1.7, radius * 0.75), (radius * 2, 0.0)], sides)
+    for index in clamps:
+        direction = points[min(index + 1, len(points) - 1)] - points[max(index - 1, 0)]
+        centre = points[index]
+        cylinder(part, 'metal', centre - direction / np.linalg.norm(direction) * 0.18,
+                 centre + direction / np.linalg.norm(direction) * 0.18, radius * 1.45, sides)
+
+
+def plate(part, material, corners, thickness=0.25, outward=(0, 0, 1), bevel=0.15):
+    """накладной бронелист: четырёхугольник corners на поверхности, толщина наружу, фаска."""
+    corners = [np.asarray(corner, dtype=float) for corner in corners]
+    outward = np.asarray(outward, dtype=float); outward /= np.linalg.norm(outward)
+    centre = sum(corners) / len(corners)
+    top = [centre + (corner - centre) * (1 - bevel / max(np.linalg.norm(corner - centre), 1e-6)) + outward * thickness for corner in corners]
+    hull(part, material, [tuple(corner) for corner in corners] + [tuple(point) for point in top])
+
+
+def nozzle(part, centre_y, centre_z, start_x=-13.8):
+    """сопло как у образца (War Robots): фланец с болтами, кожух с бандажами и рёбрами,
+    приводы и лепестки регулируемого сопла, внутри раструб цвета побежалости, лопатки
+    турбины перед раскалённым горлом и обтекатель. Ось - назад (-X)."""
+    origin, axis = np.array([start_x, centre_y, centre_z]), np.array([-1.0, 0, 0])
+    side_u = np.array([0, 1.0, 0]); side_v = np.array([0, 0, 1.0])
+
+    def at(along, radius, angle):
+        return origin + axis * along + (side_u * math.cos(angle) + side_v * math.sin(angle)) * radius
+
+    lathe(part, 'dark', origin, axis, [(0.0, 3.05), (0.45, 3.05), (0.45, 2.62), (1.2, 2.64), (1.2, 2.84), (1.6, 2.84),
+                                       (1.6, 2.66), (2.5, 2.7), (2.5, 2.88), (2.85, 2.88), (2.85, 2.72), (3.1, 2.64)], 24, smooth=False)
+    for index in range(12):
+        angle = 2 * math.pi * (index + 0.5) / 12
+        bolt(part, at(0.45, 2.84, angle), axis, 0.13, 0.14)
+    for index in range(8):                                   # рёбра кожуха между бандажами
+        angle = 2 * math.pi * index / 8
+        across = (side_u * -math.sin(angle) + side_v * math.cos(angle)) * 0.09
+        points = []
+        for along in (1.6, 2.5):
+            for radius in (2.6, 2.86):
+                base = at(along, radius, angle)
+                points += [tuple(base + across), tuple(base - across)]
+        hull(part, 'metal', points)
+    for index in range(4):                                   # приводы лепестков
+        angle = 2 * math.pi * (index + 0.5) / 4
+        cylinder(part, 'metal', at(1.7, 3.05, angle), at(2.9, 3.0, angle), 0.2, 8)
+        cylinder(part, 'chrome', at(2.9, 3.0, angle), at(3.55, 2.86, angle), 0.11, rod_shader.ROD_MIN_SIDES)
+    petals(part, 'heat_metal', (0, centre_y, centre_z), start_x - 3.05, start_x - 4.35, 2.62, 2.32, count=12, thickness=0.18)
+    # раструб: снаружи металл цвета побежалости, ближе к горлу раскалён (светится)
+    lathe(part, 'heat_metal', origin, axis, [(3.1, 2.46), (2.2, 2.2), (1.55, 1.88)], 24, inward=True)
+    lathe(part, 'engine_glow', origin, axis, [(1.55, 1.88), (1.2, 1.72), (0.95, 1.6), (0.85, 1.2), (0.8, 0.6)], 24, inward=True)
+    lathe(part, 'dark', origin, axis, [(0.8, 0.62), (1.25, 0.5), (1.75, 0.22), (1.9, 0.0)], 16)
+    for index in range(10):                                  # лопатки турбины
+        angle = 2 * math.pi * index / 10
+        twist = 0.35
+        points = []
+        for radius in (0.55, 1.55):
+            for along, offset in ((1.0, -twist / 2), (1.25, twist / 2)):
+                base = at(along, radius, angle + offset * 0.5)
+                points.append(tuple(base))
+                points.append(tuple(base + (side_u * -math.sin(angle) + side_v * math.cos(angle)) * 0.08))
+        hull(part, 'dark', points)
+
+
+def headlight(part, origin, axis, scale=1.0):
+    """фара: корпус с ободом, отражатель (светится), лампа, выпуклое стекло (прозрачное)."""
+    profile = [(0.0, 0.75), (0.2, 0.95), (1.3, 0.95), (1.45, 1.02), (1.6, 1.02), (1.6, 0.86)]
+    lathe(part, 'dark', origin, axis, [(a * scale, r * scale) for a, r in profile], 16, smooth=False)
+    lathe(part, 'lamp', origin, axis, [(a * scale, r * scale) for a, r in ((1.55, 0.84), (1.15, 0.62), (0.8, 0.38), (0.55, 0.14))], 16, inward=True)
+    lathe(part, 'lamp', origin, axis, [(a * scale, r * scale) for a, r in ((0.6, 0.0), (0.66, 0.11), (0.8, 0.16), (0.94, 0.11), (1.0, 0.0))], 8)
+    lathe(part, 'canopy', origin, axis, [(a * scale, r * scale) for a, r in ((1.6, 0.88), (1.7, 0.62), (1.75, 0.0))], 16)
+
+
 def strizh_details():
-    """детали STRIZH: {узел: Part} для корпуса и кабины, функции (sign) -> Part для ног."""
+    """детали STRIZH: {узел: Part} для корпуса и кабины, функции (sign) -> Part для ног.
+    29.11.2026, второй проход (фотореалистичная проработка по образцам): сопла как у War
+    Robots, проушины-кольца, фары со стеклом и отражателем, кабина со стеклом, креслом,
+    пультами и мигающими огоньками, накладные бронелисты, болты, кабели, кожухи суставов."""
     body = Part()
-    # корма: лепестки сопел (при рывке будут раскрываться), козырёк над соплами от пламени,
-    # горловина топлива рывка справа, габаритные огни, камера заднего вида
+    # ---- корма: два сопла, козырёк, горловина топлива, габариты, камера
     for sign in (1, -1):
-        petals(body, 'dark', (0, sign * 3, 8), -15.5, -16.9, 2.55, 2.25)
-    hull(body, 'metal', [(-13.9, -5.4, 10.9), (-13.9, 5.4, 10.9), (-16.6, -5.0, 10.9), (-16.6, 5.0, 10.9),
-                         (-13.9, -5.4, 11.5), (-13.9, 5.4, 11.5), (-16.4, -4.8, 11.3), (-16.4, 4.8, 11.3)])
-    cylinder(body, 'dark', (-11.5, -5.4, 10.4), (-11.5, -6.2, 10.4), 0.9, 10)
-    cylinder(body, 'accent', (-11.5, -6.2, 10.4), (-11.5, -6.45, 10.4), 1.05, 10)
-    box(body, 'dark', (-11.5, -6.5, 10.4), (0.5, 0.2, 1.3))                          # барашек крышки
+        nozzle(body, sign * 3.0, 8.0)
+    hull(body, 'metal', [(-13.9, -5.6, 11.0), (-13.9, 5.6, 11.0), (-17.0, -5.2, 11.0), (-17.0, 5.2, 11.0),
+                         (-13.9, -5.6, 11.6), (-13.9, 5.6, 11.6), (-16.8, -5.0, 11.4), (-16.8, 5.0, 11.4)])
+    for x_value in (-14.6, -15.6, -16.5):
+        for y_value in (-4.4, 4.4):
+            bolt(body, (x_value, y_value, 11.5), (0, 0, 1), 0.15, 0.14)
+    lathe(body, 'dark', (-11.5, -5.4, 10.4), (0, -1, 0), [(0.0, 0.95), (0.6, 0.95), (0.6, 1.12), (0.75, 1.12), (0.75, 0.0)], 16, smooth=False)
+    lathe(body, 'accent', (-11.5, -6.15, 10.4), (0, -1, 0), [(0.0, 1.0), (0.22, 1.0), (0.3, 0.9), (0.3, 0.0)], 16, smooth=False)
+    box(body, 'dark', (-11.5, -6.5, 10.4), (0.5, 0.2, 1.3))
+    for index in range(6):
+        angle = 2 * math.pi * index / 6
+        bolt(body, (-11.5 + 1.35 * math.cos(angle), -5.42, 10.4 + 1.35 * math.sin(angle)), (0, -1, 0), 0.12, 0.12)
     for sign in (1, -1):
-        box(body, 'dark', (-14.1, sign * 4.7, 12.1), (0.4, 1.1, 0.7), bevel=0.1)
-        box(body, 'indicator_red', (-14.35, sign * 4.7, 12.1), (0.12, 0.8, 0.45))
-    box(body, 'dark', (-14.25, 0, 12.2), (0.6, 1.2, 0.9), bevel=0.15)
-    cylinder(body, 'glass', (-14.55, 0, 12.2), (-14.75, 0, 12.2), 0.32, 8)
-    # крыша: четыре проушины для крана
-    for x_value in (-7.6, 6.6):
+        box(body, 'dark', (-14.1, sign * 4.7, 12.2), (0.45, 1.2, 0.75), bevel=0.12)
+        box(body, 'indicator_red', (-14.3, sign * 4.7, 12.2), (0.1, 0.9, 0.5))
+        box(body, 'canopy', (-14.42, sign * 4.7, 12.2), (0.12, 1.0, 0.6))
+    box(body, 'dark', (-14.25, 0, 12.25), (0.6, 1.3, 0.95), bevel=0.15)
+    lathe(body, 'dark', (-14.5, 0, 12.25), (-1, 0, 0), [(0.0, 0.42), (0.25, 0.42), (0.25, 0.3)], 12, smooth=False)
+    lathe(body, 'canopy', (-14.72, 0, 12.25), (-1, 0, 0), [(0.0, 0.3), (0.08, 0.2), (0.1, 0.0)], 12)
+    # ---- крыша: проушины-кольца на площадках, накладные бронелисты с болтами
+    for x_value in (-7.6, 4.6):
         for sign in (1, -1):
-            box(body, 'metal', (x_value, sign * 4.9, 13.75), (1.2, 0.9, 0.5), bevel=0.15)
-            cylinder(body, 'metal', (x_value, sign * 4.75, 14.6), (x_value, sign * 5.05, 14.6), 0.65, 8)
-    # левый борт: скобы-ступени от таза к кабине и поручень по верхней кромке
-    for index, z_value in enumerate((4.0, 6.6, 9.2, 11.8)):
-        rung(body, 'accent', -9.6 + index * 0.3, 7.3 - index * 0.38, z_value, 1)
-    cylinder(body, 'accent', (-8.0, 6.4, 15.2), (3.5, 6.4, 15.2), 0.2, 5)
-    for x_value in (-8.0, -2.2, 3.5):
-        cylinder(body, 'accent', (x_value, 6.2, 13.4), (x_value, 6.4, 15.2), 0.18, 5, caps=False)
-    # купол связи у основания антенны (антенна слева, купол справа)
-    cylinder(body, 'dark', (-7.3, -5.0, 13.5), (-7.3, -5.0, 14.6), 1.2, 10, radius_end=0.7)
-    # фары под носом
+            box(body, 'metal', (x_value, sign * 4.9, 13.72), (1.5, 1.1, 0.45), bevel=0.15)
+            box(body, 'dark', (x_value, sign * 4.9, 14.0), (0.5, 0.42, 0.3), bevel=0.08)
+            torus(body, 'metal', (x_value, sign * 4.9, 14.75), (0, 1, 0), 0.62, 0.2, 16, 8)
+            for dx in (-0.55, 0.55):
+                bolt(body, (x_value + dx, sign * 4.9, 13.95), (0, 0, 1), 0.12, 0.1)
     for sign in (1, -1):
-        cylinder(body, 'dark', (12.9, sign * 2.2, 6.6), (14.2, sign * 2.2, 6.6), 0.85, 10)
-        cylinder(body, 'lamp', (14.2, sign * 2.2, 6.6), (14.35, sign * 2.2, 6.6), 0.65, 10)
-    # дымовые гранатомёты: по три трубки на верхних кромках бортов, вверх-наружу-вперёд
+        corners = [(-6.4, sign * 2.3, 13.5), (3.8, sign * 2.3, 13.5), (3.8, sign * 5.4, 13.5), (-6.4, sign * 5.4, 13.5)]
+        plate(body, 'paint', corners, 0.22, (0, 0, 1), 0.2)
+        for x_value in (-6.0, -1.3, 3.4):
+            for y_value in (2.65, 5.05):
+                bolt(body, (x_value, sign * y_value, 13.72), (0, 0, 1), 0.14, 0.12)
+    # ---- борта: накладные листы на левом борту за воздухозаборником, болты по стыку с
+    # двигательным блоком, ящик ЗИП справа, скобы и поручень слева
+    plate(body, 'paint', [(-4.2, 7.15, 4.0), (-4.2, 6.55, 11.8), (-8.4, 6.55, 11.8), (-8.4, 7.15, 4.0)], 0.22, (0, 1, 0.08), 0.2)
+    for z_value in (4.6, 8.0, 11.2):
+        for x_value in (-4.6, -8.0):
+            bolt(body, (x_value, 7.4 - (z_value - 4.0) * 0.077, z_value), (0, 1, 0.08), 0.14, 0.12)
     for sign in (1, -1):
-        box(body, 'dark', (4.2, sign * 6.0, 12.9), (3.8, 1.3, 0.8), bevel=0.2)
-        for x_value in (3.0, 4.2, 5.4):
-            cylinder(body, 'dark', (x_value, sign * 6.1, 13.1), (x_value + 0.5, sign * 7.1, 14.5), 0.45, 8)
-    # правый борт за воздухозаборником: ящик ЗИП с двумя замками
+        for z_value in (5.0, 7.0, 9.0, 11.0):
+            bolt(body, (-9.05, sign * 5.6, z_value), (0, sign, 0), 0.15, 0.13)
     box(body, 'paint', (-7.0, -7.7, 6.4), (3.8, 1.2, 3.0), bevel=0.3)
     for x_value in (-8.2, -5.8):
         box(body, 'accent', (x_value, -8.35, 6.9), (0.5, 0.15, 0.9))
+        lathe(body, 'metal', (x_value, -8.4, 5.6), (0, -1, 0), [(0.0, 0.2), (0.12, 0.2), (0.12, 0.0)], 6, smooth=False)
+    for index, z_value in enumerate((4.0, 6.6, 9.2, 11.8)):
+        rung(body, 'accent', -9.6 + index * 0.3, 7.3 - index * 0.38, z_value, 1)
+    cylinder(body, 'accent', (-8.0, 6.4, 15.2), (3.5, 6.4, 15.2), 0.2, 8)
+    for x_value in (-8.0, -2.2, 3.5):
+        cylinder(body, 'accent', (x_value, 6.2, 13.4), (x_value, 6.4, 15.2), 0.18, 8, caps=False)
+    # ---- кабели: к пилонам оружия, от хребта к антенне, к голове
+    for sign in (1, -1):
+        hose(body, 'dark', [(-1.0, sign * 6.6, 12.6), (-0.4, sign * 7.6, 12.2), (0.6, sign * 8.3, 11.6), (1.2, sign * 8.4, 10.9)], 0.26, 6, clamps=(1,))
+        hose(body, 'dark', [(0.2, sign * 6.6, 12.9), (0.9, sign * 7.7, 12.4), (1.8, sign * 8.3, 11.8), (2.2, sign * 8.4, 11.0)], 0.2, 6)
+    hose(body, 'dark', [(-6.0, 1.8, 14.6), (-6.7, 3.6, 14.4), (-7.0, 5.0, 14.4)], 0.24, 6, clamps=(1,))
+    hose(body, 'dark', [(1.6, -1.2, 15.0), (2.6, -1.4, 15.2), (3.6, -1.2, 14.9)], 0.24, 6)
+    hose(body, 'dark', [(1.6, 1.2, 15.0), (2.6, 1.4, 15.2), (3.6, 1.2, 14.9)], 0.24, 6)
+    # ---- купол связи, фары, дымовые гранатомёты
+    lathe(body, 'dark', (-7.3, -5.0, 13.5), (0, 0, 1), [(0.0, 1.3), (0.35, 1.3), (0.5, 1.15), (0.9, 0.95), (1.25, 0.55), (1.4, 0.0)], 16)
+    for index in range(4):
+        angle = math.pi / 4 + index * math.pi / 2
+        bolt(body, (-7.3 + 1.05 * math.cos(angle), -5.0 + 1.05 * math.sin(angle), 13.83), (0, 0, 1), 0.1, 0.1)
+    for sign in (1, -1):
+        # лоб корпуса - плоскость x 13.78: отражатель (глубина 0.55..1.55) целиком перед ней,
+        # иначе лоб закрывает его середину и фара выглядит тёмной
+        headlight(body, (13.3, sign * 2.2, 6.6), (1, 0, 0))
+        box(body, 'dark', (14.15, sign * 2.2, 7.75), (1.3, 1.9, 0.18))                  # козырёк фары
+    for sign in (1, -1):
+        box(body, 'dark', (3.4, sign * 6.0, 12.9), (3.8, 1.3, 0.8), bevel=0.2)
+        for x_value in (2.2, 3.4, 4.6):
+            start = np.array([x_value, sign * 6.1, 13.1])
+            end = np.array([x_value + 0.5, sign * 7.1, 14.5])
+            cylinder(body, 'dark', start, end, 0.45, 10, caps=False)
+            lathe(body, 'dark', end, end - start, [(0.0, 0.45), (0.0, 0.3), (-0.3, 0.3), (-0.3, 0.0)], 10, smooth=False)
+            bolt(body, (x_value, sign * 5.4, 13.35), (0, 0, 1), 0.1, 0.08)
+    # ---- кабина в носу: прозрачные стёкла в раме, кресло, пульты, экраны, мигающие огоньки
+    shoulder_back, shoulder_front = (6.0, 5.5, 10.0), (13.0, 2.9, 9.4)
+    roof_back, roof_front = (5.5, 4.6, 13.3), (10.6, 2.45, 12.2)
+    for sign in (1, -1):
+        def mirror(point, sign=sign):
+            return (point[0], point[1] * sign, point[2])
+        # стенка до плеча
+        hull(body, 'paint', [(6.0, sign * 6.0, 8.0), (13.6, sign * 3.0, 8.0), mirror(shoulder_back), mirror(shoulder_front),
+                             (6.0, sign * 5.5, 8.0), (13.3, sign * 2.5, 8.0), (6.0, sign * 5.0, 10.0), (12.8, sign * 2.4, 9.4)])
+        # боковое стекло (тонкий прозрачный слой) и стойки рамы
+        side_points = [mirror(shoulder_back), mirror(shoulder_front), mirror(roof_front), mirror(roof_back)]
+        inward = np.array([0, -sign * 0.12, 0])
+        hull(body, 'canopy', [tuple(np.array(point)) for point in side_points] + [tuple(np.array(point) + inward) for point in side_points])
+        for first, second in ((shoulder_back, shoulder_front), (shoulder_front, roof_front), (roof_front, roof_back), (roof_back, shoulder_back)):
+            cylinder(body, 'metal', mirror(first), mirror(second), 0.2, 8)
+    windshield = [roof_front, shoulder_front, (13.0, -2.9, 9.4), (10.6, -2.45, 12.2)]
+    hull(body, 'canopy', [tuple(point) for point in windshield] + [(point[0] - 0.12, point[1], point[2] - 0.05) for point in windshield])
+    cylinder(body, 'metal', roof_front, (10.6, -2.45, 12.2), 0.22, 8)
+    cylinder(body, 'metal', shoulder_front, (13.0, -2.9, 9.4), 0.22, 8)
+    cylinder(body, 'metal', (13.0, 0, 9.45), (10.6, 0, 12.25), 0.14, 6)                       # средняя стойка
+    hull(body, 'paint', [(5.4, -4.7, 13.45), (5.4, 4.7, 13.45), (10.6, -2.5, 12.25), (10.6, 2.5, 12.25),
+                         (5.4, -4.5, 13.0), (5.4, 4.5, 13.0), (10.4, -2.3, 11.85), (10.4, 2.3, 11.85)])      # крыша кабины
+    hull(body, 'paint', [(13.0, -2.9, 9.4), (13.0, 2.9, 9.4), (13.6, -3.0, 8.0), (13.6, 3.0, 8.0),
+                         (12.6, -2.6, 9.4), (12.6, 2.6, 9.4), (13.1, -2.7, 8.0), (13.1, 2.7, 8.0)])          # передняя стенка
+    box(body, 'dark', (9.3, 0, 8.1), (7.6, 8.6, 0.2))                                                       # пол
+    # кресло
+    box(body, 'dark', (7.7, 0, 8.75), (1.9, 1.7, 1.1), bevel=0.15)
+    box(body, 'seat', (7.85, 0, 9.5), (2.0, 2.0, 0.45), bevel=0.15)
+    hull(body, 'seat', [(6.55, -1.0, 9.6), (6.55, 1.0, 9.6), (6.15, -0.9, 12.3), (6.15, 0.9, 12.3),
+                        (7.1, -1.0, 9.7), (7.1, 1.0, 9.7), (6.65, -0.9, 12.3), (6.65, 0.9, 12.3)])
+    for sign in (1, -1):
+        hull(body, 'seat', [(6.6, sign * 0.9, 9.8), (6.25, sign * 0.85, 11.9), (7.3, sign * 1.05, 9.9), (6.95, sign * 1.0, 11.8),
+                            (6.6, sign * 1.25, 9.8), (6.25, sign * 1.15, 11.9), (7.3, sign * 1.35, 9.9), (6.95, sign * 1.3, 11.8)])
+        box(body, 'dark', (8.1, sign * 1.35, 10.25), (1.8, 0.4, 0.3), bevel=0.08)                        # подлокотник
+        cylinder(body, 'dark', (8.7, sign * 1.35, 10.4), (8.85, sign * 1.35, 11.15), 0.12, 8)          # ручка
+        box(body, 'dark', (8.9, sign * 1.35, 11.25), (0.3, 0.25, 0.3), bevel=0.06)
+        box(body, 'blink_red' if sign > 0 else 'blink_green', (8.95, sign * 1.35, 11.42), (0.12, 0.12, 0.06))
+        hull(body, 'accent', [(6.45, sign * 0.55, 12.2), (6.5, sign * 0.4, 12.2), (7.95, sign * 0.35, 9.75), (7.95, sign * 0.5, 9.75),
+                              (6.55, sign * 0.55, 12.2), (8.05, sign * 0.45, 9.75)])                       # ремень
+    box(body, 'seat', (6.2, 0, 12.6), (0.55, 1.3, 0.75), bevel=0.15)                                       # подголовник
+    # приборная доска под стеклом: наклонная панель, два экрана, ряд огоньков, тумблеры
+    hull(body, 'dark', [(10.6, -2.3, 9.0), (10.6, 2.3, 9.0), (11.2, -2.2, 10.7), (11.2, 2.2, 10.7),
+                        (12.6, -2.5, 9.0), (12.6, 2.5, 9.0), (12.2, -2.3, 10.0), (12.2, 2.3, 10.0)])
+    for sign in (1, -1):
+        hull(body, 'metal', [(10.86, sign * 0.3, 9.75), (10.86, sign * 1.9, 9.75), (11.12, sign * 0.3, 10.55), (11.12, sign * 1.9, 10.55),
+                             (10.98, sign * 0.3, 9.72), (10.98, sign * 1.9, 9.72), (11.24, sign * 0.3, 10.52), (11.24, sign * 1.9, 10.52)])
+        hull(body, 'screen', [(10.8, sign * 0.42, 9.86), (10.8, sign * 1.78, 9.86), (11.03, sign * 0.42, 10.45), (11.03, sign * 1.78, 10.45),
+                              (10.86, sign * 0.42, 9.84), (10.86, sign * 1.78, 9.84), (11.09, sign * 0.42, 10.43), (11.09, sign * 1.78, 10.43)])
+    for index, material in enumerate(('blink_green', 'blink_amber', 'blink_red', 'blink_blue', 'blink_green', 'blink_amber', 'blink_red')):
+        box(body, material, (10.72, -1.5 + index * 0.5, 9.4), (0.1, 0.16, 0.12))
+    for index in range(5):
+        cylinder(body, 'metal', (10.68, -1.0 + index * 0.5, 9.15), (10.4, -1.0 + index * 0.5, 9.2), 0.06, 6)
+    # боковые пульты вдоль стенок с кнопками
+    for sign in (1, -1):
+        box(body, 'dark', (9.6, sign * 3.05, 9.15), (3.4, 1.0, 1.4), bevel=0.12)
+        for index in range(4):
+            material = ('blink_amber', 'blink_blue', 'blink_green', 'blink_red')[(index + (sign > 0)) % 4]
+            box(body, material, (8.6 + index * 0.65, sign * 2.68, 9.9), (0.18, 0.12, 0.08))
+            box(body, 'metal', (8.6 + index * 0.65, sign * 2.95, 9.88), (0.3, 0.3, 0.1), bevel=0.04)
+    # потолочная панель
+    box(body, 'dark', (8.0, 0, 12.55), (2.4, 2.6, 0.25), bevel=0.06)
+    for index, material in enumerate(('blink_blue', 'blink_red', 'blink_amber')):
+        box(body, material, (8.0 + (index - 1) * 0.6, 0.0, 12.4), (0.15, 0.15, 0.06))
 
     head = Part()
-    # прожектор на крыше кабины
-    box(head, 'dark', (0.5, 0, 4.4), (1.0, 1.0, 0.6), bevel=0.15)
-    cylinder(head, 'dark', (0.0, 0, 5.1), (1.8, 0, 5.1), 0.7, 10)
-    cylinder(head, 'lamp', (1.8, 0, 5.1), (1.95, 0, 5.1), 0.55, 10)
+    # прожектор на крыше датчика: вилка, ось, корпус со стеклом
+    box(head, 'dark', (0.5, 0, 4.35), (1.2, 1.4, 0.5), bevel=0.12)
+    for sign in (1, -1):
+        hull(head, 'metal', [(0.1, sign * 0.95, 4.5), (0.9, sign * 0.95, 4.5), (0.5, sign * 0.95, 5.5),
+                             (0.1, sign * 0.75, 4.5), (0.9, sign * 0.75, 4.5), (0.5, sign * 0.75, 5.5)])
+    cylinder(head, 'metal', (0.5, -1.0, 5.25), (0.5, 1.0, 5.25), 0.14, 8)
+    headlight(head, (-0.1, 0, 5.25), (1, 0, 0), 0.62)
+    for sign in (1, -1):
+        bolt(head, (-1.6, sign * 2.2, 4.08), (0, 0, 1), 0.12, 0.1)
+        bolt(head, (1.8, sign * 1.7, 3.95), (0, 0, 1), 0.12, 0.1)
 
     def thigh(sign):
         part = Part()
-        # гидролиния: от поворотного штуцера на оси бедра к верху гидроцилиндра, хомуты
-        cylinder(part, 'dark', (-1.6, 1.9 * sign, 1.6), (-2.6, 1.2 * sign, -1.2), 0.35, 6)
-        cylinder(part, 'dark', (-2.6, 1.2 * sign, -1.2), (-2.6, 0.9 * sign, -2.8), 0.35, 6)
-        for z_value in (-0.2, -2.2):
-            cylinder(part, 'metal', (-2.45, 1.3 * sign, z_value + 0.25), (-2.55, 1.15 * sign, z_value - 0.25), 0.5, 6)
+        hose(part, 'dark', [(-1.6, 1.9 * sign, 1.6), (-2.6, 1.2 * sign, -1.2), (-2.6, 0.9 * sign, -2.8)], 0.35, 8, clamps=(1,))
+        hose(part, 'dark', [(-0.8, 2.3 * sign, 1.2), (-2.2, 1.9 * sign, -1.6), (-2.3, 1.8 * sign, -6.0), (-2.6, 1.5 * sign, -11.5),
+                            (-2.8, 0.9 * sign, -13.2)], 0.24, 6, clamps=(2, 3))
+        # колпак на наружном торце оси бедра с кольцом болтов
+        lathe(part, 'metal', (0, -4.2 * sign, 0), (0, -sign, 0), [(0.0, 2.3), (0.25, 2.3), (0.4, 1.9), (0.5, 1.2), (0.55, 0.0)], 20)
+        for index in range(8):
+            angle = 2 * math.pi * index / 8
+            bolt(part, (1.75 * math.cos(angle), -4.55 * sign, 1.75 * math.sin(angle)), (0, -sign, 0), 0.15, 0.12)
+        for x_value, z_value in ((2.9, -2.5), (2.9, -13.8), (-1.2, -2.5), (-1.6, -13.8)):
+            bolt(part, (x_value, (0.4 + 2.15) * sign, z_value), (0, sign, 0), 0.16, 0.13)
         return part
 
     def shin(sign):
         part = Part()
-        # пыльник (гофра) на штоке голени
         for index in range(4):
             z_value = -4.2 - index * 0.45
-            cylinder(part, 'dark', (-1.98, 0, z_value), (-1.97, 0, z_value - 0.45), 1.1 if index % 2 == 0 else 0.85, 8,
+            cylinder(part, 'dark', (-1.98, 0, z_value), (-1.97, 0, z_value - 0.45), 1.1 if index % 2 == 0 else 0.85, 12,
                      radius_end=0.85 if index % 2 == 0 else 1.1)
+        # кожухи оси колена с обеих сторон, болты
+        for end in (1, -1):
+            lathe(part, 'metal', (0, 2.8 * end, 0), (0, end, 0), [(0.0, 2.2), (0.2, 2.2), (0.32, 1.8), (0.4, 0.9), (0.45, 0.0)], 20)
+            for index in range(6):
+                angle = 2 * math.pi * index / 6
+                bolt(part, (1.6 * math.cos(angle), 3.05 * end, 1.6 * math.sin(angle)), (0, end, 0), 0.13, 0.1)
+        hose(part, 'dark', [(-1.2, 1.7, -0.5), (-1.9, 1.5, -2.2), (-2.0, 1.2, -4.0)], 0.22, 6, clamps=(1,))
+        for z_value in (-3.0, -7.5, -12.0):
+            bolt(part, (2.9, 1.55, z_value), (0.8, 0.6, 0), 0.13, 0.1)
+            bolt(part, (2.9, -1.55, z_value), (0.8, -0.6, 0), 0.13, 0.1)
         return part
 
     def foot(sign):
         part = Part()
-        # отбойник на шпоре с амортизатором
         box(part, 'dark', (-5.9, 0, -2.5), (0.8, 1.6, 1.0), bevel=0.2)
-        cylinder(part, 'metal', (-2.6, 0, -0.9), (-5.3, 0, -2.2), 0.35, 6)
+        cylinder(part, 'metal', (-2.6, 0, -0.9), (-5.3, 0, -2.2), 0.35, 8)
+        for end in (1, -1):
+            lathe(part, 'metal', (0, 2.2 * end, 0), (0, end, 0), [(0.0, 1.7), (0.18, 1.7), (0.28, 1.3), (0.34, 0.0)], 16)
+            for index in range(5):
+                angle = 2 * math.pi * index / 5
+                bolt(part, (1.2 * math.cos(angle), 2.45 * end, 1.2 * math.sin(angle)), (0, end, 0), 0.11, 0.09)
+        for y_value in (-1.6, 1.6):
+            bolt(part, (2.6, y_value, 0.0), (0, 0, 1), 0.15, 0.12)
         return part
 
     return {'body': body, 'head': head}, thigh, shin, foot
@@ -679,11 +972,18 @@ def strizh():
     upper_root = Node('upper_root')
     body = Part()
     # корпус-клин: широкая корма, нос сходится к кабине
-    box(body, 'paint', (-1, 0, 8), (20, 15, 11), bevel=2.0, taper=(0.82, 0.8), shift=(1.0, 0))
-    hull(body, 'paint', [(6, -6, 3.5), (6, 6, 3.5), (6, -5.5, 12.5), (6, 5.5, 12.5),
-                         (14, -3, 5.5), (14, 3, 5.5), (13, -2.5, 10), (13, 2.5, 10)])
-    hull(body, 'glass', [(7.5, -3.6, 12.3), (7.5, 3.6, 12.3), (12.6, -2.3, 10.2), (12.6, 2.3, 10.2),
-                         (8.5, -3.2, 13.2), (8.5, 3.2, 13.2)])
+    if STRIZH_DETAILS:
+        # 29.11.2026: корпус короче спереди на 3 - в носу место для кабины (стёкла, кресло,
+        # пульты - strizh_details); нос ниже пола кабины (z 8)
+        box(body, 'paint', (-2.5, 0, 8), (17, 15, 11), bevel=2.0, taper=(0.82, 0.8), shift=(1.0, 0))
+        hull(body, 'paint', [(5.5, -6, 3.5), (5.5, 6, 3.5), (5.5, -6, 8.0), (5.5, 6, 8.0),
+                             (14, -3, 5.5), (14, 3, 5.5), (13.6, -3, 8.0), (13.6, 3, 8.0)])
+    else:
+        box(body, 'paint', (-1, 0, 8), (20, 15, 11), bevel=2.0, taper=(0.82, 0.8), shift=(1.0, 0))
+        hull(body, 'paint', [(6, -6, 3.5), (6, 6, 3.5), (6, -5.5, 12.5), (6, 5.5, 12.5),
+                             (14, -3, 5.5), (14, 3, 5.5), (13, -2.5, 10), (13, 2.5, 10)])
+        hull(body, 'glass', [(7.5, -3.6, 12.3), (7.5, 3.6, 12.3), (12.6, -2.3, 10.2), (12.6, 2.3, 10.2),
+                             (8.5, -3.2, 13.2), (8.5, 3.2, 13.2)])
     box(body, 'accent', (10.5, 0, 4.4), (5, 6.5, 1.6), bevel=0.4)
     box(body, 'dark', (0, 0, 2.6), (15, 10, 2.4), bevel=0.6)
     # боковые воздухозаборники с решётками
@@ -696,9 +996,10 @@ def strizh():
     box(body, 'metal', (-4, 0, 14.0), (12, 3.6, 2.2), bevel=0.7)
     box(body, 'metal', (-11.5, 0, 8.5), (5, 11, 8.5), bevel=1.2)
     for sign in (1, -1):
+        if STRIZH_DETAILS:
+            continue                # сопла подробно - nozzle() в strizh_details
         cylinder(body, 'dark', (-13.5, sign * 3, 8), (-15.5, sign * 3, 8), 2.2, 12, radius_end=2.6)
-        # срез сопла: раскалённый металл (класс ember, копоть над соплом при запекании; было glow)
-        cylinder(body, 'engine_glow' if STRIZH_DETAILS else 'glow', (-15.4, sign * 3, 8), (-15.6, sign * 3, 8), 1.7, 12)
+        cylinder(body, 'glow', (-15.4, sign * 3, 8), (-15.6, sign * 3, 8), 1.7, 12)
     # кили и антенна
     for sign in (1, -1):
         hull(body, 'paint', side([(-12, -3.2, 13.5), (-6, -3.2, 13.5), (-12, -4.6, 20.5), (-10, -4.4, 20.5),
@@ -986,7 +1287,12 @@ def icon_image(letter, color):
 
 ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': (120, 230, 255), 'glass': (26, 42, 56),
                          'lamp': (255, 242, 214), 'indicator_red': (255, 46, 34),     # фары и габариты STRIZH (29.11.2026)
-                         'chrome': (196, 198, 200), 'engine_glow': (236, 118, 52)}    # шток и срезы сопел STRIZH
+                         'chrome': (196, 198, 200), 'engine_glow': (236, 118, 52),    # шток и срезы сопел STRIZH
+                         # 29.11.2026, проработка STRIZH: стёкла кабины и фар, раструб сопла цвета побежалости,
+                         # кресло, экраны, мигающие огоньки
+                         'canopy': (40, 58, 70), 'heat_metal': (118, 108, 150), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
+                         'blink_red': (255, 50, 40), 'blink_green': (70, 255, 110), 'blink_amber': (255, 176, 40),
+                         'blink_blue': (80, 160, 255)}
 
 
 def write_robot_materials(name, folder, palette, part_materials):
@@ -1001,7 +1307,7 @@ def write_robot_materials(name, folder, palette, part_materials):
                 os.path.join(folder, f'{material}_{scheme}.jpg'), quality=90)
             shader = f'models/players/{name}/{material}_{scheme}'
             image = f'{shader}.jpg'
-            if material in ('glow', 'lamp', 'indicator_red', 'engine_glow'):
+            if material in ('glow', 'lamp', 'indicator_red', 'engine_glow', 'screen') or material.startswith('blink_'):
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen identity\n\t}}\n'
             else:
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen lightingDiffuse\n\t}}\n'

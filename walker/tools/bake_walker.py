@@ -47,7 +47,7 @@ PARTS = {'lower': 1024, 'upper': 1024, 'head': 512}
 # копоть у дюз, надписи, рельеф швов и болтов, - но атласы прежние 1024 (робот меньше, а
 # атласы всех окрасок всех роботов грузятся в видеопамять при входе в бой)
 DETAILED = ROBOT in ('walker', 'strizh')
-HIRES = ROBOT == 'walker'
+HIRES = ROBOT in ('walker', 'strizh')       # STRIZH с 29.11.2026 (проработка, память не экономим)
 if HIRES:
     PARTS = {'lower': 2048, 'upper': 2048, 'head': 1024}
 SCHEMES = [scheme for scheme in ['default', 'red', 'blue', 'desert', 'urban']
@@ -106,9 +106,19 @@ def team_paint(image, scheme):
 # материалы K7 и роботов make_robots.py
 PAINTED = {'camo_green', 'camo_dark', 'panel_light', 'marking', 'trim_yellow', 'orange', 'paint', 'accent',
            'hydraulic_blue'}
-METAL = {'metal_gray', 'metal_dark', 'chrome', 'black', 'metal', 'dark'}
-GLOWING = {'engine_glow', 'light_cyan', 'sensor_purple', 'glow', 'indicator_red', 'indicator_green'}
-GLASS = {'canopy_glass', 'glass'}
+METAL = {'metal_gray', 'metal_dark', 'chrome', 'black', 'metal', 'dark', 'heat_metal'}
+GLOWING = {'engine_glow', 'light_cyan', 'sensor_purple', 'glow', 'indicator_red', 'indicator_green',
+           'lamp', 'screen', 'blink_red', 'blink_green', 'blink_amber', 'blink_blue'}
+GLASS = {'canopy_glass', 'glass', 'canopy'}
+# 29.11.2026 (STRIZH, фотореалистичная проработка): своё стекло кабины и фар - класс canopy,
+# по-настоящему прозрачное (в общий проход материалов не входит: там стекло непрозрачное),
+# за ним видно кресло и пульты; мигающие огоньки - классы blink1..blink4, у каждого своя
+# частота и фаза (огоньки перемигиваются), прямоугольная волна яркости
+CANOPY = {'canopy'}
+CANOPY_OPACITY = 0.2
+CANOPY_REFLECTION = 0.2
+BLINK = {'blink_red': ('blink1', 1.1, 0.0), 'blink_green': ('blink2', 0.7, 0.3),
+         'blink_amber': ('blink3', 1.9, 0.6), 'blink_blue': ('blink4', 0.45, 0.15)}
 # стекло кабины (28.11.2026): тонированное, прозрачное - сквозь него видно кабину (blend);
 # поверх слабое отражение окружения и яркий точечный блик (env_glint.jpg - точка солнца
 # на чёрном, по карте окружения: на мелкой сетке стекла он остаётся точкой)
@@ -610,9 +620,9 @@ class Part:
                 inside = near[keep]
                 local_x, local_y = local_x[keep], local_y[keep]
                 # вся надпись должна лечь на ровную краску
-                # точек на площадь у SUPERSAMPLE 2 меньше расчётного (у STRIZH до 0.69 от него):
-                # порог для него 0.55 (K7 - прежние 0.8)
-                if len(inside) < (0.8 if HIRES else 0.55) * (width * height) * self.texels_per_unit ** 2 * SUPERSAMPLE ** 2 \
+                # точек на площадь у STRIZH меньше расчётного (до 0.69 от него; с 2048 тоже - его
+                # детали мелкие, развёртка дробная): порог для него 0.55 (K7 - прежние 0.8)
+                if len(inside) < (0.8 if ROBOT == 'walker' else 0.55) * (width * height) * self.texels_per_unit ** 2 * SUPERSAMPLE ** 2 \
                         or not np.all(flat[inside] | (self.sample_convex[inside] > 0.05)):
                     continue
                 pixels = np.asarray(design).astype(float)
@@ -1054,6 +1064,10 @@ def material_class(name):
     # (слои из rod_shader.py, общие для штоков всех роботов); в общий проход материалов (make_material_pass.py) не входит
     if name in HYDRAULIC:
         return 'polished'
+    if name in CANOPY:
+        return 'canopy'
+    if name in BLINK:
+        return BLINK[name][0]
     if name in GLOWING:
         return 'glow'
     if name in GLASS:
@@ -1155,7 +1169,35 @@ def write_shaders(parts):
 		map {atlas}
 		rgbGen lightingDiffuse
 	}}
-{ROD_STAGES}}}""")
+{ROD_STAGES}}}
+{base}_canopy_{scheme}
+{{
+	{{
+		map {atlas}
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		rgbGen lightingDiffuse
+		alphaGen const {CANOPY_OPACITY}
+	}}
+	{{
+		map {ENV_SHINE}
+		tcGen environment
+		blendFunc GL_ONE GL_ONE
+		rgbGen const ( {CANOPY_REFLECTION} {CANOPY_REFLECTION} {CANOPY_REFLECTION} )
+	}}
+	{{
+		map {ENV_GLINT}
+		tcGen environment
+		blendFunc GL_ONE GL_ONE
+	}}
+}}""")
+            for blink_class, frequency, phase in BLINK.values():
+                blocks.append(f"""{base}_{blink_class}_{scheme}
+{{
+	{{
+		map {atlas}
+		rgbGen wave square 0.55 0.45 {phase} {frequency}
+	}}
+}}""")
     path = os.path.join(DATA_ROOT, 'scripts', f'{ROBOT}_player.shader')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='ascii', newline='\n') as file:
