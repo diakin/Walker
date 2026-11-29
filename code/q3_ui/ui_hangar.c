@@ -64,7 +64,8 @@ This file is part of WALKER, based on the Quake III Arena source code
 
 #define ZOOM_STEP			1.12f	// one wheel notch
 #define ZOOM_MIN			0.6f
-#define ZOOM_MAX			2.6f
+#define ZOOM_MAX			4.0f	// the zoom narrows the field of view (ui_players.c, UI_ZoomView)
+#define PITCH_LIMIT			160.0f	// WALKER 30.11.2026: the tilt (horizontal axis) stops at +-160 degrees
 #define DRAG_SPEED			1.2f	// degrees per virtual pixel of mouse travel
 #define LIGHT_DEFAULT_YAW	40		// the key light: from the camera's right, above
 #define LIGHT_DEFAULT_PITCH	50
@@ -1424,7 +1425,11 @@ static void Hangar_Draw( void ) {
 	hangarMenuInfo.dragLastX = uis.cursorx;
 	hangarMenuInfo.dragLastY = uis.cursory;
 	hangarMenuInfo.previewYaw = AngleMod( hangarMenuInfo.previewYaw );
-	hangarMenuInfo.previewPitch = AngleNormalize180( hangarMenuInfo.previewPitch );
+	if ( hangarMenuInfo.previewPitch > PITCH_LIMIT ) {
+		hangarMenuInfo.previewPitch = PITCH_LIMIT;
+	} else if ( hangarMenuInfo.previewPitch < -PITCH_LIMIT ) {
+		hangarMenuInfo.previewPitch = -PITCH_LIMIT;
+	}
 	hangarMenuInfo.previewRoll = AngleNormalize180( hangarMenuInfo.previewRoll );
 	if ( trap_Cvar_VariableValue( "ui_hangarAutoRotate" ) ) {
 		hangarMenuInfo.bayYaw = AngleMod( hangarMenuInfo.bayYaw + TURN_SPEED * 0.5f * seconds );

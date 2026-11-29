@@ -794,6 +794,21 @@ static void UI_StudioFloor( const vec3_t centre, float floorHeight ) {
 
 /*
 ===============
+UI_ZoomView
+
+WALKER 30.11.2026: the hangar zoom narrows the field of view, the camera stays where the
+whole model fits. Before, the camera came closer: at x2 it stood almost at the model,
+and the near parts grew out of proportion (the model "spread")
+===============
+*/
+static void UI_ZoomView( refdef_t *refdef, float zoom ) {
+	refdef->fov_x = RAD2DEG( 2 * atan2( tan( DEG2RAD( refdef->fov_x ) * 0.5f ), zoom ) );
+	refdef->fov_y = RAD2DEG( 2 * atan2( tan( DEG2RAD( refdef->fov_y ) * 0.5f ), zoom ) );
+}
+
+
+/*
+===============
 UI_OrbitVector
 
 WALKER: turns a vector by the hangar pitch and roll (pitch about the camera's
@@ -886,7 +901,7 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 		alongY = 0.5f * height / ( 0.85f * tan( DEG2RAD(refdef.fov_y) * 0.5 ) );
 		len = alongX > alongY ? alongX : alongY;
 		if ( uiPlayerOrbit && uiPlayerOrbitZoom > 0 ) {
-			len /= uiPlayerOrbitZoom;		// WALKER: hangar zoom (mouse wheel)
+			UI_ZoomView( &refdef, uiPlayerOrbitZoom );		// WALKER: hangar zoom (mouse wheel)
 		}
 	}
 	origin[0] = len + 0.5f * ( maxs[0] - mins[0] );
@@ -1513,7 +1528,7 @@ void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel,
 	// the bounding sphere (any side may face the camera) inside the narrower field of view
 	len = radius / ( 0.95f * sin( DEG2RAD( refdef.fov_y < refdef.fov_x ? refdef.fov_y : refdef.fov_x ) * 0.5f ) );
 	if ( zoom > 0 ) {
-		len /= zoom;
+		UI_ZoomView( &refdef, zoom );
 	}
 	VectorSet( centre, len, 0, 0 );
 
