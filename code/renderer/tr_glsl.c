@@ -308,7 +308,12 @@ for dirt and dust, near 1 for oil), a - glow.
     3000); their strength by Fresnel: paint reflects about 4.5 % face on (a
     lacquer), more and more towards the edges; metal reflects its own colour;
     in the shade the light of the sun is weak (directedLight from the light grid),
-    so are the highlights;
+    so are the highlights. The highlights and the reflection take the normal of
+    the surface with 30 % of the tilt of the relief map: with all of it the
+    scratches and grain of the relief made small bright sparkles on flat armour
+    plates, paint and metal alike, as if they were wet (29.11.2026); the diffuse
+    light keeps the whole relief; the nozzles glitter by their own shape; the
+    narrow highlight on paint is at 30 % (on the flat deck it was a wet glare);
   - reflection: the sky of the level (or the studio of the hangar) from the
     latitude-longitude map of tr_reflect.c in the reflected direction turned
     into the world (worldAxis); glossy - sharp, matte - a blurred mip level; by
@@ -435,14 +440,15 @@ weaker flares) and the colour at 0.6.
 	"	vec3 edge = vec3( pow( 1.0 - facing, 5.0 ) );\n" \
 	"	vec3 reflectance = mix( vec3( 0.045 ), base * 1.15 + 0.08, metal );\n" \
 	"	vec3 fresnel = reflectance + ( vec3( 1.0 ) - reflectance ) * edge * gloss * gloss;\n" \
+	"	vec3 glossNormal = normalize( mix( surfaceNormal, normal, 0.3 ) );\n" \
 	"	vec3 halfway = normalize( lightDir + viewer );\n" \
-	"	float alignment = max( dot( normal, halfway ), 0.0 );\n" \
+	"	float alignment = max( dot( glossNormal, halfway ), 0.0 );\n" \
 	"	float sharpPower = mix( 60.0, 3000.0, gloss * gloss );\n" \
 	"	float soft = pow( alignment, mix( 8.0, 32.0, gloss ) ) * 0.25;\n" \
-	"	float sharp = pow( alignment, sharpPower ) * sharpPower * 0.012;\n" \
+	"	float sharp = pow( alignment, sharpPower ) * sharpPower * 0.012 * ( 0.3 + 0.7 * metal );\n" \
 	"	float lit = incoming > 0.0 ? smoothstep( 0.0, 0.08, incoming ) : 0.0;\n" \
 	"	color += directedLight * fresnel * ( soft + sharp ) * lit * 1.6 * specularScale;\n" \
-	"	vec3 mirrored = reflect( -viewer, normal );\n" \
+	"	vec3 mirrored = reflect( -viewer, glossNormal );\n" \
 	"	float under = clamp( 1.0 + dot( mirrored, surfaceNormal ) * 3.0, 0.0, 1.0 );\n" \
 	"	vec3 sky = environment( mirrored, ( 1.0 - gloss ) * 6.5 );\n" \
 	"	color += sky * fresnel * under * under * ( 0.3 + 0.7 * gloss ) * reflectionScale;\n" \

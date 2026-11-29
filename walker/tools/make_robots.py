@@ -26,7 +26,7 @@ K7 (1 единица glTF = 14 единиц Quake, asset.extras.q3_scale 14), п
 import json, math, os, struct, sys, zlib
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from scipy.spatial import ConvexHull
+from scipy.spatial import ConvexHull, HalfspaceIntersection
 import rod_shader
 
 OUT = sys.argv[1] if __name__ == '__main__' else None   # при импорте задаёт вызывающий
@@ -74,9 +74,54 @@ def planar_uv(points, normal, scale=1 / 32.0):
     return np.asarray(points)[:, keep] * scale
 
 
+# скругление рёбер выпуклых тел (29.11.2026, STRIZH): material -> доля наименьшего размера
+# тела (радиус не больше ROUND_MAX); пусто - рёбра острые. Ставит строитель робота на время
+# своей сборки (strizh()).
+ROUND_MATERIALS = {}
+ROUND_MAX = 0.75
+ROUND_MIN_SIZE = 1.2          # тела тоньше - без скругления (болты, пластины, кромки)
+
+# направления, которыми скругляется ребро: оси, диагонали граней и углов куба
+_ROUND_DIRECTIONS = np.array([d for d in
+                              [(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1)]
+                              if any(d)], dtype=float)
+_ROUND_DIRECTIONS /= np.linalg.norm(_ROUND_DIRECTIONS, axis=1, keepdims=True)
+
+
+def rounded_points(points, radius):
+    """точки тела со скруглёнными рёбрами и их нормали: тело сжимается на radius (плоскости
+    граней внутрь), затем к каждой вершине прибавляется radius по 26 направлениям - грани
+    остаются на месте, рёбра и углы становятся фасками в два-три ряда. None - не вышло."""
+    shape = ConvexHull(points)
+    centre = points.mean(axis=0)
+    halfspaces = shape.equations.copy()
+    halfspaces[:, 3] += radius
+    if np.any(halfspaces[:, :3] @ centre + halfspaces[:, 3] >= -1e-6):
+        return None
+    try:
+        inner = HalfspaceIntersection(halfspaces, centre).intersections
+    except Exception:
+        return None
+    inner = np.unique(np.round(inner, 6), axis=0)
+    result = (inner[:, None, :] + radius * _ROUND_DIRECTIONS[None, :, :]).reshape(-1, 3)
+    directions = np.tile(_ROUND_DIRECTIONS, (len(inner), 1))
+    return result, directions
+
+
 def hull(part, material, points):
-    """выпуклое тело по точкам, грани плоские."""
+    """выпуклое тело по точкам, грани плоские; материалы ROUND_MATERIALS - со скруглёнными
+    рёбрами: на фаске нормали вершин - направления скругления (плавный переход блика с
+    грани на грань), на больших гранях - нормаль грани."""
     points = np.asarray(points, dtype=float)
+    share = ROUND_MATERIALS.get(material)
+    if share:
+        extent = np.ptp(points, axis=0)
+        smallest = float(np.min(extent))
+        if smallest >= ROUND_MIN_SIZE:
+            rounded = rounded_points(points, min(ROUND_MAX, share * smallest))
+            if rounded is not None:
+                rounded_hull(part, material, *rounded)
+                return
     shape = ConvexHull(points)
     for simplex, equation in zip(shape.simplices, shape.equations):
         triangle = points[simplex]
@@ -84,6 +129,21 @@ def hull(part, material, points):
         if np.dot(np.cross(triangle[1] - triangle[0], triangle[2] - triangle[0]), normal) < 0:
             triangle = triangle[[0, 2, 1]]
         part.add(material, triangle, [normal] * 3, planar_uv(triangle, normal), [(0, 1, 2)])
+
+
+def rounded_hull(part, material, points, directions):
+    shape = ConvexHull(points)
+    for simplex, equation in zip(shape.simplices, shape.equations):
+        triangle = points[simplex]
+        normal = equation[:3]
+        vertex_normals = directions[simplex]
+        # большая грань: у всех вершин одно направление - нормаль грани; фаска - направления
+        if np.allclose(vertex_normals[0], vertex_normals[1]) and np.allclose(vertex_normals[0], vertex_normals[2]):
+            vertex_normals = np.array([normal] * 3)
+        if np.dot(np.cross(triangle[1] - triangle[0], triangle[2] - triangle[0]), normal) < 0:
+            triangle = triangle[[0, 2, 1]]
+            vertex_normals = vertex_normals[[0, 2, 1]]
+        part.add(material, triangle, vertex_normals, planar_uv(triangle, normal), [(0, 1, 2)])
 
 
 def bevel_points(center, size, bevel=0.0, taper=(1.0, 1.0), shift=(0.0, 0.0)):
@@ -174,6 +234,17 @@ def quat_mul(a, b):
 
 
 IDENTITY = np.array([1.0, 0, 0, 0])
+
+
+def quat_rotate(quat, vector):
+    """вектор, повёрнутый кватернионом (w, x, y, z)."""
+    axis = np.asarray(quat[1:], dtype=float)
+    vector = np.asarray(vector, dtype=float)
+    return vector + 2 * np.cross(axis, np.cross(axis, vector) + quat[0] * vector)
+
+
+def quat_conjugate(quat):
+    return np.array([quat[0], -quat[1], -quat[2], -quat[3]])
 
 
 def pitch(angle):          # вокруг Y (влево): положительный угол — нос вниз
@@ -351,6 +422,7 @@ class Legs:
         self.pelvis = Node('pelvis', (0, 0, spec['hip_z']), spec['pelvis_part'], self.root)
         self.tag_torso = Node('tag_torso', (0, 0, spec['torso_z']), None, self.pelvis)
         self.legs = []
+        self.actuators = []
         for name, sign in (('l', 1), ('r', -1)):
             hip = Node(f'hip_{name}', (0, sign * spec['hip_y'], 0), spec['thigh_part'](sign), self.pelvis)
             knee = Node(f'knee_{name}', (0, 0, -spec['thigh']), spec['shin_part'](sign), hip)
@@ -359,6 +431,12 @@ class Legs:
             for joint, key in ((hip, 'thigh_detail'), (knee, 'shin_detail'), (ankle, 'foot_detail')):
                 if spec.get(key):
                     Node(f'detail_{key.split("_")[0]}_{name}', (0, 0, 0), spec[key](sign), joint)
+            # гидроцилиндр голеностопа (STRIZH, 29.11.2026): корпус - узел голени на пальце,
+            # шток - узел стопы на проушине пятки; в каждом кадре оба смотрят друг на друга
+            for index, actuator in enumerate(spec.get('ankle_actuators', ())):
+                barrel = Node(f'actuator_barrel_{name}{index}', actuator['pin'], actuator['barrel'], knee)
+                rod = Node(f'actuator_rod_{name}{index}', actuator['eye'], actuator['rod'], ankle)
+                self.actuators.append((ankle, barrel, rod))
             self.legs.append((hip, knee, ankle, sign))
 
     def pose(self, pelvis_offset, pelvis_rotation, feet, foot_pitch=(0.0, 0.0)):
@@ -370,6 +448,8 @@ class Legs:
             keys[id(hip)] = (hip.translation, pitch(thigh_angle))
             keys[id(knee)] = (knee.translation, pitch(shin_angle - thigh_angle))
             keys[id(ankle)] = (ankle.translation, pitch(-shin_angle + toe))
+        for ankle, barrel, rod in self.actuators:
+            keys[id(barrel)], keys[id(rod)] = actuator_keys(ankle.translation, keys[id(ankle)][1], barrel.translation, rod.translation)
         return keys
 
     def record(self, name, poses):
@@ -379,6 +459,44 @@ class Legs:
         for keys in poses:
             for node in nodes:
                 node.keys[name].append(keys.get(id(node), (node.translation, node.rotation)))
+
+
+def actuator_keys(ankle_offset, ankle_rotation, pin, eye):
+    """повороты корпуса (ось -Z от пальца) и штока (ось +Z от проушины) гидроцилиндра между
+    голенью и стопой: корпус смотрит на проушину, шток - на палец (оба в плоскости XZ)."""
+    eye_in_shin = ankle_offset + quat_rotate(ankle_rotation, eye)
+    toward_eye = eye_in_shin - pin
+    barrel = pitch(math.atan2(-toward_eye[0], -toward_eye[2]))
+    pin_in_foot = quat_rotate(quat_conjugate(ankle_rotation), pin - ankle_offset)
+    toward_pin = pin_in_foot - eye
+    rod = pitch(math.atan2(toward_pin[0], toward_pin[2]))
+    return (pin, barrel), (eye, rod)
+
+
+def actuator_parts(pin, eye, ankle_offset, angles=(-1.1, 1.1)):
+    """корпус и шток гидроцилиндра по размаху расстояния палец - проушина при поворотах стопы
+    в пределах angles (радианы): корпус не доходит до проушины при самом коротком, шток не
+    выходит из корпуса при самом длинном и не высовывается за палец."""
+    pin, eye, ankle_offset = (np.asarray(value, dtype=float) for value in (pin, eye, ankle_offset))
+    distances = [np.linalg.norm(ankle_offset + quat_rotate(pitch(angle), eye) - pin)
+                 for angle in np.linspace(angles[0], angles[1], 45)]
+    shortest, longest = min(distances), max(distances)
+    barrel_end = min(shortest - 1.2, max(longest - shortest + 1.4, 0.6 * shortest))
+    rod_length = min(shortest - 0.6, longest - barrel_end + 1.0)
+    # парой бок о бок, как на образцах механизмов с обратным коленом: корпус с оранжевым
+    # воротником у пальца, шток с воротником у проушины
+    barrel = Part()
+    cylinder(barrel, 'dark', (0, -0.42, 0), (0, 0.42, 0), 0.42, 12)                   # втулка пальца
+    cylinder(barrel, 'accent', (0, 0, -0.3), (0, 0, -1.1), 0.52, 16)                 # воротник
+    cylinder(barrel, 'metal', (0, 0, -1.1), (0, 0, -barrel_end + 0.35), 0.58, 16)    # корпус
+    cylinder(barrel, 'dark', (0, 0, -barrel_end + 0.35), (0, 0, -barrel_end), 0.66, 16)   # гайка сальника
+    for z_value in (-1.5, -barrel_end + 0.7):
+        cylinder(barrel, 'dark', (0, 0, z_value), (0, 0, z_value - 0.16), 0.64, 16)      # пояса
+    rod = Part()
+    cylinder(rod, 'dark', (0, -0.4, 0), (0, 0.4, 0), 0.38, 12)                      # проушина
+    cylinder(rod, 'accent', (0, 0, 0.25), (0, 0, 0.85), 0.36, 12)
+    cylinder(rod, 'chrome', (0, 0, 0.85), (0, 0, rod_length), 0.26, rod_shader.ROD_MIN_SIDES)
+    return barrel, rod, (shortest, longest, barrel_end, rod_length)
 
 
 def gait(phase, travel, lift, ankle_z, duty=0.55):
@@ -880,10 +998,6 @@ def strizh_details():
 
     def shin(sign):
         part = Part()
-        for index in range(4):
-            z_value = -4.2 - index * 0.45
-            cylinder(part, 'dark', (-1.98, 0, z_value), (-1.97, 0, z_value - 0.45), 1.1 if index % 2 == 0 else 0.85, 12,
-                     radius_end=0.85 if index % 2 == 0 else 1.1)
         # кожухи оси колена с обеих сторон, болты
         for end in (1, -1):
             lathe(part, 'metal', (0, 2.8 * end, 0), (0, end, 0), [(0.0, 2.2), (0.2, 2.2), (0.32, 1.8), (0.4, 0.9), (0.45, 0.0)], 20)
@@ -898,8 +1012,7 @@ def strizh_details():
 
     def foot(sign):
         part = Part()
-        box(part, 'dark', (-5.9, 0, -2.5), (0.8, 1.6, 1.0), bevel=0.2)
-        cylinder(part, 'metal', (-2.6, 0, -0.9), (-5.3, 0, -2.2), 0.35, 8)
+        box(part, 'dark', (-5.3, 0, -2.5), (1.2, 1.6, 1.0), bevel=0.2)       # отбойник на конце пятки
         for end in (1, -1):
             lathe(part, 'metal', (0, 2.2 * end, 0), (0, end, 0), [(0.0, 1.7), (0.18, 1.7), (0.28, 1.3), (0.34, 0.0)], 16)
             for index in range(5):
@@ -926,7 +1039,8 @@ def strizh():
         box(part, 'paint', (0.6, 0.4 * sign, -8.5), (6.5, 4.2, 15), bevel=1.0, taper=(1.25, 1.1))
         box(part, 'accent', (2.7, 0.4 * sign, -6), (1.4, 3.4, 8), bevel=0.4)
         box(part, 'dark', (-2.6, 0.4 * sign, -9), (1.6, 3.0, 10), bevel=0.3)
-        cylinder(part, 'metal', (-2.4, 0.4 * sign, -3), (-3.0, 0.4 * sign, -14), 0.8, 8)       # гидроцилиндр
+        if not STRIZH_DETAILS:
+            cylinder(part, 'metal', (-2.4, 0.4 * sign, -3), (-3.0, 0.4 * sign, -14), 0.8, 8)   # гидроцилиндр
         return part
 
     def shin(sign):
@@ -938,11 +1052,16 @@ def strizh():
                              (2.4, -1.6, -14), (2.4, 1.6, -14), (1.0, -1.7, -13), (1.0, 1.7, -13),
                              (0.6, -1.9, -2), (0.6, 1.9, -2)])
         box(part, 'accent', (2.6, 0, -9.5), (1.0, 2.8, 2.2), bevel=0.3)
-        # шток голени - полированный (общая модель штока rod_shader.py, 29.11.2026: материал
-        # chrome - класс polished, с него при запекании течёт масло; было dark, 6 граней)
-        cylinder(part, 'chrome' if STRIZH_DETAILS else 'dark', (-2.0, 0, -2), (-1.6, 0, -13.5), 0.6,
-                 rod_shader.ROD_MIN_SIDES if STRIZH_DETAILS else 6)
-        cylinder(part, 'metal', (-2.0, 0, -6), (-1.8, 0, -11), 0.95, 8)
+        if STRIZH_DETAILS:
+            # 29.11.2026: вместо штока, утопленного в голень (сзади он читался как полоса
+            # текстуры), - гидроцилиндр голеностопа (ankle_actuator): кронштейн пальца на
+            # задней грани голени
+            box(part, 'dark', (-2.2, 0, -4.5), (1.6, 3.4, 2.2), bevel=0.3)
+            for cheek in (-1.4, 0.0, 1.4):
+                box(part, 'metal', (-2.85, cheek, -4.5), (1.3, 0.3, 1.6), bevel=0.1)
+        else:
+            cylinder(part, 'dark', (-2.0, 0, -2), (-1.6, 0, -13.5), 0.6, 6)
+            cylinder(part, 'metal', (-2.0, 0, -6), (-1.8, 0, -11), 0.95, 8)
         return part
 
     def foot(sign):
@@ -963,6 +1082,11 @@ def strizh():
                     points.append(tuple(center + across * half * s + np.array([0, 0, -1.5])))
             hull(part, 'metal' if angle == 0 else 'paint', points)
         hull(part, 'metal', [(-1, -0.9, -0.4), (-1, 0.9, -0.4), (-1, -0.9, -2.9), (-1, 0.9, -2.9), (-5.5, 0, -2.9), (-5.5, 0, -2.2)])
+        if STRIZH_DETAILS:
+            # проушина штока гидроцилиндра на пятке
+            box(part, 'dark', (-3.6, 0, -1.25), (1.6, 3.2, 1.1), bevel=0.25)
+            for cheek in (-1.35, 0.0, 1.35):
+                box(part, 'metal', (-3.8, cheek, -0.55), (1.2, 0.28, 1.3), bevel=0.1)
         return part
 
     pelvis = Part()
@@ -978,6 +1102,11 @@ def strizh():
                 pelvis_part=pelvis, thigh_part=thigh, shin_part=shin, foot_part=foot)
     if STRIZH_DETAILS:
         detail_parts, spec['thigh_detail'], spec['shin_detail'], spec['foot_detail'] = strizh_details()
+        spec['ankle_actuators'] = []
+        for y_value in (-0.7, 0.7):
+            pin, eye = (-2.85, y_value, -4.5), (-3.8, y_value, -0.4)
+            barrel, rod, stroke = actuator_parts(pin, eye, (0, 0, -spec['shin']))
+            spec['ankle_actuators'].append(dict(pin=pin, eye=eye, barrel=barrel, rod=rod))
 
     upper_root = Node('upper_root')
     body = Part()
@@ -1369,11 +1498,19 @@ def animation_cfg(name):
     return '\n'.join(lines) + '\n'
 
 
+# скругление рёбер брони по роботам (материал -> доля наименьшего размера тела), как фаски
+# бетона: на скруглении ловится блик, по нему же запекание кладёт потёртости кромок
+ROBOT_ROUNDING = {'strizh': {'paint': 0.16, 'accent': 0.16, 'metal': 0.14, 'dark': 0.12}}
+
+
 def build_robot(robot):
+    global ROUND_MATERIALS
+    ROUND_MATERIALS = ROBOT_ROUNDING.get(robot.__name__, {})
     name, spec, upper_root, body, head_root, palette = robot()
     folder = os.path.join(OUT, 'models', 'players', name)
     os.makedirs(folder, exist_ok=True)
     legs = Legs(spec)
+    ROUND_MATERIALS = {}
     lower_animations = legs_animations(legs)
     lower_materials = write_glb(os.path.join(folder, 'lower.glb'), legs.root, lower_animations, ROBOT_SCALE)
     upper_animations = torso_animations(upper_root, body)
