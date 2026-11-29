@@ -196,14 +196,17 @@ def heavy_cannon_shot():
     (~40 мс), за ним низкий гул затухает медленно (~0,5 с до трети, звук 1,4 с). Удар и гул -
     один и тот же генератор 55 -> 40 Гц с огибающей из двух спадов (отдельные синусы гасили
     друг друга в противофазе), к удару - шум 60-400 Гц и хлопок 700-7000 Гц, к гулу - шум
-    ниже 110 Гц. Без эха и резонансов: только шум и один низкий тон.
+    ниже 110 Гц. Без эха и резонансов: только шум и один низкий тон. Шестая правка: удар
+    громче и длиннее (спад 90 мс вместо 40, шум удара 60 мс, перегруз тона tanh 4 вместо 2,5),
+    гул вдвое короче (0,25 с вместо
+    0,5), звук 0,8 с.
     """
     seconds = 1.6
     # прежние вызовы общего генератора, чтобы остальные звуки не изменились
     noise(seconds), noise(seconds)
     rng.normal(0, 1, int(0.6 * 2 * RATE))
 
-    seconds = 1.4
+    seconds = 0.8                                       # шестая правка: было 1,4
     t = time(seconds)
 
     def local_noise():
@@ -215,20 +218,20 @@ def heavy_cannon_shot():
     attack = np.clip(t / 0.0015, 0, 1)
     # низкий тон: удар (спад 40 мс) и гул (спад 0,5 с) одним генератором
     sweep = 2 * np.pi * np.cumsum(40 + 15 * np.exp(-t * 18)) / RATE
-    tone = np.sin(sweep) * attack * (1.0 * decay(0.04) + 0.34 * decay(0.5))
-    tone = np.tanh(tone * 2.5) / np.tanh(2.5)              # гармоники 80-200 Гц: слышно и без сабвуфера
+    tone = np.sin(sweep) * attack * (1.0 * decay(0.09) + 0.3 * decay(0.25))	# удар 90 мс (было 40), гул 0,25 с (было 0,5)
+    tone = np.tanh(tone * 4.0) / np.tanh(4.0)              # гармоники 80-200 Гц: слышно и без сабвуфера
     # удар: шум тела и хлопок, быстро гаснут
-    thump = band(local_noise(), 60, 400, 4) * attack * decay(0.035)
+    thump = band(local_noise(), 60, 400, 4) * attack * decay(0.06)
     crack = band(local_noise(), 700, 7000, 2) * np.clip(t / 0.0003, 0, 1) * decay(0.01)
     snap = band(local_noise(), 200, 2000, 2) * attack * decay(0.022)
     # гул: низкий шум, медленно гаснет
-    rumble = band(band(local_noise(), 0, 110, 4), 25, 1000, 2) * np.clip(t / 0.02, 0, 1) * decay(0.45)
+    rumble = band(band(local_noise(), 0, 110, 4), 25, 1000, 2) * np.clip(t / 0.02, 0, 1) * decay(0.22)
 
     def unit(samples):
         return samples / (np.max(np.abs(samples)) or 1)
 
-    shot = unit(tone) * 1.0 + unit(thump) * 0.55 + unit(crack) * 1.4 + unit(snap) * 0.5 + unit(rumble) * 0.3
-    fade = np.clip((seconds - t) / 0.25, 0, 1)            # хвост к нулю, без щелчка в конце
+    shot = unit(tone) * 1.0 + unit(thump) * 0.7 + unit(crack) * 0.9 + unit(snap) * 0.5 + unit(rumble) * 0.22
+    fade = np.clip((seconds - t) / 0.15, 0, 1)            # хвост к нулю, без щелчка в конце
     return shot * fade
 
 
