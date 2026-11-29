@@ -1691,6 +1691,8 @@ void ClientCommand( int clientNum ) {
 		Cmd_LevelShot_f (ent);
 	else if (Q_stricmp (cmd, "follow") == 0)
 		Cmd_Follow_f (ent);
+	else if (Q_stricmp (cmd, "robot") == 0)		// WALKER: the robot of the next drop (g_robots.c)
+		Cmd_Robot_f (ent);
 	else if (Q_stricmp (cmd, "follownext") == 0)
 		Cmd_FollowCycle_f (ent, 1);
 	else if (Q_stricmp (cmd, "followprev") == 0)

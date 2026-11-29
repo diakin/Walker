@@ -828,6 +828,12 @@ void ClientThink_real( gentity_t *ent ) {
 		return;
 	}
 
+	// WALKER: waiting for the drop (the choice of the robot): no move, no fire
+	if ( client->pers.choosingRobot ) {
+		G_RobotChoiceThink( ent );
+		return;
+	}
+
 	// check for inactivity timer, but never drop the local client of a non-dedicated server
 	if ( !ClientInactivityTimer( client ) ) {
 		return;
@@ -1017,14 +1023,27 @@ void ClientThink_real( gentity_t *ent ) {
 	if ( client->ps.stats[STAT_HEALTH] <= 0 ) {
 		// WALKER: beacon capture: the next robot comes by itself; with the hangar empty
 		// the player watches the match
+		if ( g_gametype.integer == GT_BEACONS && level.time > client->respawnTime
+			&& client->pers.robotsLost >= ( client->pers.numRobots > 0 ? client->pers.numRobots : 1 ) ) {
+			trap_SendServerCommand( ent - g_entities, "cp \"All your robots are lost\n\"" );
+			SetTeam( ent, "spectator" );
+			return;
+		}
+		// WALKER: the choice of the robot (g_robots.c): chosen during the delay - the drop
+		// at once; not chosen - the player waits for the drop out of the world
+		if ( level.time > client->respawnTime && G_RobotChoiceNeeded( ent ) ) {
+			if ( client->pers.robotChosen ) {
+				respawn( ent );
+				client->pers.robotChosen = qfalse;
+			} else {
+				CopyToBodyQue( ent );
+				G_RobotWaitChoice( ent, ROBOT_CHOICE_WAIT_TIME );
+			}
+			return;
+		}
 		if ( g_gametype.integer == GT_BEACONS ) {
 			if ( level.time > client->respawnTime ) {
-				if ( client->pers.robotsLost >= ( client->pers.numRobots > 0 ? client->pers.numRobots : 1 ) ) {
-					trap_SendServerCommand( ent - g_entities, "cp \"All your robots are lost\n\"" );
-					SetTeam( ent, "spectator" );
-				} else {
-					respawn( ent );
-				}
+				respawn( ent );
 			}
 			return;
 		}
@@ -1211,6 +1230,7 @@ void ClientEndFrame( gentity_t *ent ) {
 		int		percent = ent->health * 100 / maximum;
 		ent->client->ps.generic1 = percent < 0 ? 0 : ( percent > 100 ? 100 : percent );
 	}
+	ent->client->ps.stats[STAT_ROBOT_CHOICE] = G_RobotChoiceStat( ent->client );
 	ent->client->ps.stats[STAT_ROBOTS] = g_gametype.integer == GT_BEACONS
 		? ( ent->client->pers.numRobots > 0 ? ent->client->pers.numRobots : 1 ) - ent->client->pers.robotsLost : 0;
 

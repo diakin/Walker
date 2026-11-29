@@ -288,6 +288,11 @@ qboolean CG_DrawOldScoreboard( void ) {
 		return qfalse;
 	}
 
+	// WALKER: dead with the choice of the next robot open - the cards instead (ui_robotchoice.c)
+	if ( !cg.showScores && ( cg.snap->ps.stats[STAT_ROBOT_CHOICE] & ROBOT_CHOICE_OPEN ) ) {
+		return qfalse;
+	}
+
 	if ( cg.showScores || cg.predictedPlayerState.pm_type == PM_DEAD ||
 		 cg.predictedPlayerState.pm_type == PM_INTERMISSION ) {
 		fade = 1.0;

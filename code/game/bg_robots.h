@@ -179,4 +179,32 @@ void	BG_BalanceString( qboolean weapon, int index, char *buffer, int size );	// 
 void	BG_BalanceRegister( int flags );		// once at the module start
 qboolean BG_BalanceUpdate( void );			// every frame: takes changed cvars, qtrue when any
 
+// WALKER: a robot a player brings into the battle: the userinfo walker_robots
+// "k7.3:osa.2:osa.1,molot.1:taran.1" (type.level and weapon.level of every slot, "-" for an
+// empty slot), read the same way by the game (g_robots.c) and the ui (ui_robotchoice.c)
+typedef struct {
+	int			type;			// robotWeapon_t, -1 empty slot
+	int			level;
+} battleWeapon_t;
+
+typedef struct {
+	int			type;			// robotType_t
+	int			level;
+	battleWeapon_t weapons[ROBOT_MAX_SLOTS];	// by slot
+} battleRobot_t;
+
+int		BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots );	// count
+
+// WALKER (29.11.2026): the choice of the robot before every drop, as in War Robots
+// (g_robots.c, ui_robotchoice.c): playerState stats[STAT_ROBOT_CHOICE]
+#define	ROBOT_CHOICE_LOST_MASK		0x001f	// robots of the hangar destroyed (beacon capture)
+#define	ROBOT_CHOICE_INDEX_SHIFT	5		// 3 bits: the robot of the next (or this) drop
+#define	ROBOT_CHOICE_INDEX_MASK		7
+#define	ROBOT_CHOICE_WAITING		0x0100	// the player waits for the drop, not in the world
+#define	ROBOT_CHOICE_OPEN			0x0200	// the choice is possible now (dead or waiting)
+#define	ROBOT_CHOICE_SECONDS_SHIFT	10		// 6 bits: seconds until the drop without a choice
+#define	ROBOT_CHOICE_SECONDS_MASK	63
+#define	ROBOT_CHOICE_START_TIME		15000	// msec to choose at the start of a battle
+#define	ROBOT_CHOICE_WAIT_TIME		10000	// msec to choose after the respawn delay of a loss
+
 #endif

@@ -633,7 +633,8 @@ void CG_DrawHealthBars( void ) {
 	if ( cgs.gametype == GT_BEACONS && myTeam != TEAM_SPECTATOR ) {
 		vec4_t		color = { 1, 1, 1, 0.9f };
 		// the count itself: robot icons under the structure bar (CG_DrawRobotStatus)
-		if ( cg.snap->ps.stats[STAT_HEALTH] <= 0 && cg.snap->ps.stats[STAT_ROBOTS] > 1 ) {
+		if ( cg.snap->ps.stats[STAT_HEALTH] <= 0 && cg.snap->ps.stats[STAT_ROBOTS] > 1
+			&& !( cg.snap->ps.stats[STAT_ROBOT_CHOICE] & ROBOT_CHOICE_OPEN ) ) {
 			CG_DrawStringExt( 320 - 13 * 6, 200, "NEXT ROBOT...", color, qtrue, qtrue, 12, 16, 0 );
 		}
 	}
@@ -735,4 +736,67 @@ void CG_AddBarrier( void ) {
 			}
 		}
 	}
+}
+
+
+/*
+=================
+CG_RobotChoiceWaiting
+
+WALKER: the player waits for the drop (the choice of the robot, g_robots.c)
+=================
+*/
+qboolean CG_RobotChoiceWaiting( void ) {
+	return cg.snap && cg.snap->ps.clientNum == cg.clientNum
+		&& ( cg.snap->ps.stats[STAT_ROBOT_CHOICE] & ROBOT_CHOICE_WAITING ) != 0;
+}
+
+/*
+=================
+CG_RobotChoiceFrame
+
+WALKER (29.11.2026): the choice of the robot before a drop. The server tells in
+stats[STAT_ROBOT_CHOICE] when it is open (at the start of a battle, after the loss of a
+robot); the cards are a menu of the ui (ui_robotchoice.c): it gets the state in the cvar
+cg_robotChoice ("<stat> <team>", "0 ..." - closed) and is opened by the console command
+"robotchoice", again when it was closed while the choice is still open. After a loss
+the cards come one second later: the player sees his robot fall.
+=================
+*/
+void CG_RobotChoiceFrame( void ) {
+	static char	lastValue[32];
+	static int	openSince, lastRequest;
+	char		value[32];
+	int			state;
+	qboolean	open;
+
+	if ( !cg.snap ) {
+		return;
+	}
+	state = cg.snap->ps.stats[STAT_ROBOT_CHOICE] & 0xffff;
+	open = ( state & ROBOT_CHOICE_OPEN ) && cg.snap->ps.clientNum == cg.clientNum && !cg.demoPlayback
+		&& cg.snap->ps.pm_type != PM_INTERMISSION;
+	Com_sprintf( value, sizeof( value ), "%i %i", open ? state : 0, cgs.clientinfo[cg.clientNum].team );
+	if ( strcmp( value, lastValue ) ) {
+		Q_strncpyz( lastValue, value, sizeof( lastValue ) );
+		trap_Cvar_Set( "cg_robotChoice", value );
+	}
+	if ( !open ) {
+		openSince = 0;
+		return;
+	}
+	if ( !openSince || openSince > cg.time ) {
+		openSince = cg.time;
+	}
+	if ( !( state & ROBOT_CHOICE_WAITING ) && cg.time - openSince < 1000 ) {
+		return;
+	}
+	if ( trap_Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) ) {
+		return;
+	}
+	if ( lastRequest <= cg.time && cg.time - lastRequest < 500 ) {
+		return;
+	}
+	lastRequest = cg.time;
+	trap_SendConsoleCommand( "robotchoice\n" );
 }

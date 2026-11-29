@@ -90,6 +90,88 @@ int BG_WeaponByName( const char *id ) {
 	return -1;
 }
 
+/*
+=================
+BG_RobotParseList
+
+robots of a player from the walker_robots string ("k7.3:osa.2:osa.1,molot.1:taran.1");
+unknown robots are skipped, a weapon of another class leaves the slot empty
+=================
+*/
+static void BG_ParseBattleWeapon( battleWeapon_t *weapon, const char *text ) {
+	char	name[32];
+	char	*dot;
+
+	weapon->type = -1;
+	weapon->level = 1;
+	Q_strncpyz( name, text, sizeof( name ) );
+	dot = strchr( name, '.' );
+	if ( dot ) {
+		*dot = 0;
+		weapon->level = atoi( dot + 1 );
+	}
+	weapon->type = BG_WeaponByName( name );
+	if ( weapon->level < 1 || weapon->level > WEAPON_LEVELS ) {
+		weapon->level = 1;
+	}
+}
+
+int BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots ) {
+	char	entry[128];
+	int		length, count = 0;
+
+	while ( *list && count < maxRobots ) {
+		battleRobot_t	*robot = &robots[count];
+		char			*part, *next, *dot;
+		int				type, slot;
+
+		for ( length = 0; list[length] && list[length] != ','; length++ ) {
+		}
+		Q_strncpyz( entry, list, length + 1 < (int)sizeof( entry ) ? length + 1 : sizeof( entry ) );
+		list += length;
+		if ( *list == ',' ) {
+			list++;
+		}
+		next = strchr( entry, ':' );
+		if ( next ) {
+			*next++ = 0;
+		}
+		dot = strchr( entry, '.' );
+		if ( !dot ) {
+			continue;
+		}
+		*dot = 0;
+		type = BG_RobotByName( entry );
+		if ( type < 0 ) {
+			continue;
+		}
+		robot->type = type;
+		robot->level = atoi( dot + 1 );
+		if ( robot->level < 1 || robot->level > ROBOT_LEVELS ) {
+			robot->level = 1;
+		}
+		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+			robot->weapons[slot].type = -1;
+			robot->weapons[slot].level = 1;
+			if ( !next ) {
+				continue;
+			}
+			part = next;
+			next = strchr( part, ':' );
+			if ( next ) {
+				*next++ = 0;
+			}
+			BG_ParseBattleWeapon( &robot->weapons[slot], part );
+			if ( robot->weapons[slot].type >= 0 && !BG_WeaponFits( type, slot, robot->weapons[slot].type ) ) {
+				robot->weapons[slot].type = -1;		// a weapon of another class
+			}
+		}
+		count++;
+	}
+	return count;
+}
+
+
 int BG_RobotByModel( const char *model ) {
 	int		index, length;
 

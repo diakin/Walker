@@ -33,91 +33,16 @@ This file is part of WALKER, based on the Quake III Arena source code
 
 /*
 =================
-G_RobotParseWeapon
-
-"osa.2" or "-"
-=================
-*/
-static void G_RobotParseWeapon( battleWeapon_t *weapon, const char *text ) {
-	char	name[32];
-	char	*dot;
-
-	weapon->type = -1;
-	weapon->level = 1;
-	Q_strncpyz( name, text, sizeof( name ) );
-	dot = strchr( name, '.' );
-	if ( dot ) {
-		*dot = 0;
-		weapon->level = atoi( dot + 1 );
-	}
-	weapon->type = BG_WeaponByName( name );
-	if ( weapon->level < 1 || weapon->level > WEAPON_LEVELS ) {
-		weapon->level = 1;
-	}
-}
-
-
-/*
-=================
 G_RobotParse
 
-robots of a player from his userinfo
+robots of a player from his userinfo (BG_RobotParseList)
 =================
 */
 void G_RobotParse( gclient_t *client, const char *list ) {
-	char	entry[128];
-	int		length, count = 0;
-
-	while ( *list && count < ROBOT_HANGAR_SIZE ) {
-		battleRobot_t	*robot = &client->pers.robots[count];
-		char			*part, *next, *dot;
-		int				type, slot;
-
-		for ( length = 0; list[length] && list[length] != ','; length++ ) {
-		}
-		Q_strncpyz( entry, list, length + 1 < (int)sizeof( entry ) ? length + 1 : sizeof( entry ) );
-		list += length;
-		if ( *list == ',' ) {
-			list++;
-		}
-		// "k7.3:osa.2:osa.1"
-		next = strchr( entry, ':' );
-		if ( next ) {
-			*next++ = 0;
-		}
-		dot = strchr( entry, '.' );
-		if ( !dot ) {
-			continue;
-		}
-		*dot = 0;
-		type = BG_RobotByName( entry );
-		if ( type < 0 ) {
-			continue;
-		}
-		robot->type = type;
-		robot->level = atoi( dot + 1 );
-		if ( robot->level < 1 || robot->level > ROBOT_LEVELS ) {
-			robot->level = 1;
-		}
-		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
-			robot->weapons[slot].type = -1;
-			robot->weapons[slot].level = 1;
-			if ( !next ) {
-				continue;
-			}
-			part = next;
-			next = strchr( part, ':' );
-			if ( next ) {
-				*next++ = 0;
-			}
-			G_RobotParseWeapon( &robot->weapons[slot], part );
-			if ( robot->weapons[slot].type >= 0 && !BG_WeaponFits( type, slot, robot->weapons[slot].type ) ) {
-				robot->weapons[slot].type = -1;		// a weapon of another class
-			}
-		}
-		count++;
+	client->pers.numRobots = BG_RobotParseList( list, client->pers.robots, ROBOT_HANGAR_SIZE );
+	if ( client->pers.robotIndex >= client->pers.numRobots ) {
+		client->pers.robotIndex = 0;
 	}
-	client->pers.numRobots = count;
 }
 
 
@@ -195,7 +120,7 @@ static void G_RobotGiveBot( gentity_t *ent ) {
 =================
 G_RobotCurrent
 
-the robot this player flies now (the next one of his hangar after each loss)
+the robot this player flies now (chosen before the drop, G_RobotDrop)
 =================
 */
 battleRobot_t *G_RobotCurrent( gclient_t *client ) {
@@ -205,11 +130,9 @@ battleRobot_t *G_RobotCurrent( gclient_t *client ) {
 	if ( client->pers.numRobots <= 0 ) {
 		return &standard;
 	}
-	index = client->pers.robotsLost;
-	if ( g_gametype.integer != GT_BEACONS ) {
-		index %= client->pers.numRobots;		// other modes: the robots take turns
-	} else if ( index >= client->pers.numRobots ) {
-		index = client->pers.numRobots - 1;
+	index = client->pers.robotIndex;		// chosen before the drop (G_RobotDrop, Cmd_Robot_f)
+	if ( index < 0 || index >= client->pers.numRobots ) {
+		index = 0;
 	}
 	return &client->pers.robots[index];
 }
@@ -568,5 +491,219 @@ void G_RobotRewards( void ) {
 		xp = 50 + client->pers.kills * 20 + damage / 1500 + client->pers.captures * 15 + ( won ? 100 : 0 );
 		trap_SendServerCommand( index, va( "reward %s %i %i %i %i %i %i %i", battle, points, currency, xp,
 			client->pers.kills, damage, client->pers.captures, won ) );
+	}
+}
+
+
+/*
+==============================================================================
+
+WALKER (29.11.2026): the choice of the robot before every drop, as in War Robots.
+
+At the start of a battle and after the loss of a robot a human player with more
+than one robot to fly chooses the robot of the next drop (ui_robotchoice.c: cards
+of the robots of his hangar, a click sends "robot <index>"). While he chooses at
+the start he is not in the world (choosingRobot): no collision, no damage, nobody
+sees him (SVF_NOCLIENT, bots too), the view from the intermission point. After a
+loss he may choose while dead; if the respawn delay ends without a choice, he
+waits the same way. Without a choice the drop comes by itself after
+ROBOT_CHOICE_START_TIME / ROBOT_CHOICE_WAIT_TIME with the robot marked (the first
+one not lost). Beacon capture: a lost robot cannot be chosen again. Bots and
+g_robotChoice 0 (tests) - no choice, the robots by turns.
+
+==============================================================================
+*/
+
+/*
+=================
+G_RobotChoosable
+
+a robot of the hangar the player may fly now
+=================
+*/
+static qboolean G_RobotChoosable( gclient_t *client, int index ) {
+	if ( index < 0 || index >= client->pers.numRobots || client->pers.robots[index].type < 0 ) {
+		return qfalse;
+	}
+	if ( g_gametype.integer == GT_BEACONS && ( client->pers.robotLostMask & ( 1 << index ) ) ) {
+		return qfalse;
+	}
+	return qtrue;
+}
+
+/*
+=================
+G_RobotChoiceNeeded
+
+the player chooses the robot of his next drop
+=================
+*/
+qboolean G_RobotChoiceNeeded( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	int			index, count = 0;
+
+	if ( !client || ( ent->r.svFlags & SVF_BOT ) || !g_robotChoice.integer
+		|| client->sess.sessionTeam == TEAM_SPECTATOR || level.intermissiontime ) {
+		return qfalse;
+	}
+	for ( index = 0; index < client->pers.numRobots; index++ ) {
+		if ( G_RobotChoosable( client, index ) ) {
+			count++;
+		}
+	}
+	return count > 1;
+}
+
+/*
+=================
+G_RobotLost
+
+beacon capture: the current robot is destroyed; the next drop marks the next one
+=================
+*/
+void G_RobotLost( gclient_t *client ) {
+	int		step;
+
+	client->pers.robotLostMask |= 1 << client->pers.robotIndex;
+	client->pers.robotChosen = qfalse;
+	for ( step = 1; step <= client->pers.numRobots; step++ ) {
+		int		index = ( client->pers.robotIndex + step ) % ( client->pers.numRobots > 0 ? client->pers.numRobots : 1 );
+		if ( G_RobotChoosable( client, index ) ) {
+			client->pers.robotIndex = index;
+			return;
+		}
+	}
+}
+
+/*
+=================
+G_RobotWaitChoice
+
+the player leaves the world and waits for the drop (a choice or msec)
+=================
+*/
+void G_RobotWaitChoice( gentity_t *ent, int msec ) {
+	gclient_t	*client = ent->client;
+
+	client->pers.choosingRobot = qtrue;
+	client->pers.robotChosen = qfalse;
+	client->pers.choiceDeadline = level.time + msec;
+	if ( !G_RobotChoosable( client, client->pers.robotIndex ) ) {
+		G_RobotLost( client );		// marks the first robot that can fly (the lost one stays lost)
+	}
+
+	FindIntermissionPoint();
+	G_SetOrigin( ent, level.intermission_origin );
+	VectorCopy( level.intermission_origin, client->ps.origin );
+	SetClientViewAngle( ent, level.intermission_angle );
+	VectorClear( client->ps.velocity );
+	client->ps.pm_type = PM_FREEZE;
+	client->ps.eFlags &= ~EF_DEAD;
+	client->ps.eFlags ^= EF_TELEPORT_BIT;		// the view does not slide to the new place
+	ent->health = client->ps.stats[STAT_HEALTH] = client->ps.stats[STAT_MAX_HEALTH] > 0 ? client->ps.stats[STAT_MAX_HEALTH] : 100;
+	ent->takedamage = qfalse;
+	ent->r.contents = 0;
+	ent->r.svFlags |= SVF_NOCLIENT;
+	ent->s.eFlags |= EF_NODRAW;
+	trap_LinkEntity( ent );
+}
+
+/*
+=================
+G_RobotDrop
+
+the waiting player comes into the battle on the chosen robot
+=================
+*/
+void G_RobotDrop( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	gentity_t	*tent;
+
+	client->pers.choosingRobot = qfalse;
+	ent->r.svFlags &= ~SVF_NOCLIENT;
+	ent->s.eFlags &= ~EF_NODRAW;
+	ClientUserinfoChanged( ent - g_entities );		// the model of the chosen robot
+	ClientSpawn( ent );
+	client->pers.robotChosen = qfalse;
+	tent = G_TempEntity( client->ps.origin, EV_PLAYER_TELEPORT_IN );
+	tent->s.clientNum = ent->s.clientNum;
+}
+
+/*
+=================
+G_RobotChoiceThink
+
+every command frame of a waiting player (instead of the move): the drop
+without a choice when the time is up
+=================
+*/
+void G_RobotChoiceThink( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+
+	client->ps.pm_type = PM_FREEZE;
+	VectorClear( client->ps.velocity );
+	if ( level.time >= client->pers.choiceDeadline || !G_RobotChoiceNeeded( ent ) ) {
+		G_RobotDrop( ent );
+	}
+}
+
+/*
+=================
+G_RobotChoiceStat
+
+stats[STAT_ROBOT_CHOICE] (bg_robots.h ROBOT_CHOICE_*)
+=================
+*/
+int G_RobotChoiceStat( gclient_t *client ) {
+	gentity_t	*ent = g_entities + ( client - level.clients );
+	int			value, seconds = 0;
+	qboolean	open = qfalse;
+
+	value = ( g_gametype.integer == GT_BEACONS ? client->pers.robotLostMask : 0 ) & ROBOT_CHOICE_LOST_MASK;
+	value |= ( client->pers.robotIndex & ROBOT_CHOICE_INDEX_MASK ) << ROBOT_CHOICE_INDEX_SHIFT;
+	if ( client->pers.choosingRobot ) {
+		value |= ROBOT_CHOICE_WAITING;
+		open = qtrue;
+		seconds = ( client->pers.choiceDeadline - level.time + 999 ) / 1000;
+	} else if ( client->ps.stats[STAT_HEALTH] <= 0 && client->sess.sessionTeam != TEAM_SPECTATOR
+		&& G_RobotChoiceNeeded( ent ) ) {
+		open = qtrue;		// dead: choose during the respawn delay
+		seconds = ( client->respawnTime - level.time + 999 ) / 1000;
+	}
+	if ( open ) {
+		value |= ROBOT_CHOICE_OPEN;
+	}
+	seconds = seconds < 0 ? 0 : ( seconds > ROBOT_CHOICE_SECONDS_MASK ? ROBOT_CHOICE_SECONDS_MASK : seconds );
+	value |= seconds << ROBOT_CHOICE_SECONDS_SHIFT;
+	return value;
+}
+
+/*
+=================
+Cmd_Robot_f
+
+"robot <index>": the robot of the next drop (a waiting player drops at once)
+=================
+*/
+void Cmd_Robot_f( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	char		argument[16];
+	int			index;
+
+	if ( trap_Argc() < 2 || !client ) {
+		return;
+	}
+	trap_Argv( 1, argument, sizeof( argument ) );
+	index = atoi( argument );
+	if ( !G_RobotChoosable( client, index ) ) {
+		return;
+	}
+	if ( !client->pers.choosingRobot && client->ps.stats[STAT_HEALTH] > 0 ) {
+		return;			// a robot in the battle is not changed
+	}
+	client->pers.robotIndex = index;
+	client->pers.robotChosen = qtrue;
+	if ( client->pers.choosingRobot ) {
+		G_RobotDrop( ent );
 	}
 }

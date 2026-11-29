@@ -630,6 +630,7 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 	// WALKER: beacon capture: the next robot of the hangar comes after BEACON_RESPAWN_TIME
 	if ( g_gametype.integer == GT_BEACONS && !level.warmupTime ) {
 		self->client->pers.robotsLost++;
+		G_RobotLost( self->client );		// WALKER: this robot cannot be chosen again
 		self->client->respawnTime = level.time + BEACON_RESPAWN_TIME;
 	}
 

@@ -236,17 +236,7 @@ typedef struct {
 #define MAX_NETNAME			36
 #define	MAX_VOTE_COUNT		3
 
-// WALKER: a robot a player brings into the battle (g_robots.c)
-typedef struct {
-	int			type;			// robotWeapon_t, -1 empty slot
-	int			level;
-} battleWeapon_t;
-
-typedef struct {
-	int			type;			// robotType_t
-	int			level;
-	battleWeapon_t weapons[ROBOT_MAX_SLOTS];	// by slot
-} battleRobot_t;
+// WALKER: battleRobot_t, battleWeapon_t - bg_robots.h
 
 // client data that stays across multiple respawns, but is cleared
 // on each level change or team change at ClientBegin()
@@ -256,6 +246,11 @@ typedef struct {
 	qboolean	localClient;		// true if "ip" info key is "localhost"
 	qboolean	initialSpawn;		// the first spawn should be at a cool location
 	int			robotsLost;			// WALKER: beacon capture, robots destroyed this match
+	int			robotLostMask;		// WALKER: beacon capture, which of them (bit per robot)
+	int			robotIndex;			// WALKER: the robot of this life (or of the next drop)
+	qboolean	robotChosen;		// WALKER: the player chose the robot of the next drop
+	qboolean	choosingRobot;		// WALKER: waiting for the drop, not in the world (g_robots.c)
+	int			choiceDeadline;		// WALKER: level.time of the drop without a choice
 	qboolean	predictItemPickup;	// based on cg_predictItems userinfo
 	qboolean	pmoveFixed;			//
 	char		netname[MAX_NETNAME];
@@ -613,6 +608,13 @@ qboolean SpotWouldTelefrag( gentity_t *spot );
 
 //
 // g_robots.c (WALKER)
+qboolean G_RobotChoiceNeeded( gentity_t *ent );
+void	G_RobotWaitChoice( gentity_t *ent, int msec );
+void	G_RobotChoiceThink( gentity_t *ent );
+void	G_RobotDrop( gentity_t *ent );
+void	G_RobotLost( gclient_t *client );
+int		G_RobotChoiceStat( gclient_t *client );
+void	Cmd_Robot_f( gentity_t *ent );
 void			G_RobotParse( gclient_t *client, const char *list );
 battleRobot_t	*G_RobotCurrent( gclient_t *client );
 void			G_RobotModel( gclient_t *client, char *model, int size );
@@ -792,6 +794,7 @@ extern	vmCvar_t	g_damageScale;
 extern	vmCvar_t	g_beaconPoints;
 extern	vmCvar_t	g_beaconDrain;
 extern	vmCvar_t	g_robots;
+extern	vmCvar_t	g_robotChoice;
 extern	vmCvar_t	g_botLevel;
 extern	vmCvar_t	g_botRobots;
 extern	vmCvar_t	g_testModel;

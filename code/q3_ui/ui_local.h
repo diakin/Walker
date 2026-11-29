@@ -328,6 +328,7 @@ extern void UI_CreditMenu( void );
 //
 extern void InGame_Cache( void );
 extern void UI_InGameMenu(void);
+void UI_RobotChoiceMenu( void );		// WALKER: ui_robotchoice.c
 
 //
 // ui_confirm.c

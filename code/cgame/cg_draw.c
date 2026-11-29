@@ -2519,6 +2519,13 @@ static void CG_Draw2D( void ) {
 		return;
 	}
 
+	// WALKER: the choice of the robot (ui_robotchoice.c draws the cards); waiting for the
+	// drop - no HUD of a robot that is not in the battle
+	CG_RobotChoiceFrame();
+	if ( CG_RobotChoiceWaiting() ) {
+		return;
+	}
+
 /*
 	if (cg.cameraMode) {
 		return;

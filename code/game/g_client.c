@@ -1052,8 +1052,23 @@ void ClientBegin( int clientNum ) {
 	memset( &client->ps, 0, sizeof( client->ps ) );
 	client->ps.eFlags = flags;
 
+	// WALKER: a waiting player (the choice of the robot) who changes team comes back first
+	if ( client->pers.choosingRobot ) {
+		client->pers.choosingRobot = qfalse;
+		ent->r.svFlags &= ~SVF_NOCLIENT;
+		ent->s.eFlags &= ~EF_NODRAW;
+	}
+
 	// locate ent at a spawn point
 	ClientSpawn( ent );
+
+	// WALKER: the choice of the robot of the first drop (g_robots.c)
+	if ( G_RobotChoiceNeeded( ent ) ) {
+		G_RobotWaitChoice( ent, ROBOT_CHOICE_START_TIME );
+		G_LogPrintf( "ClientBegin: %i\n", clientNum );
+		CalculateRanks();
+		return;
+	}
 
 	if ( client->sess.sessionTeam != TEAM_SPECTATOR ) {
 		// send event

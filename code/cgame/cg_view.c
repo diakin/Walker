@@ -801,7 +801,8 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 	CG_PredictPlayerState();
 
 	// decide on third person view
-	cg.renderingThirdPerson = cg_thirdPerson.integer || (cg.snap->ps.stats[STAT_HEALTH] <= 0);
+	cg.renderingThirdPerson = ( cg_thirdPerson.integer || (cg.snap->ps.stats[STAT_HEALTH] <= 0) )
+		&& !CG_RobotChoiceWaiting();		// WALKER: waiting for the drop - the view of the intermission point
 
 	// build cg.refdef
 	inwater = CG_CalcViewValues();

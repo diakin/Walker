@@ -1033,6 +1033,11 @@ qboolean UI_ConsoleCommand( int realTime ) {
 		return qtrue;
 	}
 
+	if ( Q_stricmp (cmd, "robotchoice") == 0 ) {		// WALKER: the cgame, before a drop
+		UI_RobotChoiceMenu();
+		return qtrue;
+	}
+
 	if ( Q_stricmp (cmd, "postgame") == 0 ) {
 		UI_SPPostgameMenu_f();
 		return qtrue;

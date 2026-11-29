@@ -55,6 +55,7 @@ vmCvar_t	g_damageScale;		// WALKER: all weapon damage x this, Ctrl + and Ctrl -
 vmCvar_t	g_beaconPoints;		// WALKER: beacon capture, points of each team at the start
 vmCvar_t	g_beaconDrain;		// points per second per beacon of difference
 vmCvar_t	g_robots;			// robots in each player's hangar
+vmCvar_t	g_robotChoice;		// WALKER: choice of the robot before a drop (0 - by turns, for tests)
 vmCvar_t	g_botLevel;			// WALKER: level of the robots of the bots (the ui sets it from the account)
 vmCvar_t	g_botRobots;		// WALKER: robots of each bot
 vmCvar_t	g_testModel;		// WALKER: one model for every robot, for trying a new model
@@ -158,6 +159,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_beaconPoints, "g_beaconPoints", "1000", CVAR_SERVERINFO, 0, qfalse },
 	{ &g_beaconDrain, "g_beaconDrain", "2", 0, 0, qfalse },
 	{ &g_robots, "g_robots", "5", CVAR_SERVERINFO, 0, qfalse },
+	{ &g_robotChoice, "g_robotChoice", "1", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_botLevel, "g_botLevel", "1", 0, 0, qfalse },
 	{ &g_botRobots, "g_botRobots", "1", 0, 0, qfalse },
 	{ &g_testModel, "g_testModel", "", CVAR_SERVERINFO | CVAR_LATCH, 0, qfalse },

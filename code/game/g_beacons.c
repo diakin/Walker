@@ -139,7 +139,7 @@ static void G_BeaconCredit( gentity_t *beacon, int team ) {
 	for ( index = 0 ; index < level.maxclients ; index++ ) {
 		client = &level.clients[index];
 		if ( client->pers.connected != CON_CONNECTED || client->sess.sessionTeam != team
-			|| client->ps.stats[STAT_HEALTH] <= 0 ) {
+			|| client->ps.stats[STAT_HEALTH] <= 0 || client->pers.choosingRobot ) {
 			continue;
 		}
 		VectorSubtract( client->ps.origin, beacon->s.origin, delta );
@@ -182,7 +182,7 @@ static void G_BeaconCount( gentity_t *beacon, int *red, int *blue ) {
 	for ( index = 0 ; index < level.maxclients ; index++ ) {
 		client = &level.clients[index];
 		if ( client->pers.connected != CON_CONNECTED || client->ps.stats[STAT_HEALTH] <= 0
-			|| client->ps.pm_type == PM_DEAD || client->ps.pm_type == PM_SPECTATOR ) {
+			|| client->ps.pm_type == PM_DEAD || client->ps.pm_type == PM_SPECTATOR || client->pers.choosingRobot ) {
 			continue;
 		}
 		VectorSubtract( client->ps.origin, beacon->s.origin, delta );

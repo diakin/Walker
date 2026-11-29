@@ -1439,6 +1439,8 @@ void	CG_ImpactMark( qhandle_t markShader,
 //
 void	CG_Beacon( centity_t *cent );
 void	CG_DrawBeacons( void );
+void	CG_RobotChoiceFrame( void );		// WALKER: the choice of the robot before a drop (cg_beacons.c)
+qboolean CG_RobotChoiceWaiting( void );
 void	CG_DrawRobotStatus( void );		// WALKER: the own robot in the upper left corner
 void	CG_DrawHealthBars( void );
 void	CG_AddBarrier( void );

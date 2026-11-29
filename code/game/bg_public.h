@@ -232,7 +232,8 @@ typedef enum {
 	STAT_ROBOTS,					// WALKER: beacon capture, robots left in the hangar (this one included)
 	STAT_SHIELD,					// WALKER: shield of the robot, real value / ROBOT_HEALTH_SCALE
 	STAT_MAX_SHIELD,
-	STAT_FIRE_INTERVAL				// WALKER: msec between shots of the robot weapon (bg_robots.c)
+	STAT_FIRE_INTERVAL,				// WALKER: msec between shots of the robot weapon (bg_robots.c)
+	STAT_ROBOT_CHOICE				// WALKER: the choice of the robot before a drop (bg_robots.h ROBOT_CHOICE_*)
 } statIndex_t;
 
 
