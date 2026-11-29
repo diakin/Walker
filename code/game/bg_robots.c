@@ -31,7 +31,9 @@ robotInfo_t bg_robots[ROBOT_COUNT] = {
 	{ "strizh", "STRIZH", "Light scout, strong shield", "strizh",
 		38000, 0, 12000, 60, 6000,
 		2, { WCLASS_MEDIUM, WCLASS_LIGHT, 0 }, { RWEAPON_TOPOR, RWEAPON_OSA, -1 },
-		{ { 1.5f, -13, -11.5f }, { 1.5f, 12.2f, -11.5f }, { 0, 0, 0 } } },
+		// 29.11.2026: the hull x1.35 and lower (hip_z -4.9, torso_z 1, tags x1.35, make_robots.py):
+		// tag (2.03, -17.55 / 16.47, 11.48) + 1 - 4.9 - the eye 26
+		{ { 2.03f, -17.55f, -18.42f }, { 2.03f, 16.47f, -18.42f }, { 0, 0, 0 } } },
 	{ "molot", "MOLOT", "Heavy assault, thick armor", "molot",
 		125000, 150, 0, 26, 9000,
 		1, { WCLASS_HEAVY, 0, 0 }, { RWEAPON_TARAN, -1, -1 },

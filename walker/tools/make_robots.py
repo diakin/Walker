@@ -473,14 +473,15 @@ def actuator_keys(ankle_offset, ankle_rotation, pin, eye):
     return (pin, barrel), (eye, rod)
 
 
-def actuator_parts(pin, eye, ankle_offset, angles=(-1.1, 1.1)):
+def actuator_parts(pin, eye, ankle_offset, angles=(-1.1, 1.1), distances=None):
     """корпус и шток гидроцилиндра по размаху расстояния палец - проушина при поворотах стопы
     в пределах angles (радианы): корпус не доходит до проушины при самом коротком, шток не
     выходит из корпуса при самом длинном и не высовывается за палец."""
     pin, eye, ankle_offset = (np.asarray(value, dtype=float) for value in (pin, eye, ankle_offset))
-    distances = [np.linalg.norm(ankle_offset + quat_rotate(pitch(angle), eye) - pin)
-                 for angle in np.linspace(angles[0], angles[1], 45)]
-    shortest, longest = min(distances), max(distances)
+    if distances is None:
+        distances = [np.linalg.norm(ankle_offset + quat_rotate(pitch(angle), eye) - pin)
+                     for angle in np.linspace(angles[0], angles[1], 45)]
+    shortest, longest = min(distances), max(distances)      # distances - замер или выборка
     barrel_end = min(shortest - 1.2, max(longest - shortest + 1.4, 0.6 * shortest))
     rod_length = min(shortest - 0.6, longest - barrel_end + 1.0)
     # парой бок о бок, как на образцах механизмов с обратным коленом: корпус с оранжевым
@@ -516,7 +517,9 @@ def legs_animations(legs):
     poses_of = {}
 
     def cycle(frames, fps, direction=1, crouch=0.0, lift=None):
-        travel = STRIDE_SPEED * (frames / fps) * 0.55        # тело за цикл проходит speed*T, опора 55 %
+        # тело за цикл проходит speed*T, опора 55 %; stride_time < 1 - цикл короче (короткие
+        # ноги STRIZH: шаг короче и чаще, animation_cfg пишет fps / stride_time)
+        travel = STRIDE_SPEED * (frames / fps) * 0.55 * spec.get('stride_time', 1.0)
         lift = spec['lift'] if lift is None else lift
         poses = []
         for frame in range(frames):
@@ -627,6 +630,13 @@ def torso_animations(root, body):
 # detail_* (проволочная модель рисует их своим цветом). Координаты - единицы Quake в системе
 # своего узла: X вперёд, Y влево, Z вверх.
 STRIZH_DETAILS = True
+STRIZH_THIGH = 12.5           # 29.11.2026: было 18 (ноги втрое выше корпуса)
+STRIZH_SHIN = 12.0            # было 17
+STRIZH_LEG_WIDTH = 1.1        # толщина ног
+STRIZH_BODY_SCALE = 1.35      # корпус и голова крупнее (запись upper/head с этим масштабом)
+STRIZH_ANKLE_PIN = (-3.2, 0.0, -1.0)     # палец гидроцилиндра голеностопа на голени (у колена)
+STRIZH_ANKLE_EYE = (-2.9, 0.0, -0.3)     # проушина на пятке
+STRIZH_ANKLE_STROKE = (8.54, 12.95)      # расстояние палец - проушина во всех анимациях обеих ног (замер 29.11.2026: 8.54-12.88)
 
 
 def petals(part, material, centre, x_start, x_end, radius_start, radius_end, count=8, thickness=0.22,
@@ -982,18 +992,20 @@ def strizh_details():
         bolt(head, (-1.6, sign * 2.2, 4.08), (0, 0, 1), 0.12, 0.1)
         bolt(head, (1.8, sign * 1.7, 3.95), (0, 0, 1), 0.12, 0.1)
 
+    kt, ks, wide = STRIZH_THIGH / 18.0, STRIZH_SHIN / 17.0, STRIZH_LEG_WIDTH     # пропорции ног (strizh())
+
     def thigh(sign):
         part = Part()
-        hose(part, 'dark', [(-1.6, 1.9 * sign, 1.6), (-2.6, 1.2 * sign, -1.2), (-2.6, 0.9 * sign, -2.8)], 0.35, 8, clamps=(1,))
-        hose(part, 'dark', [(-0.8, 2.3 * sign, 1.2), (-2.2, 1.9 * sign, -1.6), (-2.3, 1.8 * sign, -6.0), (-2.6, 1.5 * sign, -11.5),
-                            (-2.8, 0.9 * sign, -13.2)], 0.24, 6, clamps=(2, 3))
+        hose(part, 'dark', [(-1.6 * wide, 1.9 * sign, 1.6), (-2.6 * wide, 1.2 * sign, -1.2), (-2.6 * wide, 0.9 * sign, -2.8 * kt)], 0.35, 8, clamps=(1,))
+        hose(part, 'dark', [(-0.8 * wide, 2.5 * sign, 1.2), (-2.2 * wide, 2.1 * sign, -1.6), (-2.3 * wide, 2.0 * sign, -6.0 * kt),
+                            (-2.6 * wide, 1.7 * sign, -11.5 * kt), (-2.8 * wide, 1.0 * sign, -13.2 * kt)], 0.24, 6, clamps=(2, 3))
         # колпак на наружном торце оси бедра с кольцом болтов
         lathe(part, 'metal', (0, -4.2 * sign, 0), (0, -sign, 0), [(0.0, 2.3), (0.25, 2.3), (0.4, 1.9), (0.5, 1.2), (0.55, 0.0)], 20)
         for index in range(8):
             angle = 2 * math.pi * index / 8
             bolt(part, (1.75 * math.cos(angle), -4.55 * sign, 1.75 * math.sin(angle)), (0, -sign, 0), 0.15, 0.12)
         for x_value, z_value in ((2.9, -2.5), (2.9, -13.8), (-1.2, -2.5), (-1.6, -13.8)):
-            bolt(part, (x_value, (0.4 + 2.15) * sign, z_value), (0, sign, 0), 0.16, 0.13)
+            bolt(part, (x_value * wide, (0.4 + 2.1 * wide + 0.05) * sign, z_value * kt), (0, sign, 0), 0.16, 0.13)
         return part
 
     def shin(sign):
@@ -1004,10 +1016,10 @@ def strizh_details():
             for index in range(6):
                 angle = 2 * math.pi * index / 6
                 bolt(part, (1.6 * math.cos(angle), 3.05 * end, 1.6 * math.sin(angle)), (0, end, 0), 0.13, 0.1)
-        hose(part, 'dark', [(-1.2, 1.7, -0.5), (-1.9, 1.5, -2.2), (-2.0, 1.2, -4.0)], 0.22, 6, clamps=(1,))
+        hose(part, 'dark', [(-1.2, 1.85, -0.5), (-1.9, 1.65, -2.2 * ks), (-2.1, 1.3, -3.0 * ks)], 0.22, 6, clamps=(1,))
         for z_value in (-3.0, -7.5, -12.0):
-            bolt(part, (2.9, 1.55, z_value), (0.8, 0.6, 0), 0.13, 0.1)
-            bolt(part, (2.9, -1.55, z_value), (0.8, -0.6, 0), 0.13, 0.1)
+            bolt(part, (2.9 * wide, 1.55 * wide, z_value * ks), (0.8, 0.6, 0), 0.13, 0.1)
+            bolt(part, (2.9 * wide, -1.55 * wide, z_value * ks), (0.8, -0.6, 0), 0.13, 0.1)
         return part
 
     def foot(sign):
@@ -1031,14 +1043,18 @@ def strizh():
     """лёгкий разведчик: клиновидный корпус, длинные ноги коленом назад, трёхпалые ступни;
     слот 1 (средний) на пилоне справа, слот 2 (лёгкий) слева."""
 
+    # пропорции (29.11.2026): ноги были втрое выше корпуса ("цыплёнок") - бедро 18 -> 12.5,
+    # голень 17 -> 12 (по длине x0.7), толщина ног x1.1, корпус x1.2 (body_scale)
+    kt, ks, wide = STRIZH_THIGH / 18.0, STRIZH_SHIN / 17.0, STRIZH_LEG_WIDTH
+
     def thigh(sign):
         part = Part()
         cylinder(part, 'metal', (0, -3.4 * sign, 0), (0, 3.6 * sign, 0), 3.4, 12)
         cylinder(part, 'dark', (0, -4.2 * sign, 0), (0, -3.4 * sign, 0), 2.2, 10)
         # бедро: бронеплита, сужается к колену
-        box(part, 'paint', (0.6, 0.4 * sign, -8.5), (6.5, 4.2, 15), bevel=1.0, taper=(1.25, 1.1))
-        box(part, 'accent', (2.7, 0.4 * sign, -6), (1.4, 3.4, 8), bevel=0.4)
-        box(part, 'dark', (-2.6, 0.4 * sign, -9), (1.6, 3.0, 10), bevel=0.3)
+        box(part, 'paint', (0.6 * wide, 0.4 * sign, -8.5 * kt), (6.5 * wide, 4.2 * wide, 15 * kt), bevel=1.0, taper=(1.25, 1.1))
+        box(part, 'accent', (2.7 * wide, 0.4 * sign, -6 * kt), (1.4, 3.4 * wide, 8 * kt), bevel=0.4)
+        box(part, 'dark', (-2.6 * wide, 0.4 * sign, -9 * kt), (1.6, 3.0 * wide, 10 * kt), bevel=0.3)
         if not STRIZH_DETAILS:
             cylinder(part, 'metal', (-2.4, 0.4 * sign, -3), (-3.0, 0.4 * sign, -14), 0.8, 8)   # гидроцилиндр
         return part
@@ -1046,19 +1062,20 @@ def strizh():
     def shin(sign):
         part = Part()
         cylinder(part, 'metal', (0, -2.8, 0), (0, 2.8, 0), 2.6, 10)
-        box(part, 'metal', (0, 0, -8.5), (3.2, 2.8, 16), bevel=0.6, taper=(0.85, 0.9))
+        box(part, 'metal', (0, 0, -8.5 * ks), (3.2 * wide, 2.8 * wide, 16 * ks), bevel=0.6, taper=(0.85, 0.9))
         # бронепластина голени (колено назад: пластина смотрит назад-вверх)
-        hull(part, 'paint', [(1.4, -2.0, -1.5), (1.4, 2.0, -1.5), (3.2, -1.8, -6), (3.2, 1.8, -6),
-                             (2.4, -1.6, -14), (2.4, 1.6, -14), (1.0, -1.7, -13), (1.0, 1.7, -13),
-                             (0.6, -1.9, -2), (0.6, 1.9, -2)])
-        box(part, 'accent', (2.6, 0, -9.5), (1.0, 2.8, 2.2), bevel=0.3)
+        hull(part, 'paint', [(x * wide, y * wide, z * ks) for x, y, z in
+                             [(1.4, -2.0, -1.5), (1.4, 2.0, -1.5), (3.2, -1.8, -6), (3.2, 1.8, -6),
+                              (2.4, -1.6, -14), (2.4, 1.6, -14), (1.0, -1.7, -13), (1.0, 1.7, -13),
+                              (0.6, -1.9, -2), (0.6, 1.9, -2)]])
+        box(part, 'accent', (2.6 * wide, 0, -9.5 * ks), (1.0, 2.8 * wide, 2.2), bevel=0.3)
         if STRIZH_DETAILS:
             # 29.11.2026: вместо штока, утопленного в голень (сзади он читался как полоса
-            # текстуры), - гидроцилиндр голеностопа (ankle_actuator): кронштейн пальца на
+            # текстуры), - гидроцилиндры голеностопа (ankle_actuators): кронштейн пальцев на
             # задней грани голени
-            box(part, 'dark', (-2.2, 0, -4.5), (1.6, 3.4, 2.2), bevel=0.3)
+            box(part, 'dark', (-2.4, 0, STRIZH_ANKLE_PIN[2]), (1.6, 3.4, 2.0), bevel=0.3)
             for cheek in (-1.4, 0.0, 1.4):
-                box(part, 'metal', (-2.85, cheek, -4.5), (1.3, 0.3, 1.6), bevel=0.1)
+                box(part, 'metal', (STRIZH_ANKLE_PIN[0], cheek, STRIZH_ANKLE_PIN[2]), (1.3, 0.3, 1.5), bevel=0.1)
         else:
             cylinder(part, 'dark', (-2.0, 0, -2), (-1.6, 0, -13.5), 0.6, 6)
             cylinder(part, 'metal', (-2.0, 0, -6), (-1.8, 0, -11), 0.95, 8)
@@ -1084,9 +1101,9 @@ def strizh():
         hull(part, 'metal', [(-1, -0.9, -0.4), (-1, 0.9, -0.4), (-1, -0.9, -2.9), (-1, 0.9, -2.9), (-5.5, 0, -2.9), (-5.5, 0, -2.2)])
         if STRIZH_DETAILS:
             # проушина штока гидроцилиндра на пятке
-            box(part, 'dark', (-3.6, 0, -1.25), (1.6, 3.2, 1.1), bevel=0.25)
+            box(part, 'dark', (-3.1, 0, -1.2), (1.4, 3.2, 1.0), bevel=0.25)
             for cheek in (-1.35, 0.0, 1.35):
-                box(part, 'metal', (-3.8, cheek, -0.55), (1.2, 0.28, 1.3), bevel=0.1)
+                box(part, 'metal', (STRIZH_ANKLE_EYE[0], cheek, STRIZH_ANKLE_EYE[2] - 0.15), (1.1, 0.28, 1.3), bevel=0.1)
         return part
 
     pelvis = Part()
@@ -1097,16 +1114,20 @@ def strizh():
     # torso_z 1.0 (29.11.2026, было 4.0): низ корпуса (z 1.4..2.5 над tag_torso) висел над тазом и
     # цилиндрами бёдер (верх 4.5 и 3.4 над тазом) с просветом 2..3 - в ангаре спереди корпус не
     # соединялся с ногами. Теперь кольцо таза входит в днище, корпус лежит на цилиндрах бёдер.
-    spec = dict(hip_z=2.0, hip_y=8.5, torso_z=1.0, thigh=18.0, shin=17.0, ankle_height=3.2, knee_forward=False,
-                lift=7.0, bob=1.2, sway=0.03, crouch=5.0,
+    # hip_z -4.9 (было 2): с короткими ногами таз ниже, колено согнуто как прежде (высота
+    # таза над лодыжкой - 0.65 длины ноги)
+    spec = dict(hip_z=-4.9, hip_y=8.5, torso_z=1.0, thigh=STRIZH_THIGH, shin=STRIZH_SHIN, ankle_height=3.2, knee_forward=False,
+                lift=5.0, bob=0.9, sway=0.03, crouch=3.5, body_scale=STRIZH_BODY_SCALE, stride_time=0.6,
                 pelvis_part=pelvis, thigh_part=thigh, shin_part=shin, foot_part=foot)
     if STRIZH_DETAILS:
         detail_parts, spec['thigh_detail'], spec['shin_detail'], spec['foot_detail'] = strizh_details()
         spec['ankle_actuators'] = []
         for y_value in (-0.7, 0.7):
-            pin, eye = (-2.85, y_value, -4.5), (-3.8, y_value, -0.4)
-            barrel, rod, stroke = actuator_parts(pin, eye, (0, 0, -spec['shin']))
+            pin = (STRIZH_ANKLE_PIN[0], y_value, STRIZH_ANKLE_PIN[2])
+            eye = (STRIZH_ANKLE_EYE[0], y_value, STRIZH_ANKLE_EYE[2])
+            barrel, rod, stroke = actuator_parts(pin, eye, (0, 0, -spec['shin']), distances=STRIZH_ANKLE_STROKE)
             spec['ankle_actuators'].append(dict(pin=pin, eye=eye, barrel=barrel, rod=rod))
+        spec['actuator_stroke'] = STRIZH_ANKLE_STROKE
 
     upper_root = Node('upper_root')
     body = Part()
@@ -1481,7 +1502,10 @@ def write_weapon_materials(folder):
     return shaders
 
 
-def animation_cfg(name):
+CYCLES = {'LEGS_WALKCR', 'LEGS_WALK', 'LEGS_RUN', 'LEGS_BACK', 'LEGS_SWIM'}
+
+
+def animation_cfg(name, stride_time=1.0):
     lines = [f'// animation config file for the {name} robot (generated by make_robots.py)',
              '// first frame, num frames, looping frames, frames per second', '', 'sex n', 'footsteps mech',
              'headoffset 0 0 0', '']
@@ -1494,6 +1518,8 @@ def animation_cfg(name):
         lines.append(f'{frame}\t{frames}\t{loops.get(title, 0)}\t{fps_torso.get(title, 15)}\t\t// {title}'); frame += frames
     looping = {'LEGS_WALKCR', 'LEGS_WALK', 'LEGS_RUN', 'LEGS_BACK', 'LEGS_SWIM', 'LEGS_IDLE', 'LEGS_IDLECR', 'LEGS_TURN'}
     for title, frames, fps in LEGS:
+        if title in CYCLES and stride_time != 1.0:
+            fps = round(fps / stride_time)
         lines.append(f'{frame}\t{frames}\t{frames if title in looping else 0}\t{fps}\t\t// {title}'); frame += frames
     return '\n'.join(lines) + '\n'
 
@@ -1512,12 +1538,21 @@ def build_robot(robot):
     legs = Legs(spec)
     ROUND_MATERIALS = {}
     lower_animations = legs_animations(legs)
+    # гидроцилиндры: расстояние палец - проушина во всех кадрах должно лежать в заданном
+    # размахе (иначе шток выходит из корпуса); при выходе - предупреждение
+    for ankle, barrel, rod in legs.actuators:
+        reach = [np.linalg.norm(ankle.translation + quat_rotate(rotation, rod.translation) - barrel.translation)
+                 for animation, _ in lower_animations for _, rotation in ankle.keys[animation]]
+        stroke = spec.get('actuator_stroke')
+        if stroke and (min(reach) < stroke[0] - 0.05 or max(reach) > stroke[1] + 0.05):
+            print(f'WARNING {name}: actuator {barrel.name} reach {min(reach):.2f}-{max(reach):.2f}, built for {stroke[0]}-{stroke[1]}')
     lower_materials = write_glb(os.path.join(folder, 'lower.glb'), legs.root, lower_animations, ROBOT_SCALE)
     upper_animations = torso_animations(upper_root, body)
-    upper_materials = write_glb(os.path.join(folder, 'upper.glb'), upper_root, upper_animations, ROBOT_SCALE)
-    head_materials = write_glb(os.path.join(folder, 'head.glb'), head_root, [], ROBOT_SCALE)
+    body_scale = spec.get('body_scale', 1.0)        # корпус крупнее (STRIZH): меньше единиц Quake в единице glTF
+    upper_materials = write_glb(os.path.join(folder, 'upper.glb'), upper_root, upper_animations, ROBOT_SCALE / body_scale)
+    head_materials = write_glb(os.path.join(folder, 'head.glb'), head_root, [], ROBOT_SCALE / body_scale)
     with open(os.path.join(folder, 'animation.cfg'), 'w') as handle:
-        handle.write(animation_cfg(name))
+        handle.write(animation_cfg(name, spec.get('stride_time', 1.0)))
     upper_tags = [node.name for node in collect(upper_root) if node.name.startswith('tag_')]
     shaders = write_robot_materials(name, folder, palette, {
         'lower': (lower_materials, ['tag_torso']),
