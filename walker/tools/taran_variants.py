@@ -1,0 +1,130 @@
+"""Три варианта выстрела танковой пушки для TARAN (29.11.2026), на выбор.
+
+python3 walker/tools/taran_variants.py <папка вывода>
+
+Пишет tank_a_dry.wav, tank_b_heavy.wav, tank_c_whip.wav (22050 Гц, 16 бит, моно).
+В игру не ставит: выбранный вариант переносится в make_sounds.py (heavy_cannon_shot).
+
+Из чего складывается выстрел танковой пушки (как его собирают для кино):
+  - дульная ударная волна: N-волна - мгновенный скачок давления и спад через ноль за
+    несколько миллисекунд; она даёт резкий широкополосный хлопок;
+  - толчок давления: один-два периода 25-45 Гц, его чувствуют грудью;
+  - тело взрыва пороховых газов: шум 60-600 Гц, гаснет за 0,1-0,3 с;
+  - раскат: низкий шум ниже 150 Гц с неровной громкостью, гаснет медленно.
+Металла (откат, затвор) и эха нет - их просили убрать раньше. Варианты:
+  A - близко и сухо: хлопок, толчок 35 Гц, короткое тело; 0,7 с;
+  B - тяжёлый с раскатом: хлопок мягче, толчок 28 Гц, длинный неровный низкий раскат; 1,6 с;
+  C - хлёсткий: двойной хлопок (сверхзвуковой снаряд и дульная волна через 12 мс), больше
+      средних частот, толчок 40 Гц, короткий; 0,6 с.
+"""
+import os, sys, wave
+import numpy as np
+from scipy import signal
+
+RATE = 22050
+
+
+def time(seconds):
+    return np.arange(int(seconds * RATE)) / RATE
+
+
+def band(samples, low, high, order=2):
+    nyquist = RATE / 2
+    if low <= 0:
+        sos = signal.butter(order, high / nyquist, 'low', output='sos')
+    elif high >= nyquist:
+        sos = signal.butter(order, low / nyquist, 'high', output='sos')
+    else:
+        sos = signal.butter(order, [low / nyquist, high / nyquist], 'band', output='sos')
+    return signal.sosfilt(sos, samples)
+
+
+def unit(samples):
+    return samples / (np.max(np.abs(samples)) or 1)
+
+
+def save(folder, name, samples, gain=0.95):
+    data = (unit(samples) * gain * 32767).astype(np.int16)
+    os.makedirs(folder, exist_ok=True)
+    with wave.open(os.path.join(folder, name), 'wb') as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes(data.tobytes())
+
+
+def n_wave(seconds, start, length):
+    """скачок давления в момент start и линейный спад до -1 за length секунд"""
+    t = time(seconds) - start
+    wave_shape = np.where((t >= 0) & (t < length), 1 - 2 * t / length, 0.0)
+    return band(wave_shape, 0, 8000, 2)
+
+
+def decay(t, time_constant):
+    return np.exp(-np.maximum(t, 0) / time_constant)
+
+
+def attack(t, seconds):
+    return np.clip(t / seconds, 0, 1)
+
+
+def pressure_punch(t, base, sweep, hit, drive):
+    """толчок давления: тон base + sweep -> base Гц, спад hit, с перегрузом"""
+    phase = 2 * np.pi * np.cumsum(base + sweep * np.exp(-t * 30)) / RATE
+    tone = np.sin(phase) * attack(t, 0.001) * decay(t, hit)
+    return np.tanh(tone * drive) / np.tanh(drive)
+
+
+def rolling(generator, t, time_constant, rate_hz):
+    """неровная громкость раската: медленный шум 0.6..1.4"""
+    wobble = band(generator.normal(0, 1, len(t)), 0, rate_hz, 2)
+    wobble = 1 + 0.4 * unit(wobble)
+    return wobble * decay(t, time_constant)
+
+
+def variant_a(generator):
+    seconds = 0.7
+    t = time(seconds)
+    blast = n_wave(seconds, 0.0, 0.004)
+    crack = band(generator.normal(0, 1, len(t)), 900, 8000, 2) * attack(t, 0.0002) * decay(t, 0.008)
+    punch = pressure_punch(t, 35, 20, 0.12, 3.0)
+    body = band(generator.normal(0, 1, len(t)), 60, 600, 4) * attack(t, 0.001) * decay(t, 0.09)
+    shot = unit(blast) * 0.9 + unit(crack) * 0.8 + unit(punch) * 1.0 + unit(body) * 0.7
+    return shot * np.clip((seconds - t) / 0.15, 0, 1)
+
+
+def variant_b(generator):
+    seconds = 1.6
+    t = time(seconds)
+    blast = band(n_wave(seconds, 0.0, 0.006), 0, 3500, 2)
+    crack = band(generator.normal(0, 1, len(t)), 600, 4000, 2) * attack(t, 0.0004) * decay(t, 0.012)
+    punch = pressure_punch(t, 28, 22, 0.18, 3.5)
+    body = band(generator.normal(0, 1, len(t)), 50, 450, 4) * attack(t, 0.002) * decay(t, 0.16)
+    rumble = band(generator.normal(0, 1, len(t)), 20, 150, 4) * attack(t, 0.03) * rolling(generator, t, 0.9, 6)
+    shot = unit(blast) * 0.6 + unit(crack) * 0.5 + unit(punch) * 1.0 + unit(body) * 0.8 + unit(rumble) * 1.0
+    return shot * np.clip((seconds - t) / 0.3, 0, 1)
+
+
+def variant_c(generator):
+    seconds = 0.6
+    t = time(seconds)
+    projectile = n_wave(seconds, 0.0, 0.002)                # сверхзвуковой снаряд: короткий щелчок
+    blast = n_wave(seconds, 0.012, 0.005)                    # дульная волна через 12 мс
+    crack = band(generator.normal(0, 1, len(t)), 1200, 9000, 2) * attack(t - 0.012, 0.0002) * decay(t - 0.012, 0.01) * (t >= 0.012)
+    mids = band(generator.normal(0, 1, len(t)), 300, 1500, 2) * attack(t - 0.012, 0.0005) * decay(t - 0.012, 0.03) * (t >= 0.012)
+    punch = pressure_punch(np.maximum(t - 0.012, 0), 40, 25, 0.09, 3.0) * (t >= 0.012)
+    body = band(generator.normal(0, 1, len(t)), 80, 700, 4) * attack(t - 0.012, 0.001) * decay(t - 0.012, 0.07) * (t >= 0.012)
+    shot = (unit(projectile) * 0.45 + unit(blast) * 0.9 + unit(crack) * 0.8 + unit(mids) * 0.6
+        + unit(punch) * 1.0 + unit(body) * 0.6)
+    return shot * np.clip((seconds - t) / 0.12, 0, 1)
+
+
+def main():
+    folder = sys.argv[1]
+    save(folder, 'tank_a_dry.wav', variant_a(np.random.default_rng(301)))
+    save(folder, 'tank_b_heavy.wav', variant_b(np.random.default_rng(302)))
+    save(folder, 'tank_c_whip.wav', variant_c(np.random.default_rng(303)))
+
+
+if __name__ == '__main__':
+    main()
