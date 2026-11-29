@@ -1072,6 +1072,13 @@ static void CG_RegisterGraphics( void ) {
 
 		for ( weapon = 0; weapon < RWEAPON_COUNT; weapon++ ) {
 			cgs.media.robotWeaponModels[weapon] = trap_R_RegisterModel( va( "models/robotweapons/%s.md3", bg_robotWeapons[weapon].id ) );
+			{
+				fileHandle_t	barrelFile;		// only where the model has one (OSA)
+				if ( trap_FS_FOpenFile( va( "models/robotweapons/%s_barrel.glb", bg_robotWeapons[weapon].id ), &barrelFile, FS_READ ) >= 0 && barrelFile ) {
+					trap_FS_FCloseFile( barrelFile );
+					cgs.media.robotWeaponBarrels[weapon] = trap_R_RegisterModel( va( "models/robotweapons/%s_barrel.md3", bg_robotWeapons[weapon].id ) );
+				}
+			}
 			cgs.media.robotWeaponSounds[weapon] = trap_S_RegisterSound( va( "sound/weapons/robot/%s.wav", bg_robotWeapons[weapon].id ), qfalse );
 			// two guns of this type firing together, where there is such a sound
 			{

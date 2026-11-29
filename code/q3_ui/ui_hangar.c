@@ -326,6 +326,8 @@ static void Hangar_SyncModels( void ) {
 			int		weapon = uiAccount.robots[index].slots[slot];
 			hangarMenuInfo.players[index].slotModels[slot] = ( weapon >= 0 && weapon < uiAccount.numWeapons )
 				? hangarMenuInfo.weaponModels[uiAccount.weapons[weapon].type] : 0;
+			hangarMenuInfo.players[index].slotBarrels[slot] = ( weapon >= 0 && weapon < uiAccount.numWeapons )
+				? UI_RobotWeaponBarrel( uiAccount.weapons[weapon].type ) : 0;
 		}
 	}
 	if ( hangarMenuInfo.shopLoaded != hangarMenuInfo.shopType ) {
@@ -333,6 +335,7 @@ static void Hangar_SyncModels( void ) {
 		hangarMenuInfo.shopLoaded = hangarMenuInfo.shopType;
 		for ( slot = 0; slot < bg_robots[hangarMenuInfo.shopType].numSlots; slot++ ) {
 			hangarMenuInfo.shopPlayer.slotModels[slot] = hangarMenuInfo.weaponModels[bg_robots[hangarMenuInfo.shopType].defaultWeapon[slot]];
+			hangarMenuInfo.shopPlayer.slotBarrels[slot] = UI_RobotWeaponBarrel( bg_robots[hangarMenuInfo.shopType].defaultWeapon[slot] );
 		}
 	}
 }

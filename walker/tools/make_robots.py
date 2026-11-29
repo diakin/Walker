@@ -1801,17 +1801,60 @@ def molot():
 # ================================================================ оружие
 
 def weapon_osa():
-    """OSA, лёгкий пулемёт: короб, кожух с кольцами, ствол, магазин сбоку."""
+    """OSA, лёгкий пулемёт (29.11.2026): шестиствольный пулемёт Гатлинга по образцу
+    пользователя. Неподвижная часть: двигатель сзади, короб затвора с крышкой и жёлтыми
+    полосами, ручка для переноски с красным прицелом, подшипник блока стволов, патронный
+    ящик справа и лента патронов из него в короб, опора снизу. Блок стволов (шесть стволов
+    вокруг оси, два хомута, дульный блок, пламегасители) - отдельная модель osa_barrel.glb:
+    cgame крутит её вокруг оси на теге tag_barrel, пока оружие стреляет (раскрутка и выбег,
+    cg_weapons.c). Возвращает: часть, дуло, блок стволов, начало его оси."""
     part = Part()
-    box(part, 'gunmetal', (3, 0, 0), (7, 4, 4), bevel=0.7)
-    box(part, 'paint', (2.5, 0, 2.2), (5, 3, 0.8), bevel=0.3)
-    cylinder(part, 'dark', (6.5, 0, 0.3), (14, 0, 0.3), 1.4, 10)
-    for ring in range(4):
-        cylinder(part, 'gunmetal', (7.5 + ring * 1.7, 0, 0.3), (8.2 + ring * 1.7, 0, 0.3), 1.6, 10)
-    cylinder(part, 'gunmetal', (14, 0, 0.3), (16, 0, 0.3), 1.0, 8, radius_end=1.2)
-    box(part, 'accent', (2.5, -2.6, -0.5), (3.5, 1.4, 3.2), bevel=0.3)
-    box(part, 'dark', (-0.8, 0, 0), (1.6, 3, 3), bevel=0.3)
-    return part, 16.2
+    axis_z = 0.3
+    # двигатель привода стволов сзади
+    cylinder(part, 'dark', (-2.2, 0, axis_z), (0.3, 0, axis_z), 1.7, 16)
+    cylinder(part, 'gunmetal', (-2.5, 0, axis_z), (-2.2, 0, axis_z), 1.25, 16)
+    # короб затвора, крышка, боковые панели, жёлтые полосы
+    box(part, 'gunmetal', (3.0, 0, 0.2), (5.6, 4.0, 3.8), bevel=0.6)
+    box(part, 'paint', (2.8, 0, 2.2), (4.6, 3.0, 0.5), bevel=0.2)
+    for side in (1, -1):
+        box(part, 'dark', (3.0, side * 2.02, 0.0), (3.6, 0.12, 2.2), bevel=0.04)
+        box(part, 'accent', (3.0, side * 2.1, 1.15), (3.2, 0.06, 0.18))
+    for vent in range(4):
+        box(part, 'dark', (1.6 + vent * 0.9, 2.1, -0.4), (0.45, 0.08, 1.2))
+    # ручка для переноски и красный прицел на задней стойке
+    for post_x in (1.0, 4.4):
+        box(part, 'dark', (post_x, 0, 2.95), (0.5, 0.6, 0.9), bevel=0.12)
+    cylinder(part, 'dark', (0.8, 0, 3.5), (4.6, 0, 3.5), 0.3, 10)
+    box(part, 'glow_red', (0.8, 0, 3.95), (0.3, 0.4, 0.25))
+    # подшипник блока стволов
+    cylinder(part, 'gunmetal', (5.7, 0, axis_z), (7.0, 0, axis_z), 2.15, 18)
+    cylinder(part, 'dark', (6.95, 0, axis_z), (7.0, 0, axis_z), 1.9, 18)
+    # патронный ящик справа и лента патронов в короб
+    box(part, 'paint', (1.8, -3.45, -1.3), (4.0, 2.2, 2.8), bevel=0.35)
+    box(part, 'dark', (1.8, -3.45, 0.15), (4.1, 2.3, 0.2), bevel=0.05)
+    for index in range(4):
+        angle = math.pi / 2 * index / 3
+        y = -3.3 + 1.15 * math.sin(angle)
+        z = 0.65 + 0.75 * (1 - math.cos(angle))
+        cylinder(part, 'brass', (2.0, y, z), (3.2, y, z), 0.28, 8)
+        cylinder(part, 'gunmetal', (3.2, y, z), (3.6, y, z), 0.28, 8, radius_end=0.12)
+        box(part, 'dark', (2.6, y, z - 0.3), (1.5, 0.5, 0.12))
+    # опора снизу (на теге слота робота)
+    box(part, 'dark', (2.0, 0, -2.1), (3.0, 2.6, 0.6), bevel=0.15)
+
+    barrel = Part()
+    radius = 1.15
+    cylinder(barrel, 'dark', (0, 0, 0), (10.4, 0, 0), 0.45, 10)
+    for index in range(6):
+        angle = 2 * math.pi * index / 6
+        y, z = radius * math.cos(angle), radius * math.sin(angle)
+        cylinder(barrel, 'gunmetal', (0, y, z), (10.4, y, z), 0.38, 10)
+        cylinder(barrel, 'gunmetal', (10.4, y, z), (11.0, y, z), 0.46, 10)      # пламегаситель
+        cylinder(barrel, 'dark', (10.98, y, z), (11.02, y, z), 0.24, 8)         # канал ствола
+    for clamp_x in (2.8, 6.4):
+        cylinder(barrel, 'dark', (clamp_x, 0, 0), (clamp_x + 0.6, 0, 0), 1.75, 18)
+    cylinder(barrel, 'dark', (9.4, 0, 0), (10.4, 0, 0), 1.8, 18)
+    return part, 7.0 + 11.2, barrel, (7.0, 0, axis_z)
 
 
 def weapon_shmel():
@@ -1976,7 +2019,8 @@ def write_robot_materials(name, folder, palette, part_materials):
 
 
 WEAPON_MATERIALS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
-                    'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40)}
+                    'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40),
+                    'brass': (176, 128, 64)}      # 29.11.2026: патроны в ленте (OSA)
 
 
 def write_weapon_materials(folder):
@@ -2062,10 +2106,20 @@ def build_weapons():
     folder = os.path.join(OUT, 'models', 'robotweapons')
     os.makedirs(folder, exist_ok=True)
     for name, make in WEAPONS:
-        part, muzzle = make()
+        made = make()
+        part, muzzle = made[0], made[1]
         root = Node(f'{name}_root')
         Node(name, (0, 0, 0), part, root)
         Node('tag_flash', (muzzle, 0, 0.4), None, root)
+        if len(made) > 2:
+            # 29.11.2026: вращающийся блок стволов - своя модель <id>_barrel.glb, её ось - +X
+            # от тега tag_barrel (cgame крутит её вокруг этой оси, cg_weapons.c)
+            barrel, barrel_origin = made[2], made[3]
+            Node('tag_barrel', barrel_origin, None, root)
+            barrel_root = Node(f'{name}_barrel_root')
+            Node(f'{name}_barrel', (0, 0, 0), barrel, barrel_root)
+            write_glb(os.path.join(folder, f'{name}_barrel.glb'), barrel_root, [], 1.0, 'models/robotweapons')
+            print(f'weapon {name}: barrels {barrel.triangles()} triangles, axis from {barrel_origin}')
         write_glb(os.path.join(folder, f'{name}.glb'), root, [], 1.0, 'models/robotweapons')
         print(f'weapon {name}: {part.triangles()} triangles, muzzle at {muzzle}')
     return write_weapon_materials(folder)

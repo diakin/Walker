@@ -312,6 +312,29 @@ static void UI_PositionEntityOnTag( refEntity_t *entity, const refEntity_t *pare
 
 /*
 ======================
+UI_RobotWeaponBarrel
+
+WALKER 29.11.2026: the barrel block of a robot weapon (models/robotweapons/<id>_barrel,
+make_robots.py); 0 for a weapon without one
+======================
+*/
+qhandle_t UI_RobotWeaponBarrel( int weaponType ) {
+	fileHandle_t	file;
+
+	// not kept between calls: the handles change when the renderer restarts
+	if ( weaponType < 0 || weaponType >= RWEAPON_COUNT ) {
+		return 0;
+	}
+	if ( trap_FS_FOpenFile( va( "models/robotweapons/%s_barrel.glb", bg_robotWeapons[weaponType].id ), &file, FS_READ ) < 0 || !file ) {
+		return 0;
+	}
+	trap_FS_FCloseFile( file );
+	return trap_R_RegisterModel( va( "models/robotweapons/%s_barrel.md3", bg_robotWeapons[weaponType].id ) );
+}
+
+
+/*
+======================
 UI_PositionRotatedEntityOnTag
 ======================
 */
@@ -989,6 +1012,15 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 			UI_PositionEntityOnTag( &gun, &torso, pi->torsoModel, va( "tag_weapon%i", slot + 1 ) );
 			gun.renderfx = renderfx;
 			trap_R_AddRefEntityToScene( &gun );
+			if ( pi->slotBarrels[slot] ) {		// WALKER 29.11.2026: the barrel block, standing still
+				refEntity_t	barrelBlock;
+				memset( &barrelBlock, 0, sizeof( barrelBlock ) );
+				barrelBlock.hModel = pi->slotBarrels[slot];
+				VectorCopy( origin, barrelBlock.lightingOrigin );
+				UI_PositionEntityOnTag( &barrelBlock, &gun, gun.hModel, "tag_barrel" );
+				barrelBlock.renderfx = renderfx;
+				trap_R_AddRefEntityToScene( &barrelBlock );
+			}
 		}
 		memset( &gun, 0, sizeof( gun ) );
 	}

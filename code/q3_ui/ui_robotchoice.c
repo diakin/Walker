@@ -119,6 +119,8 @@ static void RobotChoice_SyncRobots( void ) {
 			int		weapon = robot->weapons[slot].type;
 			choiceInfo.players[index].slotModels[slot] = ( slot < bg_robots[robot->type].numSlots && weapon >= 0 && weapon < RWEAPON_COUNT )
 				? choiceInfo.weaponModels[weapon] : 0;
+			choiceInfo.players[index].slotBarrels[slot] = ( slot < bg_robots[robot->type].numSlots && weapon >= 0 && weapon < RWEAPON_COUNT )
+				? UI_RobotWeaponBarrel( weapon ) : 0;
 		}
 	}
 }

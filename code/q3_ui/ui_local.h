@@ -526,6 +526,7 @@ typedef struct {
 	int				realWeapon;
 
 	qhandle_t		slotModels[ROBOT_MAX_SLOTS];	// WALKER: weapons in the robot slots (tag_weapon1..3)
+	qhandle_t		slotBarrels[ROBOT_MAX_SLOTS];	// WALKER 29.11.2026: their barrel blocks on tag_barrel (OSA), 0 none
 } playerInfo_t;
 
 void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int time );
@@ -539,6 +540,7 @@ extern qboolean	uiPlayerStudioLight;	// WALKER: the hangar key light and shadows
 extern float	uiPlayerLightYaw;		// its direction: 0 - from the camera, + - from the right
 extern float	uiPlayerLightPitch;		// above the floor, degrees
 void UI_PlayerInfo_SetModel( playerInfo_t *pi, const char *model );
+qhandle_t UI_RobotWeaponBarrel( int weaponType );		// WALKER 29.11.2026: <id>_barrel model or 0
 void UI_PlayerInfo_SetInfo( playerInfo_t *pi, int legsAnim, int torsoAnim, vec3_t viewAngles, vec3_t moveAngles, weapon_t weaponNum, qboolean chat );
 qboolean UI_RegisterClientModelname( playerInfo_t *pi, const char *modelSkinName );
 

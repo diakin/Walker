@@ -1224,6 +1224,67 @@ each on tag_weaponN of the torso, with a flash and a light at its tag_flash for 
 while after it fired (EV_ROBOT_FIRE)
 =============
 */
+/*
+=============
+CG_AddRobotWeaponBarrel
+
+WALKER 29.11.2026: the barrel block of a Gatling gun (OSA) spins round its axis
+(+X of tag_barrel) while the gun fires: it speeds up in BARREL_SPIN_UP msec after a
+shot, keeps the speed while the shots follow each other and runs down in
+BARREL_SPIN_DOWN msec after the last. The spin is kept on the entity of the
+snapshot (the own robot is drawn from cg.predictedPlayerEntity, its shots are
+marked on cg_entities, see the flash below). BARREL_SPIN_MAX: 0.6 degree a msec,
+1.7 turns a second - with six barrels a turn every 60 degrees looks the same, a
+faster spin at 30 frames a second would seem to stand or turn back
+=============
+*/
+#define BARREL_SPIN_MAX		0.6f		// degrees a msec
+#define BARREL_SPIN_UP		300			// msec from rest to full speed
+#define BARREL_SPIN_DOWN	1500		// msec from full speed to rest
+
+static void CG_AddRobotWeaponBarrel( const refEntity_t *gun, centity_t *cent, int slot, int type ) {
+	centity_t		*owner = ( cent == &cg.predictedPlayerEntity ) ? &cg_entities[cent->currentState.clientNum] : cent;
+	playerEntity_t	*pe = &owner->pe;
+	clientInfo_t	*ci = &cgs.clientinfo[cent->currentState.clientNum];
+	refEntity_t		barrel;
+	vec3_t			angles;
+	int				elapsed = cg.time - pe->slotBarrelTime[slot];
+	int				interval = BG_WeaponInterval( type, ci->slotLevels[slot] );
+	qboolean		firing = cg.time - pe->slotFlashTime[slot] < interval + 150 && !( cent->currentState.eFlags & EF_DEAD );
+
+	// a step a frame (drawn again in the same frame - a mirror - it does not step)
+	if ( elapsed < 0 || elapsed > 200 ) {
+		elapsed = 0;		// a pause, a new map, a demo jump
+	}
+	pe->slotBarrelTime[slot] = cg.time;
+	if ( elapsed > 0 ) {
+		if ( firing ) {
+			pe->slotBarrelSpeed[slot] += BARREL_SPIN_MAX * elapsed / BARREL_SPIN_UP;
+			if ( pe->slotBarrelSpeed[slot] > BARREL_SPIN_MAX ) {
+				pe->slotBarrelSpeed[slot] = BARREL_SPIN_MAX;
+			}
+		} else {
+			pe->slotBarrelSpeed[slot] -= BARREL_SPIN_MAX * elapsed / BARREL_SPIN_DOWN;
+			if ( pe->slotBarrelSpeed[slot] < 0 ) {
+				pe->slotBarrelSpeed[slot] = 0;
+			}
+		}
+		pe->slotBarrelAngle[slot] = AngleMod( pe->slotBarrelAngle[slot] + pe->slotBarrelSpeed[slot] * elapsed );
+	}
+
+	memset( &barrel, 0, sizeof( barrel ) );
+	VectorCopy( gun->lightingOrigin, barrel.lightingOrigin );
+	barrel.shadowPlane = gun->shadowPlane;
+	barrel.renderfx = gun->renderfx;
+	barrel.hModel = cgs.media.robotWeaponBarrels[type];
+	angles[YAW] = 0;
+	angles[PITCH] = 0;
+	angles[ROLL] = pe->slotBarrelAngle[slot];
+	AnglesToAxis( angles, barrel.axis );
+	CG_PositionRotatedEntityOnTag( &barrel, gun, gun->hModel, "tag_barrel" );
+	CG_AddWeaponWithPowerups( &barrel, cent->currentState.powerups );
+}
+
 void CG_AddRobotWeapons( refEntity_t *parent, centity_t *cent ) {
 	clientInfo_t	*ci = &cgs.clientinfo[cent->currentState.clientNum];
 	refEntity_t		gun, flash;
@@ -1245,6 +1306,9 @@ void CG_AddRobotWeapons( refEntity_t *parent, centity_t *cent ) {
 		gun.hModel = cgs.media.robotWeaponModels[type];
 		CG_PositionEntityOnTag( &gun, parent, parent->hModel, va( "tag_weapon%i", slot + 1 ) );
 		CG_AddWeaponWithPowerups( &gun, cent->currentState.powerups );
+		if ( cgs.media.robotWeaponBarrels[type] ) {
+			CG_AddRobotWeaponBarrel( &gun, cent, slot, type );
+		}
 		// WALKER: only the own living robot (its entity number is the client number); the
 		// corpse left after a death has the same clientNum and kept the labels over it
 		if ( cent->currentState.number == cg.snap->ps.clientNum && !( cent->currentState.eFlags & EF_DEAD ) ) {

@@ -172,6 +172,9 @@ typedef struct {
 
 	// WALKER: shots of the weapons in the robot slots (EV_ROBOT_FIRE)
 	int				slotFlashTime[ROBOT_MAX_SLOTS];
+	float			slotBarrelAngle[ROBOT_MAX_SLOTS];	// WALKER 29.11.2026: spinning barrels (degrees)
+	float			slotBarrelSpeed[ROBOT_MAX_SLOTS];	// degrees a msec
+	int				slotBarrelTime[ROBOT_MAX_SLOTS];	// cg.time of the last spin step
 	vec3_t			lastFireOrigin;		// muzzle of the last shot: tracers start there
 	int				lastFireTime;
 	int				fireSoundDue;		// server time the last shot was due (EV_ROBOT_FIRE time)
@@ -764,6 +767,7 @@ typedef struct {
 	qhandle_t	plasmaBallShader;
 	qhandle_t	shellShader;		// WALKER: cannon shell of a robot
 	qhandle_t	robotWeaponModels[RWEAPON_COUNT];	// WALKER: weapons in the robot slots
+	qhandle_t	robotWeaponBarrels[RWEAPON_COUNT];	// WALKER 29.11.2026: <id>_barrel, spinning on tag_barrel (0: none)
 	sfxHandle_t	robotWeaponSounds[RWEAPON_COUNT];
 	sfxHandle_t	robotWeaponPairSounds[RWEAPON_COUNT];	// two guns of a type together, 0 - none
 	qhandle_t	rocketGlowShader;	// WALKER: light rocket (SHMEL)
