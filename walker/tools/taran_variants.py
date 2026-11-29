@@ -2,7 +2,7 @@
 
 python3 walker/tools/taran_variants.py <папка вывода>
 
-Пишет tank_a_dry.wav, tank_b_heavy.wav, tank_c_whip.wav (22050 Гц, 16 бит, моно).
+Пишет tank_a_dry.wav, tank_b_heavy.wav, tank_c_whip.wav, tank_d_sample.wav (22050 Гц, 16 бит, моно).
 В игру не ставит: выбранный вариант переносится в make_sounds.py (heavy_cannon_shot).
 
 Из чего складывается выстрел танковой пушки (как его собирают для кино):
@@ -131,11 +131,42 @@ def variant_c(generator):
     return shot * np.clip((seconds - t) / 0.2, 0, 1)
 
 
+def variant_d(generator):
+    """D (29.11.2026): по образцу пользователя (cannon-shot.wav, сам образец в игру не идёт).
+
+    Замер образца: шумовой взрыв без тона (частота пика скачет 40-160 Гц), почти вся энергия
+    50-500 Гц, в первые 150 мс пик 100-150 Гц и заметная доля 500-1000 Гц, выше 1 кГц мало;
+    громкость почти ровная первые 0,3 с (плотный, перегруженный звук), к 0,4 с падает втрое,
+    к 0,8 с - в 15 раз, низкий хвост ниже 150 Гц до ~1,2 с. Здесь то же из шума: ядро
+    80-300 Гц с рваной громкостью (взрыв пачками) и слой 70-200 Гц, полка 0,3 с и быстрый
+    спад, толчок 62 Гц и короткий хлопок 1-5 кГц в начале, средние 500-2000 Гц первые
+    ~50 мс, низкий хвост 50-160 Гц, перегруз tanh.
+    """
+    seconds = 1.5
+    t = time(seconds)
+    hold = 0.3
+    # огибающая: полка с лёгким спадом до 0,3 с, затем быстро гаснет
+    shelf = np.where(t < hold, 1 - 0.25 * t / hold, 0.75 * np.exp(-np.maximum(t - hold, 0) / 0.11))
+    shelf *= attack(t, 0.002)
+    choppy = 1 + 0.45 * unit(band(generator.normal(0, 1, len(t)), 0, 25, 2))     # рваные пачки
+    core = band(band(generator.normal(0, 1, len(t)), 80, 300, 2), 0, 600, 4) * shelf * choppy
+    low = band(generator.normal(0, 1, len(t)), 70, 200, 4) * shelf
+    mids = band(generator.normal(0, 1, len(t)), 500, 2000, 2) * attack(t, 0.001) * decay(t, 0.03)
+    punch = pressure_punch(t, 62, 20, 0.05, 2.0)
+    tail = band(generator.normal(0, 1, len(t)), 50, 160, 4) * attack(t - 0.25, 0.1) * decay(t - 0.25, 0.3) * (t > 0.25)
+    crack = band(generator.normal(0, 1, len(t)), 1000, 5000, 2) * attack(t, 0.0003) * decay(t, 0.006)
+    shot = unit(core) * 1.0 + unit(low) * 0.7 + unit(mids) * 0.4 + unit(punch) * 0.25 + unit(tail) * 0.2 + unit(crack) * 0.5
+    shot = np.tanh(unit(shot) * 2.2) / np.tanh(2.2)          # плотный, перегруженный, как образец
+    shot = band(shot, 0, 5000, 2)
+    return shot * np.clip((seconds - t) / 0.3, 0, 1)
+
+
 def main():
     folder = sys.argv[1]
     save(folder, 'tank_a_dry.wav', variant_a(np.random.default_rng(301)))
     save(folder, 'tank_b_heavy.wav', variant_b(np.random.default_rng(302)))
     save(folder, 'tank_c_whip.wav', variant_c(np.random.default_rng(303)))
+    save(folder, 'tank_d_sample.wav', variant_d(np.random.default_rng(304)))
 
 
 if __name__ == '__main__':
