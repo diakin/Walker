@@ -16,7 +16,8 @@ python3 walker/tools/taran_variants.py <папка вывода>
   B - тяжёлый с раскатом: хлопок мягче, толчок 28 Гц, длинный неровный низкий раскат; 1,6 с;
   C - хлёсткий: двойной хлопок (сверхзвуковой снаряд и дульная волна через 12 мс), больше
       средних частот, толчок 40 Гц; 0,6 с. По просьбе толчок втрое дольше (спад 0,27 с
-      вместо 0,09), звук 0,9 с.
+      вместо 0,09), звук 0,9 с. Затем толчок ниже - 40 -> 27 Гц (было 65 -> 40), и шипение
+      газов: шум 2-9 кГц, гаснет за ~0,12 с.
 """
 import os, sys, wave
 import numpy as np
@@ -113,10 +114,12 @@ def variant_c(generator):
     blast = n_wave(seconds, 0.012, 0.005)                    # дульная волна через 12 мс
     crack = band(generator.normal(0, 1, len(t)), 1200, 9000, 2) * attack(t - 0.012, 0.0002) * decay(t - 0.012, 0.01) * (t >= 0.012)
     mids = band(generator.normal(0, 1, len(t)), 300, 1500, 2) * attack(t - 0.012, 0.0005) * decay(t - 0.012, 0.03) * (t >= 0.012)
-    punch = pressure_punch(np.maximum(t - 0.012, 0), 40, 25, 0.27, 3.0) * (t >= 0.012)	# спад 0,27 с (было 0,09)
+    punch = pressure_punch(np.maximum(t - 0.012, 0), 27, 13, 0.27, 3.0) * (t >= 0.012)	# 40 -> 27 Гц (было 65 -> 40), спад 0,27 с
+    # шипение газов: высокочастотный шум 2-9 кГц, гаснет за ~0,12 с (не тон - без металла)
+    hiss = band(generator.normal(0, 1, len(t)), 2000, 9000, 2) * attack(t - 0.012, 0.001) * decay(t - 0.012, 0.12) * (t >= 0.012)
     body = band(generator.normal(0, 1, len(t)), 80, 700, 4) * attack(t - 0.012, 0.001) * decay(t - 0.012, 0.07) * (t >= 0.012)
     shot = (unit(projectile) * 0.45 + unit(blast) * 0.9 + unit(crack) * 0.8 + unit(mids) * 0.6
-        + unit(punch) * 1.0 + unit(body) * 0.6)
+        + unit(punch) * 1.0 + unit(body) * 0.6 + unit(hiss) * 0.35)
     return shot * np.clip((seconds - t) / 0.2, 0, 1)
 
 
