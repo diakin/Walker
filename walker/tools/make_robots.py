@@ -970,7 +970,10 @@ def strizh():
     box(pelvis, 'dark', (0, 0, 3.4), (7, 8, 1.6), bevel=0.4)
     cylinder(pelvis, 'dark', (0, 0, 2), (0, 0, 4.5), 3.2, 12)
     box(pelvis, 'paint', (3.6, 0, -0.5), (2.5, 10, 4), bevel=0.8)
-    spec = dict(hip_z=2.0, hip_y=8.5, torso_z=4.0, thigh=18.0, shin=17.0, ankle_height=3.2, knee_forward=False,
+    # torso_z 1.0 (29.11.2026, было 4.0): низ корпуса (z 1.4..2.5 над tag_torso) висел над тазом и
+    # цилиндрами бёдер (верх 4.5 и 3.4 над тазом) с просветом 2..3 - в ангаре спереди корпус не
+    # соединялся с ногами. Теперь кольцо таза входит в днище, корпус лежит на цилиндрах бёдер.
+    spec = dict(hip_z=2.0, hip_y=8.5, torso_z=1.0, thigh=18.0, shin=17.0, ankle_height=3.2, knee_forward=False,
                 lift=7.0, bob=1.2, sway=0.03, crouch=5.0,
                 pelvis_part=pelvis, thigh_part=thigh, shin_part=shin, foot_part=foot)
     if STRIZH_DETAILS:
