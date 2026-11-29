@@ -67,6 +67,12 @@ class Part:
     def triangles(self):
         return sum(len(self.arrays(material)[3]) for material in self.groups)
 
+    def merge(self, other):
+        """добавить треугольники другой сетки (в тех же координатах)."""
+        for material in other.groups:
+            positions, normals, uvs, faces = other.arrays(material)
+            self.add(material, positions, normals, uvs, faces)
+
 
 def planar_uv(points, normal, scale=1 / 32.0):
     axis = int(np.argmax(np.abs(normal)))
@@ -433,10 +439,15 @@ class Legs:
                     Node(f'detail_{key.split("_")[0]}_{name}', (0, 0, 0), spec[key](sign), joint)
             # гидроцилиндр голеностопа (STRIZH, 29.11.2026): корпус - узел голени на пальце,
             # шток - узел стопы на проушине пятки; в каждом кадре оба смотрят друг на друга
-            for index, actuator in enumerate(spec.get('ankle_actuators', ())):
-                barrel = Node(f'actuator_barrel_{name}{index}', actuator['pin'], actuator['barrel'], knee)
-                rod = Node(f'actuator_rod_{name}{index}', actuator['eye'], actuator['rod'], ankle)
-                self.actuators.append((ankle, barrel, rod))
+            # joint_actuators (MOLOT): цилиндры колена (корпус на бедре, шток на голени) и
+            # голеностопа; stroke - размах расстояния палец - проушина, для проверки
+            actuators = [dict(actuator, joint='ankle', stroke=spec.get('actuator_stroke'))
+                         for actuator in spec.get('ankle_actuators', ())] + list(spec.get('joint_actuators', ()))
+            for index, actuator in enumerate(actuators):
+                parent, child = (hip, knee) if actuator['joint'] == 'knee' else (knee, ankle)
+                barrel = Node(f'actuator_barrel_{name}{index}', actuator['pin'], actuator['barrel'], parent)
+                rod = Node(f'actuator_rod_{name}{index}', actuator['eye'], actuator['rod'], child)
+                self.actuators.append((child, barrel, rod, actuator.get('stroke')))
             self.legs.append((hip, knee, ankle, sign))
 
     def pose(self, pelvis_offset, pelvis_rotation, feet, foot_pitch=(0.0, 0.0)):
@@ -448,8 +459,8 @@ class Legs:
             keys[id(hip)] = (hip.translation, pitch(thigh_angle))
             keys[id(knee)] = (knee.translation, pitch(shin_angle - thigh_angle))
             keys[id(ankle)] = (ankle.translation, pitch(-shin_angle + toe))
-        for ankle, barrel, rod in self.actuators:
-            keys[id(barrel)], keys[id(rod)] = actuator_keys(ankle.translation, keys[id(ankle)][1], barrel.translation, rod.translation)
+        for child, barrel, rod, _ in self.actuators:
+            keys[id(barrel)], keys[id(rod)] = actuator_keys(child.translation, keys[id(child)][1], barrel.translation, rod.translation)
         return keys
 
     def record(self, name, poses):
@@ -473,7 +484,7 @@ def actuator_keys(ankle_offset, ankle_rotation, pin, eye):
     return (pin, barrel), (eye, rod)
 
 
-def actuator_parts(pin, eye, ankle_offset, angles=(-1.1, 1.1), distances=None):
+def actuator_parts(pin, eye, ankle_offset, angles=(-1.1, 1.1), distances=None, thickness=1.0):
     """корпус и шток гидроцилиндра по размаху расстояния палец - проушина при поворотах стопы
     в пределах angles (радианы): корпус не доходит до проушины при самом коротком, шток не
     выходит из корпуса при самом длинном и не высовывается за палец."""
@@ -487,16 +498,16 @@ def actuator_parts(pin, eye, ankle_offset, angles=(-1.1, 1.1), distances=None):
     # парой бок о бок, как на образцах механизмов с обратным коленом: корпус с оранжевым
     # воротником у пальца, шток с воротником у проушины
     barrel = Part()
-    cylinder(barrel, 'dark', (0, -0.42, 0), (0, 0.42, 0), 0.42, 12)                   # втулка пальца
-    cylinder(barrel, 'accent', (0, 0, -0.3), (0, 0, -1.1), 0.52, 16)                 # воротник
-    cylinder(barrel, 'metal', (0, 0, -1.1), (0, 0, -barrel_end + 0.35), 0.58, 16)    # корпус
-    cylinder(barrel, 'dark', (0, 0, -barrel_end + 0.35), (0, 0, -barrel_end), 0.66, 16)   # гайка сальника
+    cylinder(barrel, 'dark', (0, -0.42 * thickness, 0), (0, 0.42 * thickness, 0), 0.42 * thickness, 12)                   # втулка пальца
+    cylinder(barrel, 'accent', (0, 0, -0.3), (0, 0, -1.1), 0.52 * thickness, 16)                 # воротник
+    cylinder(barrel, 'metal', (0, 0, -1.1), (0, 0, -barrel_end + 0.35), 0.58 * thickness, 16)    # корпус
+    cylinder(barrel, 'dark', (0, 0, -barrel_end + 0.35), (0, 0, -barrel_end), 0.66 * thickness, 16)   # гайка сальника
     for z_value in (-1.5, -barrel_end + 0.7):
-        cylinder(barrel, 'dark', (0, 0, z_value), (0, 0, z_value - 0.16), 0.64, 16)      # пояса
+        cylinder(barrel, 'dark', (0, 0, z_value), (0, 0, z_value - 0.16), 0.64 * thickness, 16)      # пояса
     rod = Part()
-    cylinder(rod, 'dark', (0, -0.4, 0), (0, 0.4, 0), 0.38, 12)                      # проушина
-    cylinder(rod, 'accent', (0, 0, 0.25), (0, 0, 0.85), 0.36, 12)
-    cylinder(rod, 'chrome', (0, 0, 0.85), (0, 0, rod_length), 0.26, rod_shader.ROD_MIN_SIDES)
+    cylinder(rod, 'dark', (0, -0.4 * thickness, 0), (0, 0.4 * thickness, 0), 0.38 * thickness, 12)                      # проушина
+    cylinder(rod, 'accent', (0, 0, 0.25), (0, 0, 0.85), 0.36 * thickness, 12)
+    cylinder(rod, 'chrome', (0, 0, 0.85), (0, 0, rod_length), 0.26 * thickness, rod_shader.ROD_MIN_SIDES)
     return barrel, rod, (shortest, longest, barrel_end, rod_length)
 
 
@@ -655,6 +666,35 @@ STRIZH_SHIN_PLATE = [(1.7, -1.4), (2.6, -2.6), (3.15, -4.6), (3.05, -7.0), (2.6,
 STRIZH_ANKLE_PIN = (-3.2, 0.0, -1.0)     # палец гидроцилиндра голеностопа на голени (у колена)
 STRIZH_ANKLE_EYE = (-2.9, 0.0, -0.3)     # проушина на пятке
 STRIZH_ANKLE_STROKE = (8.54, 12.95)      # расстояние палец - проушина во всех анимациях обеих ног (замер 29.11.2026: 8.54-12.88)
+
+# MOLOT (29.11.2026): проработка по методике (DEVELOPMENT.md, этап 2), molot_details()
+MOLOT_DETAILS = True
+MOLOT_HEAD_TAG = (-4.0, 5.5, 19.2)       # датчик-прожектор на заднем слое брони крыши слева
+# контуры ног в плоскости XZ узла (против часовой; бедро - от оси бедра до колена на -15,
+# голень - от колена до лодыжки на -15; колено вперёд)
+MOLOT_THIGH_OUTLINE = (arc_points((0, 0), 4.3, 10, 170, 9)
+                       + [(-4.4, -2.0), (-4.6, -5.0), (-4.3, -8.5), (-3.8, -11.5)]
+                       + arc_points((0, -15), 3.6, 200, 340, 6)
+                       + [(3.9, -12.0), (4.7, -9.0), (5.0, -5.5), (4.8, -2.2)])
+MOLOT_THIGH_PLATE = [(4.4, -2.6), (4.6, -6.0), (4.4, -9.0), (3.8, -11.8), (4.5, -12.5), (5.4, -10.5), (5.8, -7.5),
+                     (5.5, -4.5), (4.6, -1.8)]
+MOLOT_SHIN_OUTLINE = (arc_points((0, 0), 3.3, 15, 165, 7)
+                      + [(-3.4, -2.5), (-3.0, -6.0), (-2.3, -9.0), (-2.0, -11.5)]
+                      + arc_points((0, -15), 2.9, 200, 340, 6)
+                      + [(2.4, -11.8), (2.6, -8.5), (3.0, -5.0), (3.3, -2.0)])
+MOLOT_KNEE_CAP = [(2.6, 2.6), (3.4, 0.2), (3.0, -3.2), (4.0, -4.6), (5.5, -1.8), (5.6, 1.2), (4.4, 3.6)]
+MOLOT_SHIN_PLATE = [(3.0, -4.8), (2.8, -8.0), (2.5, -11.0), (2.2, -13.2), (3.0, -13.8), (4.3, -11.5), (4.6, -8.0), (4.4, -5.4)]
+# гидроцилиндры колена по обеим сторонам ноги (y +-5.2, снаружи колпаков осей): корпус на
+# пальце сбоку бедра, шток на пальце сбоку голени. Места - перебор по всем анимациям
+# (29.11.2026): ход 9.55-16.82 обеих ног (с запасом). За бедром (первый вариант) цилиндры в стойке
+# прятались между бедром и голенью. Голеностоп без цилиндров: стопа поворачивается
+# относительно голени на 158 градусов, ни одно место не дало хода, при котором шток
+# остаётся в корпусе.
+MOLOT_KNEE_PIN = (0.0, 0.0, -3.0)
+MOLOT_KNEE_EYE = (2.0, 0.0, -5.0)
+MOLOT_KNEE_STROKE = (9.5, 16.9)
+MOLOT_ACTUATOR_Y = 5.2          # толстые цилиндры проходят снаружи колпаков оси колена (до 3.92)
+MOLOT_ACTUATOR_THICKNESS = 1.6  # толще, чем у STRIZH: тяжёлый робот
 
 
 def petals(part, material, centre, x_start, x_end, radius_start, radius_end, count=8, thickness=0.22,
@@ -1373,12 +1413,270 @@ def strizh():
 
 # ================================================================ MOLOT
 
+def molot_details():
+    """детали MOLOT (29.11.2026): кабина со стеклом по центру крыши, силовой блок на корме
+    (радиатор, выхлопные трубы с кожухами, габариты, люк), накладная броня с болтами, следы
+    попаданий на щите, погон оружия, проушины, скобы и поручень, ящик ЗИП, горловина топлива,
+    фары, дымовые гранатомёты; голова - датчик с прожектором и антенной."""
+    body = Part()
+    # ---- кабина на крыше по центру: стенки, крыша, лобовое стекло со стойкой, боковые щели
+    for sign in (1, -1):
+        hull(body, 'paint', [(1.5, sign * 4.4, 18.0), (11.6, sign * 4.0, 18.0), (1.5, sign * 4.4, 22.8), (8.9, sign * 3.8, 22.6),
+                             (1.5, sign * 3.7, 18.0), (11.2, sign * 3.4, 18.0), (1.5, sign * 3.7, 22.8), (8.7, sign * 3.2, 22.6)])
+        hull(body, 'canopy', [(4.0, sign * 4.45, 20.4), (8.6, sign * 4.15, 20.4), (4.0, sign * 4.45, 21.6), (8.3, sign * 4.05, 21.5),
+                              (4.0, sign * 4.3, 20.4), (8.6, sign * 4.0, 20.4), (4.0, sign * 4.3, 21.6), (8.3, sign * 3.9, 21.5)])
+        box(body, 'dark', (6.3, sign * 4.55, 20.15), (5.0, 0.25, 0.2))                       # козырёк щели
+    hull(body, 'paint', [(1.2, -4.5, 22.6), (1.2, 4.5, 22.6), (9.0, -3.9, 22.4), (9.0, 3.9, 22.4),
+                         (1.2, -4.5, 23.4), (1.2, 4.5, 23.4), (8.6, -3.8, 23.2), (8.6, 3.8, 23.2)])      # крыша
+    hull(body, 'paint', [(1.0, -4.4, 18.0), (1.0, 4.4, 18.0), (1.0, -4.4, 22.8), (1.0, 4.4, 22.8),
+                         (1.7, -4.2, 18.0), (1.7, 4.2, 18.0), (1.7, -4.2, 22.8), (1.7, 4.2, 22.8)])      # задняя стенка
+    windshield = [(8.85, -3.5, 22.5), (11.5, -3.7, 18.6), (11.5, 3.7, 18.6), (8.85, 3.5, 22.5)]
+    hull(body, 'canopy', [tuple(point) for point in windshield] + [(x - 0.14, y, z - 0.04) for x, y, z in windshield])
+    for first, second in ((windshield[0], windshield[1]), (windshield[3], windshield[2]), (windshield[0], windshield[3]),
+                          (windshield[1], windshield[2])):
+        cylinder(body, 'metal', first, second, 0.26, 8)
+    cylinder(body, 'metal', (11.5, 0, 18.6), (8.85, 0, 22.5), 0.2, 8)                               # средняя стойка
+    box(body, 'dark', (6.3, 0, 18.15), (9.6, 7.6, 0.3))                                               # пол
+    # кресло, ручки, приборная доска с экранами, боковые пульты, потолочная панель
+    box(body, 'dark', (4.6, 0, 18.85), (2.0, 1.8, 1.1), bevel=0.15)
+    box(body, 'seat', (4.75, 0, 19.6), (2.1, 2.1, 0.45), bevel=0.15)
+    hull(body, 'seat', [(3.4, -1.05, 19.7), (3.4, 1.05, 19.7), (3.0, -0.95, 22.3), (3.0, 0.95, 22.3),
+                        (3.95, -1.05, 19.8), (3.95, 1.05, 19.8), (3.5, -0.95, 22.3), (3.5, 0.95, 22.3)])
+    box(body, 'seat', (3.1, 0, 22.55), (0.55, 1.3, 0.7), bevel=0.15)
+    for sign in (1, -1):
+        box(body, 'dark', (5.0, sign * 1.45, 20.3), (1.9, 0.4, 0.3), bevel=0.08)
+        cylinder(body, 'dark', (5.6, sign * 1.45, 20.45), (5.75, sign * 1.45, 21.2), 0.12, 8)
+        box(body, 'blink_red' if sign > 0 else 'blink_green', (5.8, sign * 1.45, 21.3), (0.14, 0.14, 0.08))
+        hull(body, 'accent', [(3.3, sign * 0.55, 22.2), (3.35, sign * 0.4, 22.2), (4.85, sign * 0.35, 19.85), (4.85, sign * 0.5, 19.85),
+                              (3.4, sign * 0.55, 22.2), (4.95, sign * 0.45, 19.85)])
+        box(body, 'dark', (6.6, sign * 3.2, 19.2), (3.6, 0.9, 1.4), bevel=0.12)
+        for index in range(4):
+            material = ('blink_amber', 'blink_blue', 'blink_green', 'blink_red')[(index + (sign > 0)) % 4]
+            box(body, material, (5.6 + index * 0.65, sign * 2.85, 19.95), (0.18, 0.12, 0.08))
+    hull(body, 'dark', [(8.0, -3.2, 18.3), (8.0, 3.2, 18.3), (8.7, -3.0, 20.0), (8.7, 3.0, 20.0),
+                        (10.6, -3.4, 18.3), (10.6, 3.4, 18.3), (10.0, -3.2, 19.3), (10.0, 3.2, 19.3)])
+    for sign in (1, -1):
+        hull(body, 'screen', [(8.3, sign * 0.45, 19.0), (8.3, sign * 2.3, 19.0), (8.6, sign * 0.45, 19.75), (8.6, sign * 2.3, 19.75),
+                              (8.36, sign * 0.45, 18.98), (8.36, sign * 2.3, 18.98), (8.66, sign * 0.45, 19.73), (8.66, sign * 2.3, 19.73)])
+    for index, material in enumerate(('blink_green', 'blink_amber', 'blink_red', 'blink_blue', 'blink_green', 'blink_amber', 'blink_red')):
+        box(body, material, (8.15, -1.5 + index * 0.5, 18.65), (0.1, 0.16, 0.12))
+    box(body, 'dark', (5.5, 0, 22.45), (2.6, 2.8, 0.25), bevel=0.06)
+    for index, material in enumerate(('blink_blue', 'blink_red', 'blink_amber')):
+        box(body, material, (5.5 + (index - 1) * 0.6, 0.0, 22.3), (0.15, 0.15, 0.06))
+    # ---- лобовая плита: накладные листы с болтами по обе стороны полосы, фары внизу
+    for sign in (1, -1):
+        corners = [(14.0, sign * 1.5, 13.6), (14.0, sign * 9.2, 13.6), (15.7, sign * 9.6, 9.6), (15.7, sign * 1.5, 9.6)]
+        plate(body, 'paint', corners, 0.45, (0.85, 0, 0.53), 0.3)
+        for y_value in (2.2, 5.2, 8.4):
+            for x_value, z_value in ((14.35, 13.0), (15.6, 10.2)):
+                bolt(body, (x_value + 0.38, sign * y_value, z_value + 0.24), (0.85, 0, 0.53), 0.2, 0.16)
+        headlight(body, (15.3, sign * 7.0, 6.8), (1, 0, 0), 1.2)
+        box(body, 'dark', (16.5, sign * 7.0, 8.35), (1.6, 2.5, 0.22))                      # козырёк фары
+    # ---- наплечники: накладные листы спереди и снаружи, болты
+    for sign in (1, -1):
+        plate(body, 'paint', [(-6.0, sign * 20.3, 8.5), (6.0, sign * 20.3, 8.5), (5.6, sign * 20.0, 16.6), (-5.6, sign * 20.0, 16.6)],
+              0.5, (0, sign, 0.05), 0.3) if sign < 0 else None
+        for x_value in (-5.0, 0.0, 5.0):
+            bolt(body, (x_value, sign * 15.0, 18.05), (0, 0, 1), 0.2, 0.15) if sign > 0 else None
+    for x_value in (-4.6, 4.6):
+        for z_value in (9.2, 15.8):
+            bolt(body, (x_value, -20.85, z_value), (0, -1, 0), 0.2, 0.16)
+    # ---- щит: второй слой и следы попаданий (вмятины с оплавленной кромкой)
+    hull(body, 'paint', [(-3.5, 23.0, 5.0), (6.5, 23.0, 5.0), (-3.5, 23.0, 12.6), (5.5, 23.0, 12.0),
+                         (-3.2, 23.6, 5.3), (6.2, 23.6, 5.3), (-3.2, 23.6, 12.3), (5.2, 23.6, 11.7)])
+    for x_value, z_value, radius in ((-1.8, 11.0, 0.75), (3.8, 6.4, 0.95), (0.8, 8.0, 0.55), (6.8, 13.2, 0.6), (-4.6, 4.2, 0.7)):
+        surface = 23.62 if (-3.2 <= x_value <= 6.0 and 5.3 <= z_value <= 12.0) else 23.02
+        torus(body, 'metal', (x_value, surface, z_value), (0, 1, 0), radius, radius * 0.28, 14, 6)
+        lathe(body, 'dark', (x_value, surface + 0.05, z_value), (0, -1, 0),
+              [(0.0, radius * 0.85), (radius * 0.25, radius * 0.6), (radius * 0.4, 0.0)], 12, inward=True)
+    for x_value in (-2.6, 1.6, 5.4):
+        for z_value in (5.9, 11.6):
+            bolt(body, (x_value, 23.65, z_value), (0, 1, 0), 0.18, 0.14)
+    # ---- погон оружия: кольцо с болтами и зубчатый венец
+    lathe(body, 'metal', (0, -16, 17.95), (0, 0, 1), [(0.0, 6.2), (0.5, 6.2), (0.7, 5.9), (0.7, 5.2)], 32, smooth=False)
+    for index in range(16):
+        angle = 2 * math.pi * index / 16
+        bolt(body, (5.75 * math.cos(angle), -16 + 5.75 * math.sin(angle), 18.68), (0, 0, 1), 0.17, 0.14)
+    for index in range(36):
+        angle = 2 * math.pi * index / 36
+        box(body, 'dark', (5.3 * math.cos(angle), -16 + 5.3 * math.sin(angle), 20.0), (0.35, 0.35, 0.9))
+    # ---- корма: силовой блок - радиатор в раме, трубы с кожухами, габариты, люк
+    hull(body, 'dark', [(-19.0, -8.6, 4.6), (-19.0, 8.6, 4.6), (-19.0, -8.6, 13.4), (-19.0, 8.6, 13.4),
+                        (-19.6, -8.6, 4.6), (-19.6, 8.6, 4.6), (-19.6, -8.6, 13.4), (-19.6, 8.6, 13.4)])      # рама
+    for index in range(10):
+        z_value = 5.3 + index * 0.82
+        hull(body, 'metal', [(-19.5, -7.9, z_value), (-19.5, 7.9, z_value), (-19.9, -7.9, z_value + 0.45),
+                             (-19.9, 7.9, z_value + 0.45), (-19.4, -7.9, z_value + 0.12), (-19.4, 7.9, z_value + 0.12)])
+    for y_value in (-2.65, 2.65):
+        box(body, 'dark', (-19.75, y_value, 9.0), (0.5, 0.4, 8.6))                           # перегородки
+    for sign in (1, -1):
+        for z_value in (5.0, 13.0):
+            bolt(body, (-19.65, sign * 8.1, z_value), (-1, 0, 0), 0.18, 0.14)
+        # выхлопная труба: фланец, труба, кожух с прорезями и бандажами, срез - раскалённый
+        base = (-16.5, sign * 6.5, 18.0)
+        lathe(body, 'metal', base, (0, 0, 1), [(0.0, 3.0), (0.5, 3.0), (0.65, 2.5), (0.65, 2.1)], 20, smooth=False)
+        for index in range(6):
+            angle = 2 * math.pi * index / 6
+            bolt(body, (base[0] + 2.65 * math.cos(angle), base[1] + 2.65 * math.sin(angle), 18.55), (0, 0, 1), 0.14, 0.12)
+        cylinder(body, 'dark', (base[0], base[1], 18.6), (base[0], base[1], 26.0), 1.9, 18)
+        lathe(body, 'dark', (base[0], base[1], 26.0), (0, 0, 1), [(0.0, 1.9), (0.3, 2.05), (0.3, 1.55), (-1.5, 1.55)], 18,
+              smooth=False, inward=False)
+        lathe(body, 'engine_glow', (base[0], base[1], 25.0), (0, 0, 1), [(1.3, 1.55), (0.0, 1.0)], 18, inward=True)
+        for index in range(8):
+            angle = 2 * math.pi * (index + 0.5) / 8
+            start = np.array([base[0] + 2.35 * math.cos(angle), base[1] + 2.35 * math.sin(angle), 19.4])
+            box(body, 'metal', tuple(start + np.array([0, 0, 2.6])), (0.55 if abs(math.cos(angle)) < 0.7 else 0.25,
+                                                                        0.25 if abs(math.cos(angle)) < 0.7 else 0.55, 5.2))
+        for z_value in (19.4, 22.0, 24.6):
+            torus(body, 'metal', (base[0], base[1], z_value), (0, 0, 1), 2.35, 0.2, 20, 6)
+        # габарит и задняя фара
+        box(body, 'dark', (-19.2, sign * 9.0, 15.8), (0.7, 1.6, 1.0), bevel=0.15)
+        box(body, 'indicator_red', (-19.5, sign * 9.0, 15.8), (0.12, 1.2, 0.7))
+        box(body, 'canopy', (-19.62, sign * 9.0, 15.8), (0.14, 1.35, 0.85))
+    # люк обслуживания над радиатором: лист, петли, замок
+    plate(body, 'paint', [(-19.05, -3.6, 14.0), (-19.05, 3.6, 14.0), (-18.95, 3.6, 17.4), (-18.95, -3.6, 17.4)], 0.25, (-1, 0, 0), 0.15)
+    for y_value in (-2.4, 2.4):
+        cylinder(body, 'metal', (-19.4, y_value - 0.6, 17.3), (-19.4, y_value + 0.6, 17.3), 0.22, 8)
+    box(body, 'accent', (-19.35, 0, 14.5), (0.3, 1.2, 0.5), bevel=0.06)
+    # ---- горловина топлива на корме справа сверху (жёлтая крышка), ящик ЗИП справа
+    lathe(body, 'dark', (-13.5, -8.0, 18.0), (0, 0, 1), [(0.0, 1.0), (0.6, 1.0), (0.6, 1.2), (0.78, 1.2), (0.78, 0.0)], 16, smooth=False)
+    lathe(body, 'accent', (-13.5, -8.0, 18.78), (0, 0, 1), [(0.0, 1.05), (0.25, 1.05), (0.33, 0.9), (0.33, 0.0)], 16, smooth=False)
+    box(body, 'dark', (-13.5, -8.0, 19.2), (1.4, 0.25, 0.5))
+    box(body, 'paint', (-15.5, -10.9, 9.0), (4.2, 1.6, 3.4), bevel=0.3)
+    for x_value in (-16.8, -14.2):
+        box(body, 'accent', (x_value, -11.75, 9.6), (0.55, 0.15, 1.0))
+    # ---- проушины для крана на крыше, скобы и поручень на левом борту ранца
+    for x_value, y_value in ((5.2, 8.6), (5.2, -8.6), (-10.4, 8.8), (-10.4, -8.8)):
+        box(body, 'metal', (x_value, y_value, 18.15), (1.8, 1.3, 0.5), bevel=0.15)
+        box(body, 'dark', (x_value, y_value, 18.5), (0.6, 0.5, 0.35), bevel=0.08)
+        torus(body, 'metal', (x_value, y_value, 19.35), (0, 1, 0), 0.78, 0.25, 16, 8)
+        for dx in (-0.65, 0.65):
+            bolt(body, (x_value + dx, y_value, 18.42), (0, 0, 1), 0.13, 0.1)
+    for index, z_value in enumerate((6.0, 9.0, 12.0, 15.0)):
+        rung(body, 'accent', -16.0, 10.05, z_value, 1)
+    cylinder(body, 'accent', (-11.0, 10.6, 19.6), (0.6, 10.6, 19.6), 0.24, 8)
+    for x_value in (-11.0, -5.2, 0.6):
+        cylinder(body, 'accent', (x_value, 10.5, 18.0), (x_value, 10.6, 19.6), 0.2, 8, caps=False)
+    # ---- дымовые гранатомёты на наплечниках спереди: 2 x 3 трубки
+    for sign in (1, -1):
+        box(body, 'dark', (6.9, sign * 13.4, 18.4), (1.6, 4.2, 0.9), bevel=0.2)
+        for y_value in (12.1, 13.4, 14.7):
+            start = np.array([6.6, sign * y_value, 18.7])
+            end = np.array([8.4, sign * y_value, 20.0])
+            cylinder(body, 'dark', start, end, 0.5, 10, caps=False)
+            lathe(body, 'dark', end, end - start, [(0.0, 0.5), (0.0, 0.33), (-0.3, 0.33), (-0.3, 0.0)], 10, smooth=False)
+    # ---- болты по стыку корпуса и ранца
+    for sign in (1, -1):
+        for z_value in (6.0, 9.5, 13.0, 16.5):
+            bolt(body, (-12.6, sign * 10.25, z_value), (0, sign, 0), 0.18, 0.14)
+
+    head = Part()
+    # датчик на крыше: короб на поворотной тумбе, объектив, прожектор на вилке, антенна
+    cylinder(head, 'dark', (0, 0, 0), (0, 0, 0.8), 1.6, 16)
+    box(head, 'paint', (0.2, 0, 1.9), (3.4, 2.6, 2.0), bevel=0.35)
+    lathe(head, 'dark', (1.9, 0.5, 2.1), (1, 0, 0), [(0.0, 0.7), (0.4, 0.7), (0.4, 0.5)], 14, smooth=False)
+    lathe(head, 'canopy', (2.3, 0.5, 2.1), (1, 0, 0), [(0.0, 0.5), (0.1, 0.35), (0.14, 0.0)], 14)
+    box(head, 'glow', (1.95, -0.7, 2.5), (0.12, 0.6, 0.25))
+    for sign in (1, -1):
+        hull(head, 'metal', [(-0.1, sign * 1.45, 2.4), (0.7, sign * 1.45, 2.4), (0.3, sign * 1.45, 3.6),
+                             (-0.1, sign * 1.3, 2.4), (0.7, sign * 1.3, 2.4), (0.3, sign * 1.3, 3.6)])
+    cylinder(head, 'metal', (0.3, -1.5, 3.3), (0.3, 1.5, 3.3), 0.14, 8)
+    headlight(head, (-0.2, 0, 3.3), (1, 0, 0), 0.7)
+    cylinder(head, 'dark', (-1.2, -0.9, 2.9), (-1.2, -0.9, 8.5), 0.12, 6, caps=False)
+    box(head, 'glow', (-1.2, -0.9, 8.6), (0.25, 0.25, 0.25))
+    for x_value, y_value in ((-1.1, 1.0), (1.4, -1.0)):
+        bolt(head, (x_value, y_value, 2.92), (0, 0, 1), 0.12, 0.1)
+    return body, head
+
+
+def molot_leg_details():
+    """болты, колпаки осей, отбойники ступней MOLOT: функции (sign) -> Part."""
+    def thigh_detail(sign):
+        part = Part()
+        lathe(part, 'metal', (0, -4.4 * sign, 0), (0, -sign, 0), [(0.0, 3.0), (0.25, 3.0), (0.42, 2.5), (0.55, 1.5), (0.6, 0.0)], 24)
+        for index in range(10):
+            angle = 2 * math.pi * index / 10
+            bolt(part, (2.2 * math.cos(angle), -4.85 * sign, 2.2 * math.sin(angle)), (0, -sign, 0), 0.17, 0.13)
+        face = (0.6 + 2.8 + 0.05) * sign
+        for x_value, z_value in ((3.2, -3.0), (2.8, -11.0), (-3.2, -3.4), (-2.7, -10.6)):
+            bolt(part, (x_value, face, z_value), (0, sign, 0), 0.2, 0.15)
+        for z_value in (-4.0, -7.5, -11.0):
+            bolt(part, (5.55, 0.6 * sign + 1.6, z_value), (1, 0, 0), 0.16, 0.12)
+            bolt(part, (5.55, 0.6 * sign - 1.6, z_value), (1, 0, 0), 0.16, 0.12)
+        # пальцы гидроцилиндров колена по обеим сторонам бедра: бобышка на грани, ось, шайба
+        for side in (1, -1):
+            face = 0.6 * sign + 2.8 * side
+            reach = MOLOT_ACTUATOR_Y * side
+            pin = (MOLOT_KNEE_PIN[0], 0, MOLOT_KNEE_PIN[2])
+            cylinder(part, 'metal', (pin[0], face, pin[2]), (pin[0], face + 0.5 * side, pin[2]), 1.0, 14)
+            cylinder(part, 'dark', (pin[0], face, pin[2]), (pin[0], reach + 0.9 * side, pin[2]), 0.45, 10)
+            cylinder(part, 'metal', (pin[0], reach + 0.7 * side, pin[2]), (pin[0], reach + 0.9 * side, pin[2]), 0.8, 10)
+        return part
+
+    def shin_detail(sign):
+        part = Part()
+        for end in (1, -1):
+            lathe(part, 'metal', (0, 3.4 * end, 0), (0, end, 0), [(0.0, 2.7), (0.22, 2.7), (0.36, 2.2), (0.48, 1.2), (0.52, 0.0)], 24)
+            for index in range(8):
+                angle = 2 * math.pi * index / 8
+                bolt(part, (1.95 * math.cos(angle), 3.75 * end, 1.95 * math.sin(angle)), (0, end, 0), 0.15, 0.11)
+        for z_value in (-6.0, -9.0, -12.0):
+            bolt(part, (4.35, 2.95, z_value), (0, 1, 0), 0.15, 0.11)
+            bolt(part, (4.35, -2.95, z_value), (0, -1, 0), 0.15, 0.11)
+        # пальцы штоков цилиндров колена по бокам голени
+        for side in (1, -1):
+            eye = (MOLOT_KNEE_EYE[0], 0, MOLOT_KNEE_EYE[2])
+            cylinder(part, 'metal', (eye[0], 2.5 * side, eye[2]), (eye[0], 3.0 * side, eye[2]), 0.9, 14)
+            cylinder(part, 'dark', (eye[0], 2.5 * side, eye[2]), (eye[0], (MOLOT_ACTUATOR_Y + 0.85) * side, eye[2]), 0.42, 10)
+            cylinder(part, 'metal', (eye[0], (MOLOT_ACTUATOR_Y + 0.66) * side, eye[2]), (eye[0], (MOLOT_ACTUATOR_Y + 0.85) * side, eye[2]),
+                     0.75, 10)
+        return part
+
+    def foot_detail(sign):
+        part = Part()
+        box(part, 'dark', (6.8, 0, -1.6), (1.4, 8.6, 1.6), bevel=0.3)            # отбойник носка
+        box(part, 'dark', (-4.6, 0, -1.4), (1.2, 7.4, 1.4), bevel=0.3)           # отбойник пятки
+        for y_value in (-3.4, -1.1, 1.1, 3.4):
+            bolt(part, (7.55, y_value, -1.6), (1, 0, 0), 0.15, 0.12)
+        for end in (1, -1):
+            lathe(part, 'metal', (0, 3.25 * end, 0), (0, end, 0), [(0.0, 2.3), (0.2, 2.3), (0.32, 1.8), (0.4, 0.0)], 20)
+        for x_value in (-2.5, 4.0):
+            for y_value in (-3.6, 3.6):
+                bolt(part, (x_value, y_value, 0.05), (0, 0, 1), 0.18, 0.14)
+        return part
+
+    return thigh_detail, shin_detail, foot_detail
+
+
+def molot_actuators(spec):
+    """гидроцилиндры ног MOLOT: пара на колено по бокам ноги (корпус на бедре, шток на голени)."""
+    actuators = []
+    for joint, pin, eye, stroke, offset in (('knee', MOLOT_KNEE_PIN, MOLOT_KNEE_EYE, MOLOT_KNEE_STROKE, (0, 0, -spec['thigh'])),):
+        for y_value in (-MOLOT_ACTUATOR_Y, MOLOT_ACTUATOR_Y):
+            pin_point = (pin[0], y_value, pin[2])
+            eye_point = (eye[0], y_value, eye[2])
+            barrel, rod, _ = actuator_parts(pin_point, eye_point, offset, distances=stroke, thickness=MOLOT_ACTUATOR_THICKNESS)
+            actuators.append(dict(joint=joint, pin=pin_point, eye=eye_point, barrel=barrel, rod=rod, stroke=stroke))
+    return actuators
+
+
 def molot():
     """тяжёлый штурмовик: широкий корпус со слоями брони, наплечники, короткие толстые ноги
-    коленом вперёд, широкие ступни; тяжёлый слот на правом плече."""
+    коленом вперёд, широкие ступни; тяжёлый слот на правом плече.
+    29.11.2026 (MOLOT_DETAILS): проработка как у STRIZH - фигурные ноги с гидроцилиндрами,
+    кабина со стеклом по центру крыши, силовой блок на корме, многослойная броня, детали
+    с назначением (molot_details)."""
 
     def thigh(sign):
         part = Part()
+        if MOLOT_DETAILS:
+            # ось бедра r 3.4 (было 5), бедро - плита по контуру толщиной 5.6
+            cylinder(part, 'metal', (0, -3.6 * sign, 0), (0, 4.2 * sign, 0), 3.4, 18)
+            cylinder(part, 'dark', (0, -4.4 * sign, 0), (0, -3.6 * sign, 0), 2.4, 14)
+            outline_plate(part, 'paint', MOLOT_THIGH_OUTLINE, *sorted((0.6 * sign - 2.8, 0.6 * sign + 2.8)), bevel=0.6)
+            outline_plate(part, 'paint', MOLOT_THIGH_PLATE, *sorted((0.6 * sign - 2.2, 0.6 * sign + 2.2)), bevel=0.4)
+            box(part, 'accent', (4.95, 0.6 * sign, -7.0), (0.6, 3.6, 4.8), bevel=0.2)
+            return part
         cylinder(part, 'metal', (0, -4.8 * sign, 0), (0, 5.2 * sign, 0), 5.0, 14)
         cylinder(part, 'dark', (0, -5.8 * sign, 0), (0, -4.8 * sign, 0), 3.2, 12)
         box(part, 'paint', (0, 0.6 * sign, -7.2), (10, 8, 13), bevel=1.6, taper=(0.9, 0.95))
@@ -1388,6 +1686,15 @@ def molot():
 
     def shin(sign):
         part = Part()
+        if MOLOT_DETAILS:
+            # ось колена r 3.0 (было 4.2), стойка по контуру, наколенник и изогнутая
+            # бронепластина спереди (колено вперёд - перед голени принимает удары)
+            cylinder(part, 'metal', (0, -3.3, 0), (0, 3.3, 0), 3.0, 18)
+            outline_plate(part, 'metal', MOLOT_SHIN_OUTLINE, -2.5, 2.5, bevel=0.45)
+            outline_plate(part, 'paint', MOLOT_KNEE_CAP, -3.4, 3.4, bevel=0.5)
+            outline_plate(part, 'paint', MOLOT_SHIN_PLATE, -3.0, 3.0, bevel=0.45)
+            box(part, 'accent', (4.55, 0, -9.6), (0.6, 4.2, 1.5), bevel=0.2)
+            return part
         cylinder(part, 'metal', (0, -4.2, 0), (0, 4.2, 0), 4.2, 12)
         # наколенник
         hull(part, 'paint', [(3, -4.4, 3), (3, 4.4, 3), (6.2, -3.8, 0), (6.2, 3.8, 0), (5.2, -3.6, -5), (5.2, 3.6, -5),
@@ -1402,7 +1709,7 @@ def molot():
 
     def foot(sign):
         part = Part()
-        cylinder(part, 'metal', (0, -3.2, 0), (0, 3.2, 0), 3.0, 12)
+        cylinder(part, 'metal', (0, -3.2, 0), (0, 3.2, 0), 2.6 if MOLOT_DETAILS else 3.0, 14)
         box(part, 'metal', (1.0, 0, -1.8), (10, 10, 3.6), bevel=1.0, taper=(0.85, 0.9))
         # четыре пальца: два вперёд, два назад
         for direction, offset in ((1, -2.8), (1, 2.8), (-1, -2.6), (-1, 2.6)):
@@ -1419,8 +1726,10 @@ def molot():
     cylinder(pelvis, 'dark', (0, 0, 3), (0, 0, 6), 5, 14)
     for sign in (1, -1):
         box(pelvis, 'paint', (5.5, sign * 6, -2), (3, 8, 7), bevel=0.8, taper=(0.8, 1))
+    # stride_time 0.75 (29.11.2026): с прежним шагом колено в ходьбе выпрямлялось до 26
+    # градусов и в присяде до 3 - нога вытягивалась в струну; цикл короче и чаще
     spec = dict(hip_z=-4.0, hip_y=13.0, torso_z=5.0, thigh=15.0, shin=15.0, ankle_height=3.6, knee_forward=True,
-                lift=5.0, bob=1.6, sway=0.045, crouch=4.0,
+                lift=5.0, bob=1.6, sway=0.045, crouch=4.0, stride_time=0.75 if MOLOT_DETAILS else 1.0,
                 pelvis_part=pelvis, thigh_part=thigh, shin_part=shin, foot_part=foot)
 
     upper_root = Node('upper_root')
@@ -1430,9 +1739,12 @@ def molot():
     hull(body, 'paint', [(10, -12, 3), (10, 12, 3), (16, -10.5, 6), (16, 10.5, 6), (13.5, -10, 15), (13.5, 10, 15),
                          (10, -11, 17), (10, 11, 17)])
     box(body, 'accent', (15.4, 0, 8.2), (1.4, 18, 1.8), bevel=0.4)
-    hull(body, 'glass', [(13.7, -6, 12.6), (13.7, 6, 12.6), (14.6, -5.5, 11.6), (14.6, 5.5, 11.6), (13.2, -5.6, 13.6), (13.2, 5.6, 13.6)])
+    if not MOLOT_DETAILS:
+        hull(body, 'glass', [(13.7, -6, 12.6), (13.7, 6, 12.6), (14.6, -5.5, 11.6), (14.6, 5.5, 11.6), (13.2, -5.6, 13.6), (13.2, 5.6, 13.6)])
     box(body, 'dark', (0, 0, 2.4), (18, 18, 3.4), bevel=0.8)
     for layer in range(3):
+        if MOLOT_DETAILS and layer == 0:
+            continue                    # на месте первого слоя - кабина (molot_details)
         box(body, 'paint', (2 - layer * 6, 0, 18.4), (5.5, 18 - layer * 2, 1.6), bevel=0.5)
     # наплечники
     for sign in (1, -1):
@@ -1444,29 +1756,39 @@ def molot():
                          (-5, 23.0, 3), (9, 23.0, 3), (-5, 23.0, 15.5), (7, 23.0, 14)])
     box(body, 'accent', (2, 23.1, 9), (12, 0.4, 2), bevel=0.1)
     # тяжёлый слот: поворотное основание на правом плече
-    cylinder(body, 'metal', (0, -16, 18), (0, -16, 20.5), 5.2, 16)
-    cylinder(body, 'dark', (0, -16, 20.5), (0, -16, 21.5), 4.2, 16)
+    cylinder(body, 'metal', (0, -16, 18), (0, -16, 20.5), 5.2, 24 if MOLOT_DETAILS else 16)
+    cylinder(body, 'dark', (0, -16, 20.5), (0, -16, 21.5), 4.2, 24 if MOLOT_DETAILS else 16)
     # ранец, выхлопные трубы, решётки
-    box(body, 'metal', (-15, 0, 11), (8, 20, 14), bevel=1.5)
-    for sign in (1, -1):
-        cylinder(body, 'dark', (-17.5, sign * 6, 14), (-17.5, sign * 6, 25), 2.2, 12)
-        cylinder(body, 'glow', (-17.5, sign * 6, 25), (-17.5, sign * 6, 25.3), 1.6, 12)
-    for vent in range(5):
-        box(body, 'dark', (-19.1, -7 + vent * 3.5, 9), (0.6, 2.2, 7))
+    box(body, 'paint' if MOLOT_DETAILS else 'metal', (-15, 0, 11), (8, 20, 14), bevel=1.5)
+    if not MOLOT_DETAILS:
+        for sign in (1, -1):
+            cylinder(body, 'dark', (-17.5, sign * 6, 14), (-17.5, sign * 6, 25), 2.2, 12)
+            cylinder(body, 'glow', (-17.5, sign * 6, 25), (-17.5, sign * 6, 25.3), 1.6, 12)
+        for vent in range(5):
+            box(body, 'dark', (-19.1, -7 + vent * 3.5, 9), (0.6, 2.2, 7))
+    head_position = (6, 5, 18.5)
+    head = Part()
+    if MOLOT_DETAILS:
+        details, head = molot_details()
+        body.merge(details)
+        head_position = MOLOT_HEAD_TAG
     body_node = Node('torso', (0, 0, 0), body, upper_root)
-    Node('tag_head', (6, 5, 18.5), None, body_node)
+    Node('tag_head', head_position, None, body_node)
     Node('tag_weapon1', (0, -16, 21.5), None, body_node)
     Node('tag_weapon', (0, -16, 21.5), None, body_node)
     Node('tag_torso', (0, 0, 0), None, upper_root)
 
     head_root = Node('head_root')
-    head = Part()
-    box(head, 'paint', (0, 0, 2.4), (9, 8, 4.8), bevel=1.2, taper=(0.85, 0.85))
-    hull(head, 'glass', [(4.4, -3, 2.2), (4.4, 3, 2.2), (4.9, -2.6, 3.0), (4.9, 2.6, 3.0), (4.3, -2.8, 3.6), (4.3, 2.8, 3.6)])
-    box(head, 'glow', (4.9, 0, 2.9), (0.3, 3.4, 0.5))
-    cylinder(head, 'dark', (-2, -2.5, 4.8), (-2, -2.5, 9), 0.3, 5, caps=False)
+    if not MOLOT_DETAILS:
+        box(head, 'paint', (0, 0, 2.4), (9, 8, 4.8), bevel=1.2, taper=(0.85, 0.85))
+        hull(head, 'glass', [(4.4, -3, 2.2), (4.4, 3, 2.2), (4.9, -2.6, 3.0), (4.9, 2.6, 3.0), (4.3, -2.8, 3.6), (4.3, 2.8, 3.6)])
+        box(head, 'glow', (4.9, 0, 2.9), (0.3, 3.4, 0.5))
+        cylinder(head, 'dark', (-2, -2.5, 4.8), (-2, -2.5, 9), 0.3, 5, caps=False)
     Node('head', (0, 0, 0), head, head_root)
     Node('tag_head', (0, 0, 0), None, head_root)
+    if MOLOT_DETAILS:
+        spec['thigh_detail'], spec['shin_detail'], spec['foot_detail'] = molot_leg_details()
+        spec['joint_actuators'] = molot_actuators(spec)
     palette = {'default': ((96, 104, 74), (214, 172, 58)),
                'red': ((178, 46, 36), (232, 200, 92)),
                'blue': ((40, 82, 172), (232, 200, 92))}
@@ -1696,7 +2018,8 @@ def animation_cfg(name, stride_time=1.0):
 
 # скругление рёбер брони по роботам (материал -> доля наименьшего размера тела), как фаски
 # бетона: на скруглении ловится блик, по нему же запекание кладёт потёртости кромок
-ROBOT_ROUNDING = {'strizh': {'paint': 0.16, 'accent': 0.16, 'metal': 0.14, 'dark': 0.12}}
+ROBOT_ROUNDING = {'strizh': {'paint': 0.16, 'accent': 0.16, 'metal': 0.14, 'dark': 0.12},
+                  'molot': {'paint': 0.14, 'accent': 0.14, 'metal': 0.12, 'dark': 0.1}}
 
 
 def build_robot(robot):
@@ -1710,10 +2033,9 @@ def build_robot(robot):
     lower_animations = legs_animations(legs)
     # гидроцилиндры: расстояние палец - проушина во всех кадрах должно лежать в заданном
     # размахе (иначе шток выходит из корпуса); при выходе - предупреждение
-    for ankle, barrel, rod in legs.actuators:
-        reach = [np.linalg.norm(ankle.translation + quat_rotate(rotation, rod.translation) - barrel.translation)
-                 for animation, _ in lower_animations for _, rotation in ankle.keys[animation]]
-        stroke = spec.get('actuator_stroke')
+    for child, barrel, rod, stroke in legs.actuators:
+        reach = [np.linalg.norm(child.translation + quat_rotate(rotation, rod.translation) - barrel.translation)
+                 for animation, _ in lower_animations for _, rotation in child.keys[animation]]
         if stroke and (min(reach) < stroke[0] - 0.05 or max(reach) > stroke[1] + 0.05):
             print(f'WARNING {name}: actuator {barrel.name} reach {min(reach):.2f}-{max(reach):.2f}, built for {stroke[0]}-{stroke[1]}')
     lower_materials = write_glb(os.path.join(folder, 'lower.glb'), legs.root, lower_animations, ROBOT_SCALE)

@@ -46,8 +46,8 @@ PARTS = {'lower': 1024, 'upper': 1024, 'head': 512}
 # STRIZH (29.11.2026, модернизация): тот же подробный износ - крупные сколы, масло со штоков,
 # копоть у дюз, надписи, рельеф швов и болтов, - но атласы прежние 1024 (робот меньше, а
 # атласы всех окрасок всех роботов грузятся в видеопамять при входе в бой)
-DETAILED = ROBOT in ('walker', 'strizh')
-HIRES = ROBOT in ('walker', 'strizh')       # STRIZH с 29.11.2026 (проработка, память не экономим)
+DETAILED = ROBOT in ('walker', 'strizh', 'molot')       # MOLOT с 29.11.2026 (проработка по методике)
+HIRES = ROBOT in ('walker', 'strizh', 'molot')       # STRIZH и MOLOT с 29.11.2026 (проработка, память не экономим)
 if HIRES:
     PARTS = {'lower': 2048, 'upper': 2048, 'head': 1024}
 SCHEMES = [scheme for scheme in ['default', 'red', 'blue', 'desert', 'urban']
@@ -69,6 +69,11 @@ FIXED_DECALS = {
     'walker': [('upper', ['ИНВ.№', '50-458'], (-1.16, 0.12, -1.085), (-1.0, 0.0, 0.0), 0.22, LIGHT_PAINT)],
     # STRIZH с 29.11.2026 тёмно-серый: надписи светлой краской; места и размеры x1.35 - корпус
     # крупнее (make_robots.py, STRIZH_BODY_SCALE)
+    # MOLOT (29.11.2026): «ГОРЮЧЕЕ» на правом борту ранца под горловиной, номер 34 на задних
+    # гранях наплечников (вид сзади - главный в бою)
+    'molot': [('upper', ['ГОРЮЧЕЕ'], (-0.714, 1.107, -1.036), (-1.0, 0.0, 0.0), 0.3, DARK_PAINT),
+              ('upper', ['34'], (1.179, 0.857, -0.564), (0.0, 0.07, -1.0), 0.2, DARK_PAINT),
+              ('upper', ['34'], (-1.179, 0.857, -0.564), (0.0, 0.07, -1.0), 0.2, DARK_PAINT)],
     'strizh': [('upper', ['ГОРЮЧЕЕ'], (-0.531, 0.743, -1.108), (-1.0, 0.0, 0.0), 0.32, LIGHT_PAINT),
                ('upper', ['21'], (-0.385, 1.580, -0.959), (-0.98, 0.2, 0.0), 0.23, LIGHT_PAINT),
                ('upper', ['21'], (0.385, 1.580, -0.959), (0.98, 0.2, 0.0), 0.23, LIGHT_PAINT),
@@ -95,7 +100,7 @@ TEAM_PAINT = {'red': ((0.93, 0.06), 1.9, 1.35), 'blue': ((0.50, 0.70), 2.6, 1.45
 # старая краска по фотографиям (29.11.2026, make_paint_texture.py -> textures/paint_worn.png):
 # рисунок яркости, трещинки, ржавые точки и отслоения до грунта кладутся на краску и металл
 # трёхплоскостной проекцией (по положению точки, без швов развёртки), в двух масштабах
-PHOTO_PAINT = ROBOT in ('strizh',)
+PHOTO_PAINT = ROBOT in ('strizh', 'molot')
 PAINT_TEXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'textures', 'paint_worn.png')
 PAINT_TILES = ((1.0, 0.6), (0.4, 0.4))     # (размер плитки в единицах модели ~2,8 м, вес): крупнее
                                           # настоящего - мельче атлас (350 текселей на единицу) не передаёт
@@ -647,7 +652,13 @@ class Part:
                           'upper': [(label(['CAUTION', 'EXHAUST', 'KEEP CLEAR']), 0.21), (hazard(), 0.28),
                                     (arrow('NO STEP'), 0.22), (stencil('21'), 0.26)],
                           'head': [(label(['SENSOR', 'DO NOT TOUCH']), 0.14), (hazard((256, 96)), 0.14)]}
-        designs = (strizh_designs if ROBOT == 'strizh' else k7_designs)[self.name]
+        # MOLOT (29.11.2026): бортовой номер 34, без FUEL (у горловины - «ГОРЮЧЕЕ», FIXED_DECALS)
+        molot_designs = {'lower': [(hazard(), 0.34), (label(['HYDRAULIC', 'HIGH PRESSURE', '350 BAR']), 0.26),
+                                   (arrow('LIFT POINT'), 0.28), (label(['SERVICE', 'EVERY 40 H']), 0.22)],
+                         'upper': [(stencil('34'), 0.40), (label(['CAUTION', 'EXHAUST', 'KEEP CLEAR']), 0.30), (hazard(), 0.42),
+                                   (arrow('NO STEP'), 0.30), (label(['ARMOR', 'CLASS 4']), 0.26), (hazard(), 0.36)],
+                         'head': [(label(['SENSOR', 'DO NOT TOUCH']), 0.10)]}
+        designs = {'strizh': strizh_designs, 'molot': molot_designs}.get(ROBOT, k7_designs)[self.name]
         order = rng.permutation(candidates)[:400]
         tree = cKDTree(position)
         placed = []
