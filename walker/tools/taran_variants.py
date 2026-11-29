@@ -141,7 +141,7 @@ def variant_d(generator):
     80-300 Гц с рваной громкостью (взрыв пачками) и слой 70-200 Гц, полка 0,3 с и быстрый
     спад, толчок 62 Гц и короткий хлопок 1-5 кГц в начале, средние 500-2000 Гц первые
     ~50 мс, низкий хвост 50-160 Гц, перегруз tanh. Затем добавлен шум 2-9 кГц на всю длину,
-    его громкость следует за громкостью звука.
+    его громкость следует за громкостью звука; в середине (0,08-0,6 с) он тише, до 35 %.
     """
     seconds = 1.5
     t = time(seconds)
@@ -164,6 +164,9 @@ def variant_d(generator):
     window = int(0.02 * RATE)
     loudness = np.sqrt(np.convolve(shot ** 2, np.ones(window) / window, 'same'))
     hiss = unit(band(generator.normal(0, 1, len(t)), 2000, 9000, 2)) * unit(loudness)
+    # в середине (0,08-0,6 с, глубже всего на 0,34 с) шум тише - до 35 % от прежнего
+    middle = np.where((t > 0.08) & (t < 0.6), 0.5 - 0.5 * np.cos(2 * np.pi * (t - 0.08) / 0.52), 0.0)
+    hiss *= 1 - 0.65 * middle
     shot = unit(shot) + hiss * 0.3
     return shot * np.clip((seconds - t) / 0.3, 0, 1)
 
