@@ -782,6 +782,58 @@ def hose(part, material, points, radius=0.3, sides=6, clamps=()):
                  centre + direction / np.linalg.norm(direction) * 0.18, radius * 1.45, sides)
 
 
+def hose_cover(part, points, outward, width=0.8, height=0.5, material='cover_blue', fittings=True):
+    """шланги в металлическом кожухе (29.11.2026: открытые шланги легко повредить): короб
+    трапециевидного сечения по ломаной points, лежащий на поверхности (points - на ней,
+    outward - нормаль поверхности, одна или своя у каждой точки); на изломах - круглые
+    поворотные вставки, посередине длинных отрезков - стяжки с болтами, на концах - штуцеры:
+    шланг входит в деталь, а не висит в воздухе."""
+    points = [np.asarray(point, dtype=float) for point in points]
+    if np.ndim(outward) == 1:
+        outward = [outward] * len(points)
+    normals = [np.asarray(normal, dtype=float) / np.linalg.norm(normal) for normal in outward]
+    for index, (first, second) in enumerate(zip(points, points[1:])):
+        direction = second - first
+        length = np.linalg.norm(direction)
+        if length < 1e-6:
+            continue
+        direction /= length
+        up = normals[index] + normals[index + 1]
+        up -= direction * np.dot(up, direction)
+        up /= np.linalg.norm(up)
+        side = np.cross(up, direction)
+        corners = []
+        for end in (first, second):
+            for along in (-1, 1):
+                corners.append(end + side * along * width / 2)
+                corners.append(end + side * along * (width / 2 - height * 0.35) + up * height)
+        hull(part, material, [tuple(corner) for corner in corners])
+        if length > 2.4:                                         # стяжка посередине
+            middle = (first + second) / 2
+            strap = [middle + direction * along * 0.2 + side * across * (width / 2 + 0.08) + up * lift
+                     for along in (-1, 1) for across in (-1, 1) for lift in (-0.02, height + 0.08)]
+            hull(part, 'metal', [tuple(point) for point in strap])
+            for across in (-1, 1):
+                bolt(part, middle + side * across * (width / 2 + 0.22), up, 0.1, 0.1)
+    for index in range(1, len(points) - 1):                     # поворотные вставки на изломах
+        cylinder(part, material, points[index] - normals[index] * 0.02, points[index] + normals[index] * height,
+                 width / 2, 12)
+        cylinder(part, 'metal', points[index] + normals[index] * height, points[index] + normals[index] * (height + 0.06),
+                 width * 0.3, 10)
+    if fittings:
+        for index, neighbour in ((0, 1), (len(points) - 1, len(points) - 2)):   # штуцеры на концах
+            point, normal = points[index], normals[index]
+            direction = point - points[neighbour]
+            direction -= normal * np.dot(direction, normal)
+            direction /= np.linalg.norm(direction)
+            box_points = [point + direction * along + np.cross(normal, direction) * across * width * 0.65 + normal * lift
+                          for along in (-0.15, 0.45) for across in (-1, 1) for lift in (-0.02, height * 1.25)]
+            hull(part, 'metal', [tuple(corner) for corner in box_points])
+            cylinder(part, 'dark', point + direction * 0.45 + normal * height * 0.6,
+                     point + direction * 0.65 + normal * height * 0.6, width * 0.32, 8)
+            bolt(part, point + direction * 0.15 + normal * height * 1.25, normal, 0.12, 0.1)
+
+
 def plate(part, material, corners, thickness=0.25, outward=(0, 0, 1), bevel=0.15):
     """накладной бронелист: четырёхугольник corners на поверхности, толщина наружу, фаска."""
     corners = [np.asarray(corner, dtype=float) for corner in corners]
@@ -1010,12 +1062,20 @@ def strizh_details():
     for x_value in (-8.0, -2.2, 3.5):
         cylinder(body, 'accent', (x_value, 6.2, 13.4), (x_value, 6.4, 15.2), 0.18, 8, caps=False)
     # ---- кабели: к пилонам оружия, от хребта к антенне, к голове
+    # 29.11.2026: кабели в синих металлических кожухах (точки - на поверхности: прежняя ось
+    # шланга минус радиус по нормали)
     for sign in (1, -1):
-        hose(body, 'dark', [(-1.0, sign * 6.6, 12.6), (-0.4, sign * 7.6, 12.2), (0.6, sign * 8.3, 11.6), (1.2, sign * 8.4, 10.9)], 0.26, 6, clamps=(1,))
-        hose(body, 'dark', [(0.2, sign * 6.6, 12.9), (0.9, sign * 7.7, 12.4), (1.8, sign * 8.3, 11.8), (2.2, sign * 8.4, 11.0)], 0.2, 6)
-    hose(body, 'dark', [(-6.0, 1.8, 14.6), (-6.7, 3.6, 14.4), (-7.0, 5.0, 14.4)], 0.24, 6, clamps=(1,))
-    hose(body, 'dark', [(1.6, -1.2, 15.0), (2.6, -1.4, 15.2), (3.6, -1.2, 14.9)], 0.24, 6)
-    hose(body, 'dark', [(1.6, 1.2, 15.0), (2.6, 1.4, 15.2), (3.6, 1.2, 14.9)], 0.24, 6)
+        bend = [(0, 0.3 * sign, 1.0), (0, 0.6 * sign, 0.8), (0, 0.9 * sign, 0.45), (0, 1.0 * sign, 0.1)]
+        for path, radius in (([(-1.0, sign * 6.6, 12.6), (-0.4, sign * 7.6, 12.2), (0.6, sign * 8.3, 11.6), (1.2, sign * 8.4, 10.9)], 0.26),
+                             ([(0.2, sign * 6.6, 12.9), (0.9, sign * 7.7, 12.4), (1.8, sign * 8.3, 11.8), (2.2, sign * 8.4, 11.0)], 0.2)):
+            normals = [np.asarray(normal) / np.linalg.norm(normal) for normal in bend]
+            hose_cover(body, [np.asarray(point) - normal * radius for point, normal in zip(path, normals)], normals,
+                       width=0.6, height=0.38)
+    for path in ([(-6.0, 1.8, 14.6), (-6.7, 3.6, 14.4), (-7.0, 5.0, 14.4)],
+                 [(1.6, -1.2, 15.0), (2.6, -1.4, 15.2), (3.6, -1.2, 14.9)],
+                 [(1.6, 1.2, 15.0), (2.6, 1.4, 15.2), (3.6, 1.2, 14.9)]):
+        hose_cover(body, [(x_value, y_value, z_value - 0.24) for x_value, y_value, z_value in path], (0, 0, 1),
+                   width=0.6, height=0.38)
     # ---- купол связи, фары, дымовые гранатомёты
     lathe(body, 'dark', (-7.3, -5.0, 13.5), (0, 0, 1), [(0.0, 1.3), (0.35, 1.3), (0.5, 1.15), (0.9, 0.95), (1.25, 0.55), (1.4, 0.0)], 16)
     for index in range(4):
@@ -1114,16 +1174,18 @@ def strizh_details():
 
     def thigh(sign):
         part = Part()
-        # шланги по заднему краю бедра, повторяют вырез (наружная сторона)
-        hose(part, 'dark', [(-1.2, 2.25 * sign, 1.9), (-2.4, 2.3 * sign, -0.6), (-2.3, 2.3 * sign, -2.6)], 0.3, 8, clamps=(1,))
-        hose(part, 'dark', [(-0.6, 2.4 * sign, 2.4), (-2.2, 2.45 * sign, -1.4), (-2.0, 2.45 * sign, -4.2), (-1.35, 2.45 * sign, -7.4),
-                            (-1.2, 2.45 * sign, -9.6), (-1.5, 2.3 * sign, -11.0)], 0.22, 6, clamps=(2, 4))
+        # шланги в синем металлическом кожухе по заднему краю бедра, повторяют вырез
+        # (наружная грань); от оси бедра до штуцера над коленом
+        face = (0.4 + 1.7) * sign
+        hose_cover(part, [(x_value, face, z_value) for x_value, z_value in
+                          ((-1.75, 1.45), (-2.3, -1.4), (-2.0, -3.8), (-1.4, -5.9), (-0.9, -7.8), (-0.8, -9.2))],
+                   (0, sign, 0), width=0.9, height=0.5)
         # колпак на наружном торце оси бедра с кольцом болтов (ось меньше - колпак меньше)
         lathe(part, 'metal', (0, 2.5 * sign, 0), (0, sign, 0), [(0.0, 1.95), (0.2, 1.95), (0.32, 1.6), (0.42, 1.0), (0.46, 0.0)], 20)
         for index in range(8):
             angle = 2 * math.pi * index / 8
             bolt(part, (1.4 * math.cos(angle), 2.8 * sign, 1.4 * math.sin(angle)), (0, sign, 0), 0.13, 0.1)
-        for x_value, z_value in ((2.2, -3.0), (1.6, -9.6), (-1.7, -3.2), (-0.7, -9.2)):
+        for x_value, z_value in ((2.2, -3.0), (1.6, -9.6), (-0.4, -2.6), (0.4, -8.4)):
             bolt(part, (x_value, (0.4 + 1.7 + 0.04) * sign, z_value), (0, sign, 0), 0.15, 0.12)
         return part
 
@@ -1135,7 +1197,10 @@ def strizh_details():
             for index in range(6):
                 angle = 2 * math.pi * index / 6
                 bolt(part, (1.25 * math.cos(angle), 2.33 * end, 1.25 * math.sin(angle)), (0, end, 0), 0.12, 0.09)
-        hose(part, 'dark', [(-1.0, 1.5, -1.2), (-1.7, 1.5, -2.6), (-1.5, 1.45, -4.5)], 0.2, 6, clamps=(1,))
+        # кожух шлангов по заднему краю стойки голени (наружная грань)
+        hose_cover(part, [(x_value, 1.35 * sign, z_value) for x_value, z_value in
+                          ((-1.7, -2.0), (-1.3, -4.0), (-0.8, -6.3), (-0.6, -8.4))],
+                   (0, sign, 0), width=0.7, height=0.4)
         for z_value in (-3.4, -6.0, -8.4):
             bolt(part, (2.45, 1.69, z_value), (0, 1, 0), 0.12, 0.09)
             bolt(part, (2.45, -1.69, z_value), (0, -1, 0), 0.12, 0.09)
@@ -1578,7 +1643,7 @@ ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': 
                          'chrome': (196, 198, 200), 'engine_glow': (236, 118, 52),    # шток и срезы сопел STRIZH
                          # 29.11.2026, проработка STRIZH: стёкла кабины и фар, раструб сопла цвета побежалости,
                          # кресло, экраны, мигающие огоньки
-                         'canopy': (40, 58, 70), 'heat_metal': (128, 124, 118), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
+                         'canopy': (40, 58, 70), 'heat_metal': (128, 124, 118), 'cover_blue': (24, 104, 222), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
                          'blink_red': (255, 50, 40), 'blink_green': (70, 255, 110), 'blink_amber': (255, 176, 40),
                          'blink_blue': (80, 160, 255)}
 

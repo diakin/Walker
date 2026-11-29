@@ -142,7 +142,7 @@ def team_paint(image, scheme):
 
 # материалы K7 и роботов make_robots.py
 PAINTED = {'camo_green', 'camo_dark', 'panel_light', 'marking', 'trim_yellow', 'orange', 'paint', 'accent',
-           'hydraulic_blue'}
+           'hydraulic_blue', 'cover_blue'}     # cover_blue: кожухи шлангов STRIZH (29.11.2026), яркий синий
 METAL = {'metal_gray', 'metal_dark', 'chrome', 'black', 'metal', 'dark', 'heat_metal'}
 GLOWING = {'engine_glow', 'light_cyan', 'sensor_purple', 'glow', 'indicator_red', 'indicator_green',
            'lamp', 'screen', 'blink_red', 'blink_green', 'blink_amber', 'blink_blue'}
@@ -867,6 +867,9 @@ class Part:
         gray = color.mean(axis=1, keepdims=True)
         muted = gray + (color - gray) * 0.72
         paint_level = 0.97 if DETAILED else 0.9
+        # кожухи шлангов (cover_blue) - яркая синяя краска, без приглушения
+        vivid = (materials == 'cover_blue')[:, None]
+        muted = np.where(vivid, color, muted)
         color = np.where(painted[:, None], muted * paint_level * (1 + 0.09 * self.panel_tone[:, None]), color)
         # металл сопла (heat_metal): цвета побежалости, как на створках Су-27 - соломенный, бронзовый,
         # синий, серая сталь; полосами вдоль створок (вдоль оси сопла - glTF z), у каждой свой тон
@@ -885,10 +888,12 @@ class Part:
             worn_metal = metal & ~np.isin(materials, list(HYDRAULIC))
             gain = np.where(painted, PAINT_DETAIL_GAIN, np.where(worn_metal, METAL_DETAIL_GAIN, 0.0))
             color = color * np.clip(1 + gain * self.paint_detail, 0.4, 1.8)[:, None]
-            color = color * (1 - 0.38 * self.paint_crack * painted)[:, None]
-            flake = (self.paint_flake * 0.85 * painted)[:, None]
+            # кожухи шлангов - свежая яркая краска: без трещин, отслоений и ржавчины
+            aged = painted & (materials != 'cover_blue')
+            color = color * (1 - 0.38 * self.paint_crack * aged)[:, None]
+            flake = (self.paint_flake * 0.85 * aged)[:, None]
             color = color * (1 - flake) + np.array(PRIMER_LIGHT) * (0.9 + 0.2 * self.grain[:, None]) * flake
-            rust = (self.paint_rust * 0.9 * (painted | worn_metal))[:, None]
+            rust = (self.paint_rust * 0.9 * (aged | worn_metal))[:, None]
             color = color * (1 - rust) + np.array(RUST_COLOR) * (0.8 + 0.4 * self.grain[:, None]) * rust
         # надписи и таблички - под износом: их тоже скалывает и пачкает
         decal = (self.decal_alpha * (painted | metal))[:, None]     # случайные - только на краске (flat), заданные - и на металле
@@ -904,15 +909,19 @@ class Part:
         # краска: сколы до голого металла, светлый кант, царапины
         steel = np.array([150, 148, 142]) * (0.8 + 0.4 * self.grain[:, None] + 0.25)
         primer = np.array([58, 56, 52])
-        chip = self.wear[:, None] * painted[:, None]
+        # кожухи шлангов (cover_blue): потёртости кромок в треть силы, без крупных сколов -
+        # узкие короба почти целиком из кромок и иначе становятся тёмно-пятнистыми
+        cover = materials == 'cover_blue'
+        chip_weight = np.where(cover, 0.35, 1.0) * painted
+        chip = (self.wear * chip_weight)[:, None]
         color = color * (1 - chip) + (steel * 0.75 + primer * 0.25) * chip
         # крупные сколы: тёмный грунт по краю, голый светлый металл внутри
-        ring = (self.chip_ring * 0.85)[:, None] * painted[:, None]
+        ring = (self.chip_ring * 0.85)[:, None] * (painted & ~cover)[:, None]
         color = color * (1 - ring) + primer * ring
-        big = self.chip_big[:, None] * painted[:, None]
+        big = self.chip_big[:, None] * (painted & ~cover)[:, None]
         bare_steel = np.array([112, 112, 108]) * (0.9 + 0.3 * self.grain[:, None])
         color = color * (1 - big) + bare_steel * big
-        color = color * (1 + 0.22 * self.mottle[:, None] * painted[:, None])
+        color = color * (1 + 0.22 * self.mottle[:, None] * (painted & ~cover)[:, None])
         edge_gain = 0.42 if DETAILED else 0.22
         lighten = (self.edge_light * edge_gain + self.scratch * 0.35)[:, None] * painted[:, None]
         color = color + (np.array([200, 196, 186]) - color) * lighten
