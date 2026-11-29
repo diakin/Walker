@@ -157,6 +157,7 @@ void SnapVectorTowards( vec3_t v, vec3_t to ) {
 #define	MACHINEGUN_TEAM_DAMAGE	5		// wimpier MG in teamplay
 
 static float	bulletRange = 8192 * 16;	// WALKER: range of the robot gun (FireWeapon)
+static int		bulletRobotWeapon = -1;	// WALKER 29.11.2026: the robot weapon of the bullet (its hit flash), -1 none
 static int		bulletShotTime;				// WALKER: when the robot shot was due, for the impacts
 
 void Bullet_Fire (gentity_t *ent, float spread, int damage ) {
@@ -197,6 +198,7 @@ void Bullet_Fire (gentity_t *ent, float spread, int damage ) {
 		if ( traceEnt->takedamage && traceEnt->client ) {
 			tent = G_TempEntity( tr.endpos, EV_BULLET_HIT_FLESH );
 			tent->s.eventParm = traceEnt->s.number;
+			tent->s.generic1 = bulletRobotWeapon + 1;		// WALKER: cgame draws the hit flash of this weapon
 			if( LogAccuracyHit( traceEnt, ent ) ) {
 				ent->client->accuracy_hits++;
 			}
@@ -983,7 +985,7 @@ WALKER: the railgun of a robot: through up to MAX_RAIL_HITS robots in a line,
 a beam from the muzzle to the end point (EV_RAILTRAIL)
 ===============
 */
-static void Robot_Rail( gentity_t *ent, int damage, float range ) {
+static void Robot_Rail( gentity_t *ent, int damage, float range, int weapon ) {
 	vec3_t		end, start;
 	trace_t		trace;
 	gentity_t	*tent, *traceEnt;
@@ -1003,6 +1005,13 @@ static void Robot_Rail( gentity_t *ent, int damage, float range ) {
 				ent->client->accuracy_hits++;
 			}
 			G_Damage( traceEnt, ent, ent, forward, trace.endpos, damage, 0, MOD_RAILGUN );
+			if ( traceEnt->client ) {
+				// WALKER 29.11.2026: the hit flash on each robot the beam goes through
+				gentity_t	*hit = G_TempEntity( trace.endpos, EV_ROBOT_HIT );
+				hit->s.eventParm = traceEnt->s.number;
+				hit->s.otherEntityNum = ent->s.number;
+				hit->s.generic1 = weapon + 1;
+			}
 		}
 		if ( trace.contents & CONTENTS_SOLID ) {
 			break;
@@ -1086,9 +1095,11 @@ void G_RobotFireWeapon( gentity_t *ent, int slot, int weapon, int weaponLevel, i
 	case WFIRE_BULLET:
 		bulletRange = range;
 		bulletShotTime = shotTime;
+		bulletRobotWeapon = weapon;
 		Bullet_Fire( ent, info->spread, damage );
 		bulletRange = 8192 * 16;
 		bulletShotTime = 0;
+		bulletRobotWeapon = -1;
 		break;
 	case WFIRE_SHELL:
 	case WFIRE_PLASMA:
@@ -1102,7 +1113,7 @@ void G_RobotFireWeapon( gentity_t *ent, int slot, int weapon, int weaponLevel, i
 		missile->nextthink = level.time + info->range * 1000 / info->projectileSpeed;	// bursts at its range (metres / m/s)
 		break;
 	case WFIRE_RAIL:
-		Robot_Rail( ent, damage, range );
+		Robot_Rail( ent, damage, range, weapon );
 		break;
 	}
 }

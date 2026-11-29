@@ -471,7 +471,8 @@ typedef enum {
 	EV_TAUNT_GETFLAG,
 	EV_TAUNT_GUARDBASE,
 	EV_TAUNT_PATROL,
-	EV_ROBOT_FIRE			// WALKER: otherEntity fired the weapon s.weapon of slot eventParm
+	EV_ROBOT_FIRE,			// WALKER: otherEntity fired the weapon s.weapon of slot eventParm
+	EV_ROBOT_HIT			// WALKER 29.11.2026: a hit on robot eventParm, robot weapon generic1 - 1 (the flash)
 
 } entity_event_t;
 

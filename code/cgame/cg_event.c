@@ -891,6 +891,9 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		DEBUGNAME("EV_MISSILE_HIT");
 		ByteToDir( es->eventParm, dir );
 		CG_MissileHitPlayer( es->weapon, position, dir, es->otherEntityNum );
+		if ( es->generic1 > 0 && es->generic1 <= RWEAPON_COUNT ) {
+			CG_RobotHitFlash( position, es->generic1 - 1 );		// WALKER 29.11.2026
+		}
 		break;
 
 	case EV_MISSILE_MISS:
@@ -923,6 +926,13 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 	case EV_ROBOT_FIRE:
 		DEBUGNAME("EV_ROBOT_FIRE");
 		CG_RobotFire( es );
+		break;
+
+	case EV_ROBOT_HIT:		// WALKER 29.11.2026: the beam of a railgun went through a robot
+		DEBUGNAME("EV_ROBOT_HIT");
+		if ( es->generic1 > 0 && es->generic1 <= RWEAPON_COUNT ) {
+			CG_RobotHitFlash( position, es->generic1 - 1 );
+		}
 		break;
 
 	case EV_BULLET_HIT_WALL:

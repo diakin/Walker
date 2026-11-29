@@ -1391,6 +1391,9 @@ static void CG_PlayShot( shotKind_t kind, sfxHandle_t sfx, entityState_t *es ) {
 	case SHOT_HIT_FLESH:
 		VectorClear( dir );
 		CG_Bullet( es->pos.trBase, es->otherEntityNum, dir, qtrue, es->eventParm );
+		if ( es->generic1 > 0 && es->generic1 <= RWEAPON_COUNT ) {
+			CG_RobotHitFlash( es->pos.trBase, es->generic1 - 1 );		// WALKER 29.11.2026
+		}
 		break;
 	case SHOT_LOCAL_SOUND:
 		trap_S_StartLocalSound( sfx, CHAN_LOCAL_SOUND );
@@ -2421,6 +2424,103 @@ void CG_MissileHitWall( int weapon, int clientNum, vec3_t origin, vec3_t dir, im
 	} else {
 		CG_ImpactMark( mark, origin, dir, random()*360, 1,1,1,1, alphaFade, radius, qfalse );
 	}
+}
+
+
+/*
+=================
+CG_RobotHitFlash
+
+WALKER 29.11.2026: a small flash where a robot weapon hit a robot. Its size, how long it
+lives and how far it is seen go by the class of the weapon: a machine gun's flash is small
+and seen only near, a heavy gun's is bigger, lives longer, is seen far and keeps a least
+angular size (a few pixels) far away. Colour by the kind of fire: bullets and shells warm
+yellow-white, plasma blue, the railgun (laser) yellow-green. A glow and a whiter core,
+moved towards the viewer so the robot's surface does not cut them in half; near the limit
+of the distance the flash fades out
+=================
+*/
+typedef struct {
+	float	radius;			// units (1 m = 5)
+	float	maxDistance;	// seen up to, units
+	float	minAngle;		// least radius / distance far away
+	int		life;			// msec
+} hitFlashClass_t;
+
+static const hitFlashClass_t	hitFlashClasses[WCLASS_COUNT] = {
+	{ 7,	900,	0,			110 },		// light: up to 180 m
+	{ 12,	1900,	0.003f,		150 },		// medium: up to 380 m
+	{ 24,	5000,	0.008f,		230 },		// heavy: up to 1000 m
+};
+
+static void CG_HitFlashSprite( const vec3_t origin, float radius, const vec3_t color, int life ) {
+	localEntity_t	*flash = CG_AllocLocalEntity();
+	refEntity_t		*sprite = &flash->refEntity;
+
+	flash->leType = LE_FADE_RGB;
+	flash->startTime = cg.time;
+	flash->endTime = cg.time + life;
+	flash->lifeRate = 1.0f / life;
+	flash->color[0] = color[0];
+	flash->color[1] = color[1];
+	flash->color[2] = color[2];
+	flash->color[3] = 1;
+	sprite->reType = RT_SPRITE;
+	sprite->radius = radius;
+	sprite->rotation = rand() % 360;
+	sprite->customShader = cgs.media.robotHitFlashShader;
+	VectorCopy( origin, sprite->origin );
+	VectorCopy( origin, sprite->oldorigin );
+}
+
+void CG_RobotHitFlash( const vec3_t origin, int robotWeapon ) {
+	const robotWeaponInfo_t	*info;
+	const hitFlashClass_t	*flashClass;
+	vec3_t		color, toViewer, place, core;
+	float		distance, radius, fade;
+	int			weaponClass;
+
+	if ( robotWeapon < 0 || robotWeapon >= RWEAPON_COUNT || !cgs.media.robotHitFlashShader ) {
+		return;
+	}
+	info = &bg_robotWeapons[robotWeapon];
+	weaponClass = info->weaponClass;
+	if ( weaponClass < 0 || weaponClass >= WCLASS_COUNT ) {
+		weaponClass = 0;
+	}
+	flashClass = &hitFlashClasses[weaponClass];
+	VectorSubtract( cg.refdef.vieworg, origin, toViewer );
+	distance = VectorNormalize( toViewer );
+	if ( distance > flashClass->maxDistance ) {
+		return;
+	}
+	fade = ( flashClass->maxDistance - distance ) / ( 0.3f * flashClass->maxDistance );
+	if ( fade > 1 ) {
+		fade = 1;
+	}
+	radius = flashClass->radius;
+	if ( distance * flashClass->minAngle > radius ) {
+		radius = distance * flashClass->minAngle;
+	}
+	switch ( info->fire ) {
+	case WFIRE_PLASMA:
+		VectorSet( color, 0.35f, 0.6f, 1.0f );
+		break;
+	case WFIRE_RAIL:
+		VectorSet( color, 0.7f, 1.0f, 0.25f );
+		break;
+	default:
+		VectorSet( color, 1.0f, 0.78f, 0.42f );
+		break;
+	}
+	VectorScale( color, fade, color );
+	VectorMA( origin, ( distance > radius * 2 ) ? radius * 0.8f : 0, toViewer, place );
+	CG_HitFlashSprite( place, radius, color, flashClass->life );
+	// the core: half the size, a little whiter (30 %: the blue of plasma stays blue), shorter
+	core[0] = color[0] + ( fade - color[0] ) * 0.3f;
+	core[1] = color[1] + ( fade - color[1] ) * 0.3f;
+	core[2] = color[2] + ( fade - color[2] ) * 0.3f;
+	CG_HitFlashSprite( place, radius * 0.45f, core, flashClass->life * 3 / 4 );
 }
 
 

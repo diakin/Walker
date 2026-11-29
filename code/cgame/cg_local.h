@@ -820,6 +820,7 @@ typedef struct {
 	qhandle_t	grenadeExplosionShader;
 	qhandle_t	bfgExplosionShader;
 	qhandle_t	bloodExplosionShader;
+	qhandle_t	robotHitFlashShader;	// WALKER 29.11.2026: hit flash on a robot
 
 	// special effects models
 	qhandle_t	teleportEffectModel;
@@ -1484,6 +1485,7 @@ void CG_GibPlayer( vec3_t playerOrigin );
 void CG_BigExplode( vec3_t playerOrigin );
 
 void CG_Bleed( vec3_t origin, int entityNum );
+void CG_RobotHitFlash( const vec3_t origin, int robotWeapon );
 
 localEntity_t *CG_MakeExplosion( vec3_t origin, vec3_t dir,
 								qhandle_t hModel, qhandle_t shader, int msec,

@@ -1255,6 +1255,17 @@ rocketFlame
 		rgbGen entity
 	}
 }
+robotHitFlash
+{
+	// 29.11.2026: the flash of a hit on a robot (cg_weapons.c, CG_RobotHitFlash), colour from the entity
+	nopicmip
+	cull disable
+	{
+		clampmap gfx/misc/flare.tga
+		blendfunc GL_ONE GL_ONE
+		rgbGen entity
+	}
+}
 rocketGlow
 {
 	cull disable
