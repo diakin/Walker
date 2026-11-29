@@ -634,6 +634,24 @@ STRIZH_THIGH = 12.5           # 29.11.2026: было 18 (ноги втрое в�
 STRIZH_SHIN = 12.0            # было 17
 STRIZH_LEG_WIDTH = 1.1        # толщина ног
 STRIZH_BODY_SCALE = 1.35      # корпус и голова крупнее (запись upper/head с этим масштабом)
+def arc_points(centre, radius, start_degrees, end_degrees, steps):
+    """точки дуги в плоскости XZ (угол от +X к +Z)."""
+    return [(centre[0] + radius * math.cos(math.radians(angle)), centre[1] + radius * math.sin(math.radians(angle)))
+            for angle in np.linspace(start_degrees, end_degrees, steps)]
+
+
+# контуры ног STRIZH в плоскости XZ узла (против часовой; бедро - от оси бедра до колена на
+# -12.5, голень - от колена до лодыжки на -12), 29.11.2026: фигурные, с вырезами
+STRIZH_THIGH_OUTLINE = (arc_points((0, 0), 2.7, 15, 165, 7)
+                        + [(-2.85, -1.6), (-2.55, -3.8), (-1.95, -5.9), (-1.45, -7.8), (-1.35, -9.4), (-1.7, -10.9)]
+                        + arc_points((0, -12.5), 2.05, 205, 335, 5)
+                        + [(2.05, -10.9), (2.5, -8.6), (2.95, -6.0), (3.1, -3.8), (2.95, -1.8)])
+STRIZH_SHIN_OUTLINE = (arc_points((0, 0), 2.15, 20, 160, 6)
+                       + [(-2.15, -1.6), (-1.75, -4.0), (-1.2, -6.4), (-1.0, -8.2), (-1.15, -10.0)]
+                       + arc_points((0, -12.0), 1.55, 205, 335, 5)
+                       + [(1.45, -10.2), (1.55, -7.5), (1.75, -4.6), (2.05, -2.2)])
+STRIZH_SHIN_PLATE = [(1.7, -1.4), (2.6, -2.6), (3.15, -4.6), (3.05, -7.0), (2.6, -9.2), (1.9, -10.3),
+                     (1.45, -9.4), (1.7, -7.2), (1.9, -4.8), (1.75, -2.8)]
 STRIZH_ANKLE_PIN = (-3.2, 0.0, -1.0)     # палец гидроцилиндра голеностопа на голени (у колена)
 STRIZH_ANKLE_EYE = (-2.9, 0.0, -0.3)     # проушина на пятке
 STRIZH_ANKLE_STROKE = (8.54, 12.95)      # расстояние палец - проушина во всех анимациях обеих ног (замер 29.11.2026: 8.54-12.88)
@@ -771,6 +789,106 @@ def plate(part, material, corners, thickness=0.25, outward=(0, 0, 1), bevel=0.15
     centre = sum(corners) / len(corners)
     top = [centre + (corner - centre) * (1 - bevel / max(np.linalg.norm(corner - centre), 1e-6)) + outward * thickness for corner in corners]
     hull(part, material, [tuple(corner) for corner in corners] + [tuple(point) for point in top])
+
+
+def _ear_clip(points):
+    """треугольники многоугольника (точки 2D против часовой стрелки), отсечение ушей."""
+    indices = list(range(len(points)))
+    triangles = []
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def inside(point, a, b, c):
+        return cross(a, b, point) >= -1e-9 and cross(b, c, point) >= -1e-9 and cross(c, a, point) >= -1e-9
+
+    guard = 0
+    while len(indices) > 3 and guard < 10000:
+        guard += 1
+        for position in range(len(indices)):
+            previous, current, following = indices[position - 1], indices[position], indices[(position + 1) % len(indices)]
+            a, b, c = points[previous], points[current], points[following]
+            if cross(a, b, c) <= 1e-9:
+                continue                    # вогнутый угол
+            if any(inside(points[other], a, b, c) for other in indices if other not in (previous, current, following)):
+                continue
+            triangles.append((previous, current, following))
+            indices.pop(position)
+            break
+        else:
+            break
+    if len(indices) == 3:
+        triangles.append(tuple(indices))
+    return triangles
+
+
+def _add_oriented(part, material, positions, normals, uvs, faces):
+    """треугольники, обращённые лицом по нормалям своих вершин."""
+    points = np.asarray(positions, dtype=float)
+    vectors = np.asarray(normals, dtype=float)
+    oriented = []
+    for a, b, c in faces:
+        face = np.cross(points[b] - points[a], points[c] - points[a])
+        oriented.append((a, b, c) if np.dot(face, vectors[a] + vectors[b] + vectors[c]) >= 0 else (a, c, b))
+    part.add(material, positions, normals, uvs, oriented)
+
+
+def outline_plate(part, material, outline, y_min, y_max, bevel=0.3, sharp_angle=40.0):
+    """плита по контуру в плоскости XZ (точки против часовой стрелки, если смотреть с +Y;
+    контур может быть вогнутым - вырезы, кривые), вытянутая по Y от y_min до y_max, с
+    фаской bevel по обоим краям. На изгибах контура меньше sharp_angle нормали боковин
+    плавные (кривая читается как кривая), на острых углах - раздельные."""
+    outline = [np.asarray(point, dtype=float) for point in outline]
+    count = len(outline)
+    edge_normals = []
+    for index in range(count):
+        a, b = outline[index], outline[(index + 1) % count]
+        direction = b - a
+        normal = np.array([direction[1], -direction[0]])        # наружу для обхода против часовой
+        edge_normals.append(normal / (np.linalg.norm(normal) + 1e-12))
+    # вершинные нормали контура и признак острого угла
+    vertex_normals, sharp = [], []
+    for index in range(count):
+        before, after = edge_normals[index - 1], edge_normals[index]
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, float(np.dot(before, after))))))
+        sharp.append(angle > sharp_angle)
+        average = before + after
+        vertex_normals.append(average / (np.linalg.norm(average) + 1e-12))
+    # контур крышек: внутрь на фаску (по биссектрисе, с поправкой на угол)
+    inset = []
+    for index in range(count):
+        before, after = edge_normals[index - 1], edge_normals[index]
+        bisector = vertex_normals[index]
+        scale = 1.0 / max(0.35, float(np.dot(bisector, after)))
+        inset.append(outline[index] - bisector * bevel * scale)
+
+    def v3(point, y_value):
+        return (point[0], y_value, point[1])
+
+    # боковины: от y_min + bevel до y_max - bevel, нормали по рёбрам/вершинам
+    low, high = y_min + bevel, y_max - bevel
+    for index in range(count):
+        following = (index + 1) % count
+        a, b = outline[index], outline[following]
+        normal_a = edge_normals[index] if sharp[index] else vertex_normals[index]
+        normal_b = edge_normals[index] if sharp[following] else vertex_normals[following]
+        na, nb = (normal_a[0], 0.0, normal_a[1]), (normal_b[0], 0.0, normal_b[1])
+        quad = [v3(a, low), v3(b, low), v3(b, high), v3(a, high)]
+        _add_oriented(part, material, quad, [na, nb, nb, na], planar_uv(quad, na), [(0, 2, 1), (0, 3, 2)])
+        # фаски: от боковины к контуру крышки, нормаль - среднее боковины и крышки
+        for y_edge, y_cap, cap_sign, winding in ((high, y_max, 1.0, ((0, 1, 2), (0, 2, 3))), (low, y_min, -1.0, ((0, 2, 1), (0, 3, 2)))):
+            ia, ib = inset[index], inset[following]
+            strip = [v3(a, y_edge), v3(b, y_edge), v3(ib, y_cap), v3(ia, y_cap)]
+            def blend(normal):
+                vector = np.array([normal[0], cap_sign, normal[2]]); return tuple(vector / np.linalg.norm(vector))
+            normals = [blend(na), blend(nb), blend(nb), blend(na)]
+            _add_oriented(part, material, strip, normals, planar_uv(strip, normals[0]), [winding[0], winding[1]])
+    # крышки
+    triangles = _ear_clip([tuple(point) for point in inset])
+    for y_cap, cap_sign in ((y_max, 1.0), (y_min, -1.0)):
+        cap = [v3(point, y_cap) for point in inset]
+        faces = [(a, b, c) if cap_sign < 0 else (a, c, b) for a, b, c in triangles]
+        _add_oriented(part, material, cap, [(0.0, cap_sign, 0.0)] * count, planar_uv(cap, (0, cap_sign, 0)), faces)
 
 
 def nozzle(part, centre_y, centre_z, start_x=-13.8):
@@ -996,30 +1114,31 @@ def strizh_details():
 
     def thigh(sign):
         part = Part()
-        hose(part, 'dark', [(-1.6 * wide, 1.9 * sign, 1.6), (-2.6 * wide, 1.2 * sign, -1.2), (-2.6 * wide, 0.9 * sign, -2.8 * kt)], 0.35, 8, clamps=(1,))
-        hose(part, 'dark', [(-0.8 * wide, 2.5 * sign, 1.2), (-2.2 * wide, 2.1 * sign, -1.6), (-2.3 * wide, 2.0 * sign, -6.0 * kt),
-                            (-2.6 * wide, 1.7 * sign, -11.5 * kt), (-2.8 * wide, 1.0 * sign, -13.2 * kt)], 0.24, 6, clamps=(2, 3))
-        # колпак на наружном торце оси бедра с кольцом болтов
-        lathe(part, 'metal', (0, -4.2 * sign, 0), (0, -sign, 0), [(0.0, 2.3), (0.25, 2.3), (0.4, 1.9), (0.5, 1.2), (0.55, 0.0)], 20)
+        # шланги по заднему краю бедра, повторяют вырез (наружная сторона)
+        hose(part, 'dark', [(-1.2, 2.25 * sign, 1.9), (-2.4, 2.3 * sign, -0.6), (-2.3, 2.3 * sign, -2.6)], 0.3, 8, clamps=(1,))
+        hose(part, 'dark', [(-0.6, 2.4 * sign, 2.4), (-2.2, 2.45 * sign, -1.4), (-2.0, 2.45 * sign, -4.2), (-1.35, 2.45 * sign, -7.4),
+                            (-1.2, 2.45 * sign, -9.6), (-1.5, 2.3 * sign, -11.0)], 0.22, 6, clamps=(2, 4))
+        # колпак на наружном торце оси бедра с кольцом болтов (ось меньше - колпак меньше)
+        lathe(part, 'metal', (0, 2.5 * sign, 0), (0, sign, 0), [(0.0, 1.95), (0.2, 1.95), (0.32, 1.6), (0.42, 1.0), (0.46, 0.0)], 20)
         for index in range(8):
             angle = 2 * math.pi * index / 8
-            bolt(part, (1.75 * math.cos(angle), -4.55 * sign, 1.75 * math.sin(angle)), (0, -sign, 0), 0.15, 0.12)
-        for x_value, z_value in ((2.9, -2.5), (2.9, -13.8), (-1.2, -2.5), (-1.6, -13.8)):
-            bolt(part, (x_value * wide, (0.4 + 2.1 * wide + 0.05) * sign, z_value * kt), (0, sign, 0), 0.16, 0.13)
+            bolt(part, (1.4 * math.cos(angle), 2.8 * sign, 1.4 * math.sin(angle)), (0, sign, 0), 0.13, 0.1)
+        for x_value, z_value in ((2.2, -3.0), (1.6, -9.6), (-1.7, -3.2), (-0.7, -9.2)):
+            bolt(part, (x_value, (0.4 + 1.7 + 0.04) * sign, z_value), (0, sign, 0), 0.15, 0.12)
         return part
 
     def shin(sign):
         part = Part()
-        # кожухи оси колена с обеих сторон, болты
+        # кожухи оси колена с обеих сторон, болты (ось r 1.9)
         for end in (1, -1):
-            lathe(part, 'metal', (0, 2.8 * end, 0), (0, end, 0), [(0.0, 2.2), (0.2, 2.2), (0.32, 1.8), (0.4, 0.9), (0.45, 0.0)], 20)
+            lathe(part, 'metal', (0, 2.1 * end, 0), (0, end, 0), [(0.0, 1.75), (0.18, 1.75), (0.28, 1.45), (0.36, 0.8), (0.4, 0.0)], 20)
             for index in range(6):
                 angle = 2 * math.pi * index / 6
-                bolt(part, (1.6 * math.cos(angle), 3.05 * end, 1.6 * math.sin(angle)), (0, end, 0), 0.13, 0.1)
-        hose(part, 'dark', [(-1.2, 1.85, -0.5), (-1.9, 1.65, -2.2 * ks), (-2.1, 1.3, -3.0 * ks)], 0.22, 6, clamps=(1,))
-        for z_value in (-3.0, -7.5, -12.0):
-            bolt(part, (2.9 * wide, 1.55 * wide, z_value * ks), (0.8, 0.6, 0), 0.13, 0.1)
-            bolt(part, (2.9 * wide, -1.55 * wide, z_value * ks), (0.8, -0.6, 0), 0.13, 0.1)
+                bolt(part, (1.25 * math.cos(angle), 2.33 * end, 1.25 * math.sin(angle)), (0, end, 0), 0.12, 0.09)
+        hose(part, 'dark', [(-1.0, 1.5, -1.2), (-1.7, 1.5, -2.6), (-1.5, 1.45, -4.5)], 0.2, 6, clamps=(1,))
+        for z_value in (-3.4, -6.0, -8.4):
+            bolt(part, (2.45, 1.69, z_value), (0, 1, 0), 0.12, 0.09)
+            bolt(part, (2.45, -1.69, z_value), (0, -1, 0), 0.12, 0.09)
         return part
 
     def foot(sign):
@@ -1049,34 +1168,43 @@ def strizh():
 
     def thigh(sign):
         part = Part()
-        cylinder(part, 'metal', (0, -3.4 * sign, 0), (0, 3.6 * sign, 0), 3.4, 12)
-        cylinder(part, 'dark', (0, -4.2 * sign, 0), (0, -3.4 * sign, 0), 2.2, 10)
-        # бедро: бронеплита, сужается к колену
-        box(part, 'paint', (0.6 * wide, 0.4 * sign, -8.5 * kt), (6.5 * wide, 4.2 * wide, 15 * kt), bevel=1.0, taper=(1.25, 1.1))
-        box(part, 'accent', (2.7 * wide, 0.4 * sign, -6 * kt), (1.4, 3.4 * wide, 8 * kt), bevel=0.4)
-        box(part, 'dark', (-2.6 * wide, 0.4 * sign, -9 * kt), (1.6, 3.0 * wide, 10 * kt), bevel=0.3)
-        if not STRIZH_DETAILS:
+        if STRIZH_DETAILS:
+            # 29.11.2026: шарнир меньше (ось r 2.0 вместо 3.4), бедро тоньше (3.4 вместо 4.6) и
+            # фигурное: верх обходит ось дугой, спереди выпуклое, сзади над коленом вырез
+            cylinder(part, 'metal', (0, -1.8 * sign, 0), (0, 2.5 * sign, 0), 2.0, 16)
+            cylinder(part, 'dark', (0, -2.4 * sign, 0), (0, -1.8 * sign, 0), 1.3, 12)
+            outline_plate(part, 'paint', STRIZH_THIGH_OUTLINE, *sorted((0.4 * sign - 1.7, 0.4 * sign + 1.7)), bevel=0.4)
+            box(part, 'accent', (2.75, 0.4 * sign, -4.6), (0.7, 2.6, 4.2), bevel=0.25)
+        else:
+            cylinder(part, 'metal', (0, -3.4 * sign, 0), (0, 3.6 * sign, 0), 3.4, 12)
+            cylinder(part, 'dark', (0, -4.2 * sign, 0), (0, -3.4 * sign, 0), 2.2, 10)
+            box(part, 'paint', (0.6 * wide, 0.4 * sign, -8.5 * kt), (6.5 * wide, 4.2 * wide, 15 * kt), bevel=1.0, taper=(1.25, 1.1))
+            box(part, 'accent', (2.7 * wide, 0.4 * sign, -6 * kt), (1.4, 3.4 * wide, 8 * kt), bevel=0.4)
+            box(part, 'dark', (-2.6 * wide, 0.4 * sign, -9 * kt), (1.6, 3.0 * wide, 10 * kt), bevel=0.3)
             cylinder(part, 'metal', (-2.4, 0.4 * sign, -3), (-3.0, 0.4 * sign, -14), 0.8, 8)   # гидроцилиндр
         return part
 
     def shin(sign):
         part = Part()
-        cylinder(part, 'metal', (0, -2.8, 0), (0, 2.8, 0), 2.6, 10)
-        box(part, 'metal', (0, 0, -8.5 * ks), (3.2 * wide, 2.8 * wide, 16 * ks), bevel=0.6, taper=(0.85, 0.9))
-        # бронепластина голени (колено назад: пластина смотрит назад-вверх)
-        hull(part, 'paint', [(x * wide, y * wide, z * ks) for x, y, z in
-                             [(1.4, -2.0, -1.5), (1.4, 2.0, -1.5), (3.2, -1.8, -6), (3.2, 1.8, -6),
-                              (2.4, -1.6, -14), (2.4, 1.6, -14), (1.0, -1.7, -13), (1.0, 1.7, -13),
-                              (0.6, -1.9, -2), (0.6, 1.9, -2)]])
-        box(part, 'accent', (2.6 * wide, 0, -9.5 * ks), (1.0, 2.8 * wide, 2.2), bevel=0.3)
         if STRIZH_DETAILS:
-            # 29.11.2026: вместо штока, утопленного в голень (сзади он читался как полоса
-            # текстуры), - гидроцилиндры голеностопа (ankle_actuators): кронштейн пальцев на
-            # задней грани голени
-            box(part, 'dark', (-2.4, 0, STRIZH_ANKLE_PIN[2]), (1.6, 3.4, 2.0), bevel=0.3)
+            # ось колена r 1.9 (было 2.6), стойка голени фигурная с вырезом сзади, спереди
+            # отдельная изогнутая бронепластина
+            cylinder(part, 'metal', (0, -2.1, 0), (0, 2.1, 0), 1.9, 16)
+            outline_plate(part, 'metal', STRIZH_SHIN_OUTLINE, -1.35, 1.35, bevel=0.3)
+            outline_plate(part, 'paint', STRIZH_SHIN_PLATE, -1.65, 1.65, bevel=0.3)
+            box(part, 'accent', (2.45, 0, -8.6), (0.6, 2.6, 1.6), bevel=0.2)
+            # кронштейн пальцев гидроцилиндров голеностопа на задней грани у колена
+            box(part, 'dark', (-2.3, 0, STRIZH_ANKLE_PIN[2]), (1.4, 3.4, 1.8), bevel=0.3)
             for cheek in (-1.4, 0.0, 1.4):
                 box(part, 'metal', (STRIZH_ANKLE_PIN[0], cheek, STRIZH_ANKLE_PIN[2]), (1.3, 0.3, 1.5), bevel=0.1)
         else:
+            cylinder(part, 'metal', (0, -2.8, 0), (0, 2.8, 0), 2.6, 10)
+            box(part, 'metal', (0, 0, -8.5 * ks), (3.2 * wide, 2.8 * wide, 16 * ks), bevel=0.6, taper=(0.85, 0.9))
+            hull(part, 'paint', [(x * wide, y * wide, z * ks) for x, y, z in
+                                 [(1.4, -2.0, -1.5), (1.4, 2.0, -1.5), (3.2, -1.8, -6), (3.2, 1.8, -6),
+                                  (2.4, -1.6, -14), (2.4, 1.6, -14), (1.0, -1.7, -13), (1.0, 1.7, -13),
+                                  (0.6, -1.9, -2), (0.6, 1.9, -2)]])
+            box(part, 'accent', (2.6 * wide, 0, -9.5 * ks), (1.0, 2.8 * wide, 2.2), bevel=0.3)
             cylinder(part, 'dark', (-2.0, 0, -2), (-1.6, 0, -13.5), 0.6, 6)
             cylinder(part, 'metal', (-2.0, 0, -6), (-1.8, 0, -11), 0.95, 8)
         return part
