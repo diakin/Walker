@@ -131,6 +131,15 @@ def variant_c(generator):
     return shot * np.clip((seconds - t) / 0.2, 0, 1)
 
 
+def steady(samples, window_seconds=0.025):
+    """шум с ровной громкостью: делится на свою среднеквадратичную огибающую (окно 25 мс).
+    У узкополосного шума громкость сама гуляет на десятки процентов, отсюда случайные
+    всплески - в варианте D они давали второй пик громкости в середине (29.11.2026)"""
+    window = max(1, int(window_seconds * RATE))
+    level = np.sqrt(np.convolve(samples ** 2, np.ones(window) / window, 'same'))
+    return samples / (level + 1e-9 + 0.05 * np.max(level))
+
+
 def variant_d(generator):
     """D (29.11.2026): по образцу пользователя (cannon-shot.wav, сам образец в игру не идёт).
 
@@ -143,21 +152,34 @@ def variant_d(generator):
     ~50 мс, низкий хвост 50-160 Гц, перегруз tanh. Затем добавлен шум 2-9 кГц на всю длину,
     его громкость следует за громкостью звука; в середине (0,08-0,6 с) он тише, до 35 %.
     Затем (в игре глухо) добавлены средние 500-2000 Гц по громкости и чуть больше 2-9 кГц.
+    Затем убран второй пик громкости в середине («двоило»): громкость суммы слоёв задаётся
+    явно (steady и заданная огибающая), низ и остальное выравниваются отдельно.
     """
     seconds = 1.5
     t = time(seconds)
     hold = 0.3
     # огибающая: полка с лёгким спадом до 0,3 с, затем быстро гаснет
-    shelf = np.where(t < hold, 1 - 0.25 * t / hold, 0.75 * np.exp(-np.maximum(t - hold, 0) / 0.11))
-    shelf *= attack(t, 0.002)
-    choppy = 1 + 0.45 * unit(band(generator.normal(0, 1, len(t)), 0, 25, 2))     # рваные пачки
-    core = band(band(generator.normal(0, 1, len(t)), 80, 300, 2), 0, 600, 4) * shelf * choppy
-    low = band(generator.normal(0, 1, len(t)), 70, 200, 4) * shelf
+    # 29.11.2026: «двоило» - громкость проседала на 75 мс и снова поднималась к 225-275 мс.
+    # Причина по замеру слоёв: каждый слой ровный, а их сумма (независимые шумы и тон в одной
+    # полосе) случайно гаснет и складывается. Теперь громкость всей суммы задаётся явно:
+    # сумма делится на свою огибающую (steady) и умножается на заданную - удар в начале,
+    # полка до 0,3 с с плавным спадом 1 -> 0,6, затем быстрый спад; пачки мельче (0,15)
+    shelf = np.where(t < hold, 1 - 0.4 * t / hold, 0.6 * np.exp(-np.maximum(t - hold, 0) / 0.11))
+    target = attack(t, 0.002) * (shelf + 0.3 * decay(t, 0.04))
+    choppy = 1 + 0.15 * unit(band(generator.normal(0, 1, len(t)), 0, 25, 2))     # рваные пачки (было 0,45)
+    core = band(band(generator.normal(0, 1, len(t)), 80, 300, 2), 0, 600, 4)
+    low = band(generator.normal(0, 1, len(t)), 70, 200, 4)
     mids = band(generator.normal(0, 1, len(t)), 500, 2000, 2) * attack(t, 0.001) * decay(t, 0.03)
-    punch = pressure_punch(t, 62, 20, 0.05, 2.0)
+    punch = pressure_punch(t, 62, 20, 0.12, 2.0)		# спад 0,12 с (было 0,05): без провала после удара
     tail = band(generator.normal(0, 1, len(t)), 50, 160, 4) * attack(t - 0.25, 0.1) * decay(t - 0.25, 0.3) * (t > 0.25)
     crack = band(generator.normal(0, 1, len(t)), 1000, 5000, 2) * attack(t, 0.0003) * decay(t, 0.006)
-    shot = unit(core) * 1.0 + unit(low) * 0.7 + unit(mids) * 0.4 + unit(punch) * 0.25 + unit(tail) * 0.2 + unit(crack) * 0.5
+    body = unit(core) * 1.0 + unit(low) * 0.7 + unit(mids) * 0.4 + unit(punch) * 0.1 + unit(crack) * 0.5
+    # низ (ниже 200 Гц) и остальное выравниваются отдельно: иначе ровная общая громкость
+    # прячет провалы низа за средними (окно для низа 40 мс - больше периода 40 Гц)
+    body_low = band(body, 0, 200, 4)
+    body_rest = body - body_low
+    body = (steady(body_low, 0.04) * 0.75 + steady(body_rest) * 0.8) * target * choppy
+    shot = unit(body) + unit(tail) * 0.2
     shot = np.tanh(unit(shot) * 2.2) / np.tanh(2.2)          # плотный, перегруженный, как образец
     shot = band(shot, 0, 5000, 2)
     # 29.11.2026: высокочастотный шум 2-9 кГц на всю длину, громкость идёт за громкостью
