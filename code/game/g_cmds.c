@@ -1693,6 +1693,8 @@ void ClientCommand( int clientNum ) {
 		Cmd_Follow_f (ent);
 	else if (Q_stricmp (cmd, "robot") == 0)		// WALKER: the robot of the next drop (g_robots.c)
 		Cmd_Robot_f (ent);
+	else if (Q_stricmp (cmd, "lock") == 0)		// WALKER: the target in the cgame frame (g_robots.c)
+		Cmd_Lock_f (ent);
 	else if (Q_stricmp (cmd, "follownext") == 0)
 		Cmd_FollowCycle_f (ent, 1);
 	else if (Q_stricmp (cmd, "followprev") == 0)

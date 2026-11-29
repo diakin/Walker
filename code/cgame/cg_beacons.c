@@ -22,6 +22,7 @@ This file is part of WALKER, based on the Quake III Arena source code
 static const vec3_t	colorAlly = { 0.25f, 0.55f, 1.0f };
 static const vec3_t	colorEnemy = { 1.0f, 0.22f, 0.16f };
 static const vec3_t	colorFree = { 1.0f, 1.0f, 1.0f };
+static const vec3_t	beamAlly = { 0.0f, 0.22f, 1.0f };	// 29.11.2026: the blue beam deeper than the HUD blue (additive, over the sky it went white)
 
 /*
 =================
@@ -49,6 +50,19 @@ static void CG_BeaconColor( float relative, vec3_t color ) {
 	}
 	team = relative > 0 ? colorAlly : colorEnemy;
 
+	color[0] = colorFree[0] + ( team[0] - colorFree[0] ) * amount;
+	color[1] = colorFree[1] + ( team[1] - colorFree[1] ) * amount;
+	color[2] = colorFree[2] + ( team[2] - colorFree[2] ) * amount;
+}
+
+// the colour of the beam: as CG_BeaconColor, the own team in a deeper blue
+static void CG_BeaconBeamColor( float relative, vec3_t color ) {
+	float	amount = fabs( relative );
+	const float	*team = relative > 0 ? beamAlly : colorEnemy;
+
+	if ( amount > 1 ) {
+		amount = 1;
+	}
 	color[0] = colorFree[0] + ( team[0] - colorFree[0] ) * amount;
 	color[1] = colorFree[1] + ( team[1] - colorFree[1] ) * amount;
 	color[2] = colorFree[2] + ( team[2] - colorFree[2] ) * amount;
@@ -249,7 +263,7 @@ void CG_Beacon( centity_t *cent ) {
 	vec3_t				color;
 	float				pulse = CG_BeaconPulse( state );
 
-	CG_BeaconColor( CG_BeaconRelative( state ), color );
+	CG_BeaconBeamColor( CG_BeaconRelative( state ), color );
 	CG_BeamQuad( cent->lerpOrigin, BEAM_GLOW_WIDTH, color, 0.45f * pulse );
 	CG_BeamQuad( cent->lerpOrigin, BEAM_CORE_WIDTH, color, 1.0f * pulse );
 	if ( numBeaconsThisFrame < MAX_RING_BEACONS ) {
@@ -358,7 +372,7 @@ static void CG_DrawBeaconTop( const entityState_t **states, int count ) {
 			seconds = 0;
 		}
 		label = va( "%02i:%02i", seconds / 60, seconds % 60 );
-		CG_DrawStringExt( 320 - CG_DrawStrlen( label ) * 7, y, label, white, qtrue, qtrue, 14, 18, 0 );
+		CG_DrawStringExt( 320 - CG_DrawStrlen( label ) * 7, y, label, white, qtrue, qfalse, 14, 18, 0 );
 	}
 	for ( client = 0 ; client < MAX_CLIENTS ; client++ ) {
 		const clientInfo_t	*info = &cgs.clientinfo[client];
@@ -394,7 +408,7 @@ static void CG_DrawBeaconTop( const entityState_t **states, int count ) {
 		}
 		name[0] = 'A' + state->modelindex2;
 		name[1] = 0;
-		CG_DrawStringExt( x + ( TOP_DISC - 12 ) * 0.5f, y + ( TOP_DISC - 14 ) * 0.5f, name, white, qtrue, qtrue, 12, 14, 1 );
+		CG_DrawStringExt( x + ( TOP_DISC - 12 ) * 0.5f, y + ( TOP_DISC - 14 ) * 0.5f, name, white, qtrue, qfalse, 12, 14, 1 );
 	}
 	if ( count == 0 ) {
 		left = right = 320;
@@ -408,7 +422,7 @@ static void CG_DrawBeaconTop( const entityState_t **states, int count ) {
 	VectorCopy( colorAlly, fill ); fill[3] = 0.95f;
 	CG_FillRect( x + TOP_BAR_WIDTH * ( 1 - share ), barY, TOP_BAR_WIDTH * share, TOP_BAR_HEIGHT, fill );
 	label = va( "%i", allyPoints );
-	CG_DrawStringExt( x + TOP_BAR_WIDTH - 4 - CG_DrawStrlen( label ) * 7, barY + 1, label, white, qtrue, qtrue, 7, 10, 0 );
+	CG_DrawStringExt( x + TOP_BAR_WIDTH - 4 - CG_DrawStrlen( label ) * 7, barY + 1, label, white, qtrue, qfalse, 7, 10, 0 );
 
 	share = CG_Clamp01( (float)enemyPoints / maxPoints );
 	x = right + 8;
@@ -416,7 +430,7 @@ static void CG_DrawBeaconTop( const entityState_t **states, int count ) {
 	VectorCopy( colorEnemy, fill ); fill[3] = 0.95f;
 	CG_FillRect( x, barY, TOP_BAR_WIDTH * share, TOP_BAR_HEIGHT, fill );
 	label = va( "%i", enemyPoints );
-	CG_DrawStringExt( x + 4, barY + 1, label, white, qtrue, qtrue, 7, 10, 0 );
+	CG_DrawStringExt( x + 4, barY + 1, label, white, qtrue, qfalse, 7, 10, 0 );
 }
 
 /*
@@ -441,9 +455,9 @@ void CG_DrawRobotStatus( void ) {
 	if ( cg_drawStatus.integer == 0 || health <= 0 ) {
 		return;
 	}
-	CG_DrawStringExt( x, y, cgs.clientinfo[ps->clientNum].name, white, qfalse, qtrue, 7, 10, 24 );
+	CG_DrawStringExt( x, y, cgs.clientinfo[ps->clientNum].name, white, qfalse, qfalse, 7, 10, 24 );
 	y += 12;
-	CG_DrawStringExt( x, y, CG_GroupedNumber( health * ROBOT_HEALTH_SCALE ), white, qtrue, qtrue, 13, 18, 0 );
+	CG_DrawStringExt( x, y, CG_GroupedNumber( health * ROBOT_HEALTH_SCALE ), white, qtrue, qfalse, 13, 18, 0 );
 	y += 20;
 	share = maxHealth > 0 ? CG_Clamp01( (float)health / maxHealth ) : 1;
 	// a quarter left: the bar turns red and blinks
@@ -524,7 +538,7 @@ void CG_DrawBeacons( void ) {
 	// capture bar when standing on a beacon
 	if ( standing ) {
 		vec3_t	color;
-		float	width = 200, height = 10, amount;
+		float	width = 200, height = 3, amount;		// 29.11.2026: thinner (was 10) and lower (was y 300)
 
 		vec4_t	track = { 0.25f, 0.28f, 0.30f, 0.6f };
 
@@ -538,11 +552,11 @@ void CG_DrawBeacons( void ) {
 		fill[3] = 0.9f;
 		amount = fabs( relative );
 		x = 320 - width * 0.5f;
-		y = 300;
+		y = 322;
 		// one bar filled from the left by the control of the side that holds the
 		// beacon now: blue for the own team, red for the other (it shrinks while
 		// the beacon is being taken from them, then the blue part grows)
-		CG_FillRect( x - 2, y - 2, width + 4, height + 4, frame );
+		CG_FillRect( x - 1, y - 1, width + 2, height + 2, frame );
 		CG_FillRect( x, y, width, height, track );
 		CG_FillRect( x, y, width * amount, height, fill );
 		letter = 'A' + standing->modelindex2;
@@ -553,7 +567,7 @@ void CG_DrawBeacons( void ) {
 		} else {
 			label = va( "BEACON %c: CAPTURING", letter );
 		}
-		CG_DrawStringExt( 320 - CG_DrawStrlen( label ) * 4, y + height + 6, label, text, qtrue, qtrue, 8, 12, 0 );
+		CG_DrawThinString( 320 - CG_DrawStrlen( label ) * 3.5f, y + height + 3, label, text, 7, 11 );
 	}
 }
 

@@ -10,7 +10,8 @@ command "dmg <client> <total>", g_combat.c; reset when it gets a new robot).
 
 Behind each own weapon (at its mount, the camera looks from behind) its name,
 range and damage per shot are written; grey when the target in the frame is out of
-its range.
+its range. Such a weapon does not fire (29.11.2026): the server gets the target
+("lock <client>") and checks the distance itself (g_robots.c, G_RobotFire).
 
 This file is part of WALKER, based on the Quake III Arena source code
 (GPL v2, see COPYING.txt).
@@ -235,7 +236,22 @@ the enemy under the crosshair takes the frame (27.11.2026); otherwise the target
 kept while it is valid, and without one the nearest enemy ahead is taken
 =================
 */
+static void CG_TargetChoose( void );
+
+// WALKER 29.11.2026: the server is told the target in the frame ("lock <client>",
+// g_cmds.c): a weapon whose range is shorter than the distance to it (its label is
+// grey) does not fire (g_robots.c, G_RobotFire)
+static int		targetSent = -2;
+
 void CG_TargetUpdate( void ) {
+	CG_TargetChoose();
+	if ( targetClient != targetSent && cg.snap ) {
+		trap_SendClientCommand( va( "lock %i", targetClient ) );
+		targetSent = targetClient;
+	}
+}
+
+static void CG_TargetChoose( void ) {
 	centity_t	*cent;
 	int			list[MAX_CLIENTS];
 	float		distances[MAX_CLIENTS];
@@ -336,6 +352,24 @@ static float CG_TargetDistanceNow( void ) {
 
 /*
 =================
+CG_TargetBeyond
+
+WALKER 29.11.2026: the target in the frame is farther than the range of the weapon:
+its label is grey and it holds fire (the server does the same, G_RobotFire)
+=================
+*/
+qboolean CG_TargetBeyond( int weaponType ) {
+	float	distance = CG_TargetDistanceNow();
+
+	if ( weaponType < 0 || weaponType >= RWEAPON_COUNT ) {
+		return qfalse;
+	}
+	return distance >= 0 && distance > bg_robotWeapons[weaponType].range;
+}
+
+
+/*
+=================
 CG_DrawTarget
 
 corner brackets around the target, distance and damage done under them
@@ -387,11 +421,11 @@ void CG_DrawTarget( void ) {
 
 	{
 		const char	*distance = va( "%i m", (int)CG_TargetDistance( cent ) );
-		CG_DrawStringExt( ( left + right ) * 0.5f - strlen( distance ) * 3, bottom + 3, distance, textColor, qtrue, qtrue, 6, 10, 0 );
+		CG_DrawThinString( ( left + right ) * 0.5f - strlen( distance ) * 3, bottom + 3, distance, textColor, 6, 10 );
 	}
 	if ( targetDamage[targetClient] > 0 ) {
 		const char	*damage = va( "DMG %i", targetDamage[targetClient] );
-		CG_DrawStringExt( ( left + right ) * 0.5f - strlen( damage ) * 3, bottom + 14, damage, textColor, qtrue, qtrue, 6, 10, 0 );
+		CG_DrawThinString( ( left + right ) * 0.5f - strlen( damage ) * 3, bottom + 14, damage, textColor, 6, 10 );
 	}
 }
 
@@ -422,7 +456,7 @@ void CG_DrawWeaponLabels( void ) {
 	static const vec4_t	readyColor = { 1.0f, 0.85f, 0.4f, 0.95f };
 	static const vec4_t	farColor = { 0.55f, 0.55f, 0.55f, 0.8f };
 	clientInfo_t	*ci;
-	float			distance, x, y;
+	float			x, y;
 	int				slot;
 
 	if ( !cg.snap || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR || cg.snap->ps.stats[STAT_HEALTH] <= 0
@@ -430,7 +464,6 @@ void CG_DrawWeaponLabels( void ) {
 		return;
 	}
 	ci = &cgs.clientinfo[cg.snap->ps.clientNum];
-	distance = CG_TargetDistanceNow();
 	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 		int			type = ci->slotWeapons[slot];
 		const char	*range, *damage;
@@ -442,11 +475,11 @@ void CG_DrawWeaponLabels( void ) {
 		if ( !CG_WorldToScreen( slotLabelOrigin[slot], &x, &y ) ) {
 			continue;
 		}
-		color = ( distance >= 0 && distance > bg_robotWeapons[type].range ) ? farColor : readyColor;
-		CG_DrawStringExt( x - strlen( bg_robotWeapons[type].title ) * 3, y - 23, bg_robotWeapons[type].title, color, qtrue, qtrue, 6, 10, 0 );
+		color = CG_TargetBeyond( type ) ? farColor : readyColor;
+		CG_DrawThinString( x - strlen( bg_robotWeapons[type].title ) * 3, y - 23, bg_robotWeapons[type].title, color, 6, 10 );
 		range = va( "%i m", bg_robotWeapons[type].range );
-		CG_DrawStringExt( x - strlen( range ) * 3, y - 12, range, color, qtrue, qtrue, 6, 10, 0 );
+		CG_DrawThinString( x - strlen( range ) * 3, y - 12, range, color, 6, 10 );
 		damage = va( "%i", BG_WeaponDamage( type, ci->slotLevels[slot] ) );
-		CG_DrawStringExt( x - strlen( damage ) * 3, y - 1, damage, color, qtrue, qtrue, 6, 10, 0 );
+		CG_DrawThinString( x - strlen( damage ) * 3, y - 1, damage, color, 6, 10 );
 	}
 }

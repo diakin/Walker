@@ -268,6 +268,7 @@ typedef struct {
 	int			kills;
 	int			captures;
 	int			playedTeam;			// WALKER: the team the player fought for
+	int			lockTarget;			// WALKER 29.11.2026: client number + 1 of the target in the cgame frame, 0 none
 } clientPersistant_t;
 
 

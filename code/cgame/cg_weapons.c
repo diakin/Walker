@@ -1492,7 +1492,7 @@ void CG_PredictOwnShots( void ) {
 			if ( ownSlotTime[slot] > 0 ) {
 				ownSlotTime[slot] -= msec;
 			}
-			if ( !attacking ) {
+			if ( !attacking || CG_TargetBeyond( type ) ) {		// WALKER 29.11.2026: grey label, holds fire
 				if ( ownSlotTime[slot] < 0 ) {
 					ownSlotTime[slot] = 0;
 				}

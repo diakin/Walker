@@ -676,6 +676,7 @@ typedef struct {
 // stored in the clientInfo_t, itemInfo_t, weaponInfo_t, and powerupInfo_t
 typedef struct {
 	qhandle_t	charsetShader;
+	qhandle_t	charsetThin;		// WALKER 29.11.2026: gfx/2d/thinchars, labels before the robot
 	qhandle_t	charsetProp;
 	qhandle_t	charsetPropGlow;
 	qhandle_t	charsetPropB;
@@ -1275,6 +1276,7 @@ void CG_DrawString( float x, float y, const char *string,
 void CG_DrawStringExt( int x, int y, const char *string, const float *setColor, 
 		qboolean forceColor, qboolean shadow, int charWidth, int charHeight, int maxChars );
 void CG_DrawBigString( int x, int y, const char *s, float alpha );
+void CG_DrawThinString( float x, float y, const char *string, const float *color, float charWidth, float charHeight );
 void CG_DrawBigStringColor( int x, int y, const char *s, vec4_t color );
 void CG_DrawSmallString( int x, int y, const char *s, float alpha );
 void CG_DrawSmallStringColor( int x, int y, const char *s, vec4_t color );
@@ -1409,6 +1411,7 @@ void CG_AddRobotWeapons( refEntity_t *parent, centity_t *cent );
 // cg_target.c (WALKER)
 void CG_TargetDamage( int clientNum, int total );
 void CG_TargetUpdate( void );
+qboolean CG_TargetBeyond( int weaponType );
 void CG_TargetNext_f( void );
 void CG_DrawTarget( void );
 void CG_PlaceWeaponLabel( int slot, const vec3_t origin );

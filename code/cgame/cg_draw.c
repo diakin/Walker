@@ -764,7 +764,7 @@ static float CG_DrawSnapshot( float y ) {
 		cg.latestSnapshotNum, cgs.serverCommandSequence );
 	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
 
-	CG_DrawBigString( 635 - w, y + 2, s, 1.0F);
+	CG_DrawStringExt( 635 - w, y + 2, s, colorWhite, qfalse, qfalse, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, 0 );	// WALKER 29.11.2026: no shadow
 
 	return y + BIGCHAR_HEIGHT + 4;
 }
@@ -807,7 +807,7 @@ static float CG_DrawFPS( float y ) {
 		s = va( "%ifps", fps );
 		w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
 
-		CG_DrawBigString( 635 - w, y + 2, s, 1.0F);
+		CG_DrawStringExt( 635 - w, y + 2, s, colorWhite, qfalse, qfalse, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, 0 );	// WALKER 29.11.2026: no shadow
 	}
 
 	return y + BIGCHAR_HEIGHT + 4;
@@ -835,7 +835,7 @@ static float CG_DrawTimer( float y ) {
 	s = va( "%i:%i%i", mins, tens, seconds );
 	w = CG_DrawStrlen( s ) * BIGCHAR_WIDTH;
 
-	CG_DrawBigString( 635 - w, y + 2, s, 1.0F);
+	CG_DrawStringExt( 635 - w, y + 2, s, colorWhite, qfalse, qfalse, BIGCHAR_WIDTH, BIGCHAR_HEIGHT, 0 );	// WALKER 29.11.2026: no shadow
 
 	return y + BIGCHAR_HEIGHT + 4;
 }

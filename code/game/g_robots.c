@@ -275,10 +275,47 @@ G_RobotFire
 every slot fires at its own rate while the attack button is held
 =================
 */
+/*
+=================
+Cmd_Lock_f / G_RobotLockDistance
+
+WALKER 29.11.2026: "lock <client>" from the cgame: the target in its frame (cg_target.c),
+-1 none. The distance to it in metres, as the cgame measures it, -1 without a valid
+target (it fired at nothing in particular: every weapon fires)
+=================
+*/
+void Cmd_Lock_f( gentity_t *ent ) {
+	char	arg[MAX_TOKEN_CHARS];
+	int		target;
+
+	if ( trap_Argc() < 2 ) {
+		return;
+	}
+	trap_Argv( 1, arg, sizeof( arg ) );
+	target = atoi( arg );
+	ent->client->pers.lockTarget = ( target >= 0 && target < level.maxclients ) ? target + 1 : 0;
+}
+
+static float G_RobotLockDistance( gentity_t *ent ) {
+	gentity_t	*target;
+
+	if ( ent->client->pers.lockTarget <= 0 ) {
+		return -1;
+	}
+	target = &g_entities[ent->client->pers.lockTarget - 1];
+	if ( target == ent || !target->inuse || !target->client || target->health <= 0
+		|| target->client->sess.sessionTeam == TEAM_SPECTATOR
+		|| ( g_gametype.integer >= GT_TEAM && target->client->sess.sessionTeam == ent->client->sess.sessionTeam ) ) {
+		return -1;
+	}
+	return Distance( target->client->ps.origin, ent->client->ps.origin ) / ROBOT_UNITS_PER_METRE;
+}
+
 void G_RobotFire( gentity_t *ent, int msec ) {
 	gclient_t		*client = ent->client;
 	battleRobot_t	*robot;
 	qboolean		attacking;
+	float			lockDistance;
 	int				slot;
 
 	if ( ent->health <= 0 || client->sess.sessionTeam == TEAM_SPECTATOR || level.intermissiontime ) {
@@ -286,6 +323,7 @@ void G_RobotFire( gentity_t *ent, int msec ) {
 	}
 	robot = G_RobotCurrent( client );
 	attacking = ( client->buttons & BUTTON_ATTACK ) != 0;
+	lockDistance = attacking ? G_RobotLockDistance( ent ) : -1;
 	for ( slot = 0; slot < bg_robots[robot->type].numSlots; slot++ ) {
 		battleWeapon_t	*weapon = &robot->weapons[slot];
 
@@ -295,7 +333,8 @@ void G_RobotFire( gentity_t *ent, int msec ) {
 		if ( client->slotTime[slot] > 0 ) {
 			client->slotTime[slot] -= msec;
 		}
-		if ( !attacking ) {
+		// the target in the frame is beyond this weapon (its label is grey): it holds fire
+		if ( !attacking || ( lockDistance >= 0 && lockDistance > bg_robotWeapons[weapon->type].range ) ) {
 			if ( client->slotTime[slot] < 0 ) {
 				client->slotTime[slot] = 0;
 			}

@@ -14,6 +14,7 @@ OUT = sys.argv[1]
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CODE = os.path.join(ROOT, 'code')
 FONT_MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf'
+FONT_MONO_THIN = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf'
 FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf'
 FONT_TITLE = '/usr/share/fonts/truetype/google-fonts/ofl/anton/Anton-Regular.ttf'
 if not os.path.exists(FONT_TITLE):
@@ -234,6 +235,20 @@ def console_font():
     alpha = small.split()[3].point(lambda value: 255 if value > 110 else (value * 2 if value > 40 else 0))
     small.putalpha(alpha)
     save('gfx/2d/consolechars.tga', outlined(small, radius=3))
+
+
+def thin_font():
+    """gfx/2d/thinchars (29.11.2026): та же раскладка, что у bigchars, но обычное начертание
+    DejaVu Sans Mono и тонкая обводка в 1 пиксель клетки. Надписи над роботом и на экране
+    перед ним (оружие, дальность, урон, захват маяка; cgame CG_DrawThinString, без тени)."""
+    cell_width, cell_height = 32, 64
+    image = Image.new('RGBA', (cell_width * 16, cell_height * 16), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    font = ImageFont.truetype(FONT_MONO_THIN, 50)
+    for code in range(32, 127):
+        x, y = (code % 16) * cell_width, (code // 16) * cell_height
+        draw.text((x + cell_width / 2, y + cell_height * 0.52), chr(code), font=font, fill=(255, 255, 255, 255), anchor='mm')
+    save('gfx/2d/thinchars.tga', outlined(image, color=(10, 10, 10, 200), radius=3))
 
 
 def parse_prop_map(name):
@@ -1336,6 +1351,7 @@ def main():
     write('benchmark.txt', BENCHMARK_TXT)
     write('benchmode.cfg', BENCHMODE_CFG)
     console_font()
+    thin_font()
     prop_fonts()
     menu_art()
     hangar_art()

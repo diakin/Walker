@@ -214,6 +214,39 @@ void CG_DrawStringExt( int x, int y, const char *string, const float *setColor,
 	trap_R_SetColor( NULL );
 }
 
+/*
+==================
+CG_DrawThinString
+
+WALKER 29.11.2026: the thin font (gfx/2d/thinchars, make_basedata.py), one colour,
+no drop shadow: the labels on the screen before the robot (weapons, target, beacon
+capture). Coordinates at 640 by 480 virtual resolution
+==================
+*/
+void CG_DrawThinString( float x, float y, const char *string, const float *color, float charWidth, float charHeight ) {
+	qhandle_t	font = cgs.media.charsetThin ? cgs.media.charsetThin : cgs.media.charsetShader;
+	const char	*cursor;
+
+	trap_R_SetColor( color );
+	for ( cursor = string; *cursor; cursor++ ) {
+		float	ax = x, ay = y, aw = charWidth, ah = charHeight;
+		int		code;
+
+		if ( Q_IsColorString( cursor ) ) {
+			cursor++;
+			continue;
+		}
+		code = *cursor & 255;
+		if ( code != ' ' ) {
+			CG_AdjustFrom640( &ax, &ay, &aw, &ah );
+			trap_R_DrawStretchPic( ax, ay, aw, ah, ( code & 15 ) * 0.0625f, ( code >> 4 ) * 0.0625f,
+				( code & 15 ) * 0.0625f + 0.0625f, ( code >> 4 ) * 0.0625f + 0.0625f, font );
+		}
+		x += charWidth;
+	}
+	trap_R_SetColor( NULL );
+}
+
 void CG_DrawBigString( int x, int y, const char *s, float alpha ) {
 	float	color[4];
 
