@@ -46,12 +46,15 @@ int demo_protocols[] =
 // atlas of its robot ("Hunk_AllocateTempMemory: failed on 16777224").
 // 512 by default since 29.11.2026: the game may take up to 1 GB of RAM; detailed robots
 // (STRIZH with a cockpit interior, 2048 atlases) are not to be limited by the hunk.
-// The minimum is 256 (a battle used 108-168 MB): on 32-bit Windows the process has 2 GB of
-// addresses and one free 512 MB block may not exist, so Com_InitHunkMemory steps down
-// (HUNK_FALLBACK_MEGS) instead of failing. Saved old defaults (128, 192) are taken as 512.
-#define MIN_COMHUNKMEGS 256
+// The minimum is 384: on 32-bit Windows the process has 2 GB of addresses and one free
+// 512 MB block may not exist, so Com_InitHunkMemory steps down (HUNK_FALLBACK_MEGS) instead
+// of failing. A battle with the detailed MOLOT and 6 bots used 258 MB (29.11.2026): with
+// 256 it would stop in the middle of loading ("Hunk_Alloc failed"), so 256 is no longer a
+// step - without 384 the game says so at the start. Saved old defaults (128, 192) are
+// taken as 512.
+#define MIN_COMHUNKMEGS 384
 #define MAX_COMHUNKMEGS 2000	// s_hunkTotal is an int: 2000 MB still fits
-static const int HUNK_FALLBACK_MEGS[] = { 384, 256 };
+static const int HUNK_FALLBACK_MEGS[] = { 448, 384 };
 #ifdef MACOS_X
 #define DEF_COMHUNKMEGS "512"
 #define DEF_COMZONEMEGS "64"
@@ -1585,7 +1588,9 @@ void Com_InitHunkMemory( void ) {
 		s_hunkData = calloc( s_hunkTotal + 31, 1 );
 	}
 	if ( !s_hunkData ) {
-		Com_Error( ERR_FATAL, "Hunk data failed to allocate %i megs", s_hunkTotal / (1024*1024) );
+		// WALKER: said in plain words - on 32-bit Windows this is a lack of address space
+		Com_Error( ERR_FATAL, "Not enough memory: the game needs %i MB in one block "
+			"(32-bit Windows: close other programs or use 64-bit Windows)", s_hunkTotal / (1024*1024) );
 	}
 	if ( s_hunkTotal / ( 1024 * 1024 ) != requestedMegs ) {
 		Com_Printf( "Hunk: %i megs allocated instead of %i\n", s_hunkTotal / ( 1024 * 1024 ), requestedMegs );
