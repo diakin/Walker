@@ -14,6 +14,8 @@ python3 walker/tools/taran_variants.py <папка вывода>
 Металла (откат, затвор) и эха нет - их просили убрать раньше. Варианты:
   A - близко и сухо: хлопок, толчок 35 Гц, короткое тело; 0,7 с;
   B - тяжёлый с раскатом: хлопок мягче, толчок 28 Гц, длинный неровный низкий раскат; 1,6 с;
+      затем раскат короткий и ровный (без отзвуков), добавлены высокие: хлопок 1,5-9 кГц и
+      шипение 2-9 кГц; 1,0 с;
   C - хлёсткий: двойной хлопок (сверхзвуковой снаряд и дульная волна через 12 мс), больше
       средних частот, толчок 40 Гц; 0,6 с. По просьбе толчок втрое дольше (спад 0,27 с
       вместо 0,09), звук 0,9 с. Затем толчок ниже - 40 -> 27 Гц (было 65 -> 40), и шипение
@@ -96,15 +98,21 @@ def variant_a(generator):
 
 
 def variant_b(generator):
-    seconds = 1.6
+    # 29.11.2026: раскат без «реверберации» - короткий и ровный (спад 0,2 с вместо 0,9 и без
+    # неровной громкости, которая звучала как отзвуки), добавлены высокие: хлопок 1,5-9 кГц и
+    # шипение газов 2-9 кГц; звук 1,0 с вместо 1,6
+    seconds = 1.0
     t = time(seconds)
     blast = band(n_wave(seconds, 0.0, 0.006), 0, 3500, 2)
     crack = band(generator.normal(0, 1, len(t)), 600, 4000, 2) * attack(t, 0.0004) * decay(t, 0.012)
     punch = pressure_punch(t, 28, 22, 0.18, 3.5)
     body = band(generator.normal(0, 1, len(t)), 50, 450, 4) * attack(t, 0.002) * decay(t, 0.16)
-    rumble = band(generator.normal(0, 1, len(t)), 20, 150, 4) * attack(t, 0.03) * rolling(generator, t, 0.9, 6)
-    shot = unit(blast) * 0.6 + unit(crack) * 0.5 + unit(punch) * 1.0 + unit(body) * 0.8 + unit(rumble) * 1.0
-    return shot * np.clip((seconds - t) / 0.3, 0, 1)
+    rumble = band(generator.normal(0, 1, len(t)), 20, 150, 4) * attack(t, 0.01) * decay(t, 0.2)
+    bright = band(generator.normal(0, 1, len(t)), 1500, 9000, 2) * attack(t, 0.0002) * decay(t, 0.01)
+    hiss = band(generator.normal(0, 1, len(t)), 2000, 9000, 2) * attack(t, 0.001) * decay(t, 0.12)
+    shot = (unit(blast) * 0.6 + unit(crack) * 0.5 + unit(punch) * 1.0 + unit(body) * 0.8 + unit(rumble) * 0.6
+        + unit(bright) * 0.6 + unit(hiss) * 0.35)
+    return shot * np.clip((seconds - t) / 0.2, 0, 1)
 
 
 def variant_c(generator):
