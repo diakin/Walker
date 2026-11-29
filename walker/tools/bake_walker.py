@@ -42,20 +42,36 @@ ENV_GLINT = 'models/players/walker/env_glint.jpg'
 ROD_STAGES = rod_stages()     # общая модель полированного штока (rod_shader.py)
 PARTS = {'lower': 1024, 'upper': 1024, 'head': 512}
 # K7 - главный робот: атласы вдвое крупнее (2048), каждая точка - один тексель
-# (столько же выборок, сколько у 1024 с SUPERSAMPLE 2), подробный износ (26.11.2026)
-DETAILED = ROBOT == 'walker'
-if DETAILED:
+# (столько же выборок, сколько у 1024 с SUPERSAMPLE 2), подробный износ (26.11.2026).
+# STRIZH (29.11.2026, модернизация): тот же подробный износ - крупные сколы, масло со штоков,
+# копоть у дюз, надписи, рельеф швов и болтов, - но атласы прежние 1024 (робот меньше, а
+# атласы всех окрасок всех роботов грузятся в видеопамять при входе в бой)
+DETAILED = ROBOT in ('walker', 'strizh')
+HIRES = ROBOT == 'walker'
+if HIRES:
     PARTS = {'lower': 2048, 'upper': 2048, 'head': 1024}
 SCHEMES = [scheme for scheme in ['default', 'red', 'blue', 'desert', 'urban']
            if os.path.exists(os.path.join(MODEL_DIR, f'lower_{scheme}.skin'))]
 AO_RAYS = 40
 AO_DISTANCE = 0.55          # единицы модели (1 единица = 14 единиц Quake)
-SUPERSAMPLE = 1 if DETAILED else 2   # цвет считается в 2x2 точках на тексель (K7: 1)
+SUPERSAMPLE = 1 if HIRES else 2   # цвет считается в 2x2 точках на тексель (K7: 1)
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed-Bold.ttf'   # надписи-трафареты
-# надписи на заданных местах K7 (часть, строки, точка у поверхности и наружу от неё, ширина в
-# единицах модели): инвентарный номер на месте убранной голубой лампы (k7_side_lamp.py)
-# трафаретом (stencil_text.py: заглавные, жирные узкие, с перемычками), белым по зелёной броне
-FIXED_DECALS = [('upper', ['ИНВ.№', '50-458'], (-1.16, 0.12, -1.085), (-1.0, 0.0, 0.0), 0.22)]
+# надписи на заданных местах (часть, строки или 'HATCH' - контур люка, точка у поверхности,
+# наружу от неё, ширина в единицах модели, цвет краски) трафаретом (stencil_text.py: заглавные,
+# жирные узкие, с перемычками). K7: инвентарный номер на месте убранной голубой лампы
+# (k7_side_lamp.py), белым по зелёной броне. STRIZH (29.11.2026; единицы модели = единицы
+# Quake / 14, x влево, y вверх, z вперёд): «ГОРЮЧЕЕ» под горловиной топлива на правом боку
+# двигательного блока, бортовой номер 21 на внешних сторонах килей (тёмный - по светлой
+# краске), люк обслуживания на крыше двигательного блока
+LIGHT_PAINT = (234, 232, 224)
+DARK_PAINT = (36, 36, 38)
+FIXED_DECALS = {
+    'walker': [('upper', ['ИНВ.№', '50-458'], (-1.16, 0.12, -1.085), (-1.0, 0.0, 0.0), 0.22, LIGHT_PAINT)],
+    'strizh': [('upper', ['ГОРЮЧЕЕ'], (-0.393, 0.55, -0.821), (-1.0, 0.0, 0.0), 0.24, DARK_PAINT),
+               ('upper', ['21'], (-0.285, 1.17, -0.71), (-0.98, 0.2, 0.0), 0.17, DARK_PAINT),
+               ('upper', ['21'], (0.285, 1.17, -0.71), (0.98, 0.2, 0.0), 0.17, DARK_PAINT),
+               ('upper', 'HATCH', (0.0, 0.911, -0.82), (0.0, 1.0, 0.0), 0.42, DARK_PAINT)],
+}.get(ROBOT, [])
 
 # рельеф K7 (карта наклонов <часть>_bump.tga, 27.11.2026), единицы модели (1 = 14 единиц Quake)
 SEAM_DEPTH = 0.006          # канавка шва
@@ -104,6 +120,24 @@ HYDRAULIC = {'chrome'}      # блестящие штоки гидравлики
 
 COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTH = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4, 'MAT4': 16}
+
+
+def hatch_image(size, paint):
+    """контур люка обслуживания: тёмная щель по краю со скруглёнными углами, две петли сзади
+    (внизу картинки), два поворотных замка спереди, ручка (STRIZH, 29.11.2026)"""
+    from PIL import ImageDraw
+    image = Image.new('RGBA', size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    width, height = size
+    colour = tuple(paint) + (235,)
+    draw.rounded_rectangle([14, 14, width - 15, height - 15], radius=28, outline=colour, width=10)
+    for x_value in (width * 0.25, width * 0.75):
+        draw.rectangle([x_value - 40, height - 34, x_value + 40, height - 14], fill=colour)
+    for x_value in (width * 0.2, width * 0.8):
+        draw.ellipse([x_value - 22, 40, x_value + 22, 84], outline=colour, width=8)
+        draw.line([x_value - 14, 62, x_value + 14, 62], fill=colour, width=8)
+    draw.rounded_rectangle([width * 0.38, 46, width * 0.62, 70], radius=10, outline=colour, width=7)
+    return image
 
 
 def read_glb(path):
@@ -496,11 +530,13 @@ class Part:
         position = self.sample_position
         normal = self.sample_normal
         rng = np.random.default_rng({'lower': 21, 'upper': 22, 'head': 23}[self.name])
-        flat = (np.isin(materials, ['camo_dark', 'camo_green', 'panel_light']) & (self.sample_convex > 0.09)
+        flat = (np.isin(materials, ['camo_dark', 'camo_green', 'panel_light', 'paint']) & (self.sample_convex > 0.09)
                 & (self.sample_concave > 0.07) & (self.sample_ao > 0.72))
         candidates = np.nonzero(flat)[0]
         self.model_center = (self.positions.min(axis=0) + self.positions.max(axis=0)) / 2
         if len(candidates) == 0:
+            if DETAILED:
+                self.fixed_decals(position, normal)
             return
         font_big = ImageFont.truetype(FONT, 150)
         font_small = ImageFont.truetype(FONT, 46)
@@ -531,11 +567,19 @@ class Part:
             draw.polygon([(20, 80), (90, 20), (90, 55), (160, 55), (160, 105), (90, 105), (90, 140)], fill=color + (230,))
             draw.text((190, 80), text, font=font_small, fill=color + (230,), anchor='lm')
             return image
-        designs = {'lower': [(stencil('K7'), 0.55), (hazard(), 0.50), (label(['HYDRAULIC', 'HIGH PRESSURE', '350 BAR']), 0.34),
+        k7_designs = {'lower': [(stencil('K7'), 0.55), (hazard(), 0.50), (label(['HYDRAULIC', 'HIGH PRESSURE', '350 BAR']), 0.34),
                              (arrow('LIFT POINT'), 0.38), (stencil('07'), 0.45), (hazard(), 0.42), (label(['SERVICE', 'EVERY 40 H']), 0.28)],
                    'upper': [(stencil('K7'), 0.62), (label(['CAUTION', 'BLAST AREA', 'KEEP CLEAR']), 0.36), (hazard(), 0.55),
                              (stencil('07'), 0.48), (arrow('NO STEP'), 0.40), (label(['FUEL', 'JP-8 ONLY']), 0.30), (hazard(), 0.44)],
-                   'head': [(label(['SENSOR', 'DO NOT TOUCH']), 0.24), (stencil('7'), 0.22), (hazard((256, 96)), 0.24)]}[self.name]
+                   'head': [(label(['SENSOR', 'DO NOT TOUCH']), 0.24), (stencil('7'), 0.22), (hazard((256, 96)), 0.24)]}
+        # STRIZH: номер 21 вместо K7/07, без таблички FUEL (у горловины - «ГОРЮЧЕЕ», FIXED_DECALS)
+        # (ширины меньше, чем у K7: панели STRIZH меньше, широкие надписи на них не ложились)
+        strizh_designs = {'lower': [(hazard(), 0.24), (label(['HYDRAULIC', 'HIGH PRESSURE', '350 BAR']), 0.19),
+                                    (arrow('LIFT POINT'), 0.20), (label(['SERVICE', 'EVERY 40 H']), 0.17)],
+                          'upper': [(label(['CAUTION', 'EXHAUST', 'KEEP CLEAR']), 0.21), (hazard(), 0.28),
+                                    (arrow('NO STEP'), 0.22), (stencil('21'), 0.26)],
+                          'head': [(label(['SENSOR', 'DO NOT TOUCH']), 0.14), (hazard((256, 96)), 0.14)]}
+        designs = (strizh_designs if ROBOT == 'strizh' else k7_designs)[self.name]
         order = rng.permutation(candidates)[:400]
         tree = cKDTree(position)
         placed = []
@@ -566,7 +610,9 @@ class Part:
                 inside = near[keep]
                 local_x, local_y = local_x[keep], local_y[keep]
                 # вся надпись должна лечь на ровную краску
-                if len(inside) < 0.8 * (width * height) * self.texels_per_unit ** 2 * SUPERSAMPLE ** 2 \
+                # точек на площадь у SUPERSAMPLE 2 меньше расчётного (у STRIZH до 0.69 от него):
+                # порог для него 0.55 (K7 - прежние 0.8)
+                if len(inside) < (0.8 if HIRES else 0.55) * (width * height) * self.texels_per_unit ** 2 * SUPERSAMPLE ** 2 \
                         or not np.all(flat[inside] | (self.sample_convex[inside] > 0.05)):
                     continue
                 pixels = np.asarray(design).astype(float)
@@ -586,7 +632,7 @@ class Part:
         """надписи FIXED_DECALS: светлая краска, строки по центру, на ближайшей к точке грани,
         смотрящей наружу"""
         import stencil_text
-        for part_name, lines, point, facing, width in FIXED_DECALS:
+        for part_name, lines, point, facing, width, paint in FIXED_DECALS:
             if part_name != self.name:
                 continue
             facing = np.array(facing, float); facing /= np.linalg.norm(facing)
@@ -595,10 +641,16 @@ class Part:
                 continue
             nearest = facing_samples[np.argmin(np.linalg.norm(position[facing_samples] - np.array(point), axis=1))]
             centre = position[nearest]
-            size = (512, 300)
-            # белая краска прямо по зелёной броне, без подложки (28.11.2026)
-            image = stencil_text.stencil_image(lines, size, color=(234, 232, 224), alpha=240)
+            if lines == 'HATCH':
+                size = (512, 320)
+                image = hatch_image(size, paint)
+            else:
+                size = (512, 300)
+                # краска прямо по броне, без подложки (28.11.2026)
+                image = stencil_text.stencil_image(lines, size, color=paint, alpha=240)
             up = np.array([0.0, 1.0, 0.0]) - facing * facing[1]
+            if np.linalg.norm(up) < 0.3:            # горизонтальная грань: верх надписи - вперёд
+                up = np.array([0.0, 0.0, 1.0]) - facing * facing[2]
             up /= np.linalg.norm(up)
             right = np.cross(up, facing)
             height = width * size[1] / size[0]
@@ -616,7 +668,7 @@ class Part:
             alpha = rgba[:, 3] / 255 * (0.85 + 0.15 * fbm(position[inside] * 40.0, 2))
             self.decal_color[inside] = self.decal_color[inside] * (1 - alpha[:, None]) + rgba[:, :3] * alpha[:, None]
             self.decal_alpha[inside] = np.maximum(self.decal_alpha[inside], alpha)
-            print(f'  {self.name}: fixed decal {" ".join(lines)!r} at {centre.round(3).tolist()}, {len(inside)} texels')
+            print(f'  {self.name}: fixed decal {lines if isinstance(lines, str) else " ".join(lines)!r} at {centre.round(3).tolist()}, {len(inside)} texels')
 
     def panel_masks(self, texel):
         """швы между панелями брони, заклёпки вдоль швов и разный тон соседних панелей.
@@ -746,7 +798,7 @@ class Part:
         paint_level = 0.97 if DETAILED else 0.9
         color = np.where(painted[:, None], muted * paint_level * (1 + 0.09 * self.panel_tone[:, None]), color)
         # надписи и таблички - под износом: их тоже скалывает и пачкает
-        decal = (self.decal_alpha * painted)[:, None]
+        decal = (self.decal_alpha * (painted | metal))[:, None]     # случайные - только на краске (flat), заданные - и на металле
         color = color * (1 - decal) + self.decal_color * decal
         # швы панелей: тёмная щель, светлая фаска рядом, заклёпки
         panel = (painted | metal)[:, None]

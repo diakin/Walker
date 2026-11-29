@@ -27,6 +27,7 @@ import json, math, os, struct, sys, zlib
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy.spatial import ConvexHull
+import rod_shader
 
 OUT = sys.argv[1] if __name__ == '__main__' else None   # при импорте задаёт вызывающий
 GROUND = -24.0
@@ -637,7 +638,10 @@ def strizh():
                              (2.4, -1.6, -14), (2.4, 1.6, -14), (1.0, -1.7, -13), (1.0, 1.7, -13),
                              (0.6, -1.9, -2), (0.6, 1.9, -2)])
         box(part, 'accent', (2.6, 0, -9.5), (1.0, 2.8, 2.2), bevel=0.3)
-        cylinder(part, 'dark', (-2.0, 0, -2), (-1.6, 0, -13.5), 0.6, 6)
+        # шток голени - полированный (общая модель штока rod_shader.py, 29.11.2026: материал
+        # chrome - класс polished, с него при запекании течёт масло; было dark, 6 граней)
+        cylinder(part, 'chrome' if STRIZH_DETAILS else 'dark', (-2.0, 0, -2), (-1.6, 0, -13.5), 0.6,
+                 rod_shader.ROD_MIN_SIDES if STRIZH_DETAILS else 6)
         cylinder(part, 'metal', (-2.0, 0, -6), (-1.8, 0, -11), 0.95, 8)
         return part
 
@@ -693,7 +697,8 @@ def strizh():
     box(body, 'metal', (-11.5, 0, 8.5), (5, 11, 8.5), bevel=1.2)
     for sign in (1, -1):
         cylinder(body, 'dark', (-13.5, sign * 3, 8), (-15.5, sign * 3, 8), 2.2, 12, radius_end=2.6)
-        cylinder(body, 'glow', (-15.4, sign * 3, 8), (-15.6, sign * 3, 8), 1.7, 12)
+        # срез сопла: раскалённый металл (класс ember, копоть над соплом при запекании; было glow)
+        cylinder(body, 'engine_glow' if STRIZH_DETAILS else 'glow', (-15.4, sign * 3, 8), (-15.6, sign * 3, 8), 1.7, 12)
     # кили и антенна
     for sign in (1, -1):
         hull(body, 'paint', side([(-12, -3.2, 13.5), (-6, -3.2, 13.5), (-12, -4.6, 20.5), (-10, -4.4, 20.5),
@@ -980,7 +985,8 @@ def icon_image(letter, color):
 
 
 ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': (120, 230, 255), 'glass': (26, 42, 56),
-                         'lamp': (255, 242, 214), 'indicator_red': (255, 46, 34)}     # фары и габариты STRIZH (29.11.2026)
+                         'lamp': (255, 242, 214), 'indicator_red': (255, 46, 34),     # фары и габариты STRIZH (29.11.2026)
+                         'chrome': (196, 198, 200), 'engine_glow': (236, 118, 52)}    # шток и срезы сопел STRIZH
 
 
 def write_robot_materials(name, folder, palette, part_materials):
@@ -995,7 +1001,7 @@ def write_robot_materials(name, folder, palette, part_materials):
                 os.path.join(folder, f'{material}_{scheme}.jpg'), quality=90)
             shader = f'models/players/{name}/{material}_{scheme}'
             image = f'{shader}.jpg'
-            if material in ('glow', 'lamp', 'indicator_red'):
+            if material in ('glow', 'lamp', 'indicator_red', 'engine_glow'):
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen identity\n\t}}\n'
             else:
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen lightingDiffuse\n\t}}\n'
