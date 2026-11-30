@@ -1909,6 +1909,21 @@ def wcyl(part, material, start, end, radius, sides=10, radius_end=None, caps=Tru
     disc(part, material, end, axis, side_u, side_v, mid_end - chamfer, sides, 1)
 
 
+def hollow_muzzle(part, material, start, axis, length, outer, bore, depth):
+    """пламегаситель с открытым каналом (30.11.2026): снаружи цилиндр с фаской на торце, в торце
+    отверстие радиуса bore, стенка канала уходит внутрь на depth, дно канала тёмное. До этого
+    торец был сплошным, а канал - тёмной шайбой поверх (выглядело как заглушка)."""
+    start, axis = np.asarray(start, dtype=float), np.asarray(axis, dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    chamfer = min(WEAPON_BEVEL_MAX, outer * 0.2, (outer - bore) * 0.4)
+    lip = min(0.04, (outer - bore) * 0.2)
+    lathe(part, material, start, axis, [(0.0, bore), (0.0, outer), (length - chamfer, outer), (length, outer - chamfer),
+                                        (length, bore + lip), (length - lip, bore), (length - 0.12, bore)],
+          WEAPON_MIN_SIDES, smooth=False)
+    lathe(part, 'dark', start, axis, [(length - 0.12, bore), (length - depth, bore), (length - depth, 0.0)],
+          WEAPON_MIN_SIDES, smooth=False)
+
+
 def weapon_osa():
     """OSA, лёгкий пулемёт (29.11.2026): шестиствольный пулемёт Гатлинга по образцу
     пользователя. Неподвижная часть: двигатель сзади, короб затвора с крышкой и жёлтыми
@@ -1958,8 +1973,7 @@ def weapon_osa():
         angle = 2 * math.pi * index / 6
         y, z = radius * math.cos(angle), radius * math.sin(angle)
         wcyl(barrel, 'barrel', (0, y, z), (10.4, y, z), 0.38, 24)
-        wcyl(barrel, 'gunmetal', (10.4, y, z), (11.0, y, z), 0.46, 10)      # пламегаситель
-        wcyl(barrel, 'dark', (10.98, y, z), (11.02, y, z), 0.24, 8)         # канал ствола
+        hollow_muzzle(barrel, 'gunmetal', (10.4, y, z), (1, 0, 0), 0.6, 0.46, 0.25, 0.55)   # пламегаситель с каналом
     for clamp_x in (2.8, 6.4):
         wcyl(barrel, 'dark', (clamp_x, 0, 0), (clamp_x + 0.6, 0, 0), 1.75, 18)
     wcyl(barrel, 'dark', (9.4, 0, 0), (10.4, 0, 0), 1.8, 18)
