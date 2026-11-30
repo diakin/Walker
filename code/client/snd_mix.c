@@ -563,25 +563,60 @@ S_PaintChannels
 ===================
 S_ToneControl
 
-WALKER (29.11.2026): регулировка тембра в меню SOUND (s_bass, s_treble: -12..+12 дБ, 0 -
-выключено). Два полочных фильтра второго порядка (формулы RBJ Audio EQ Cookbook, крутизна
-S = 1) на всю смесь перед выводом: низкие - полка ниже 250 Гц, высокие - выше 3500 Гц.
-Состояние фильтров хранится между кусками смеси (каждый отсчёт смешивается один раз,
-s_paintedtime растёт). При 0 и 0 не тратит ничего.
+WALKER: тембр (s_bass, s_treble: -12..+12 дБ, меню SOUND) и ограничитель уровня на всю смесь
+перед выводом.
+
+29.11.2026: два полочных фильтра второго порядка (формулы RBJ Audio EQ Cookbook, крутизна
+S = 1): низкие - полка ниже 250 Гц, высокие - выше 3500 Гц.
+
+30.11.2026, хрипы на шагах при убавленных низких. Причина в коде: S_GetSoundtime каждый кадр
+ставит s_paintedtime = s_soundtime + s_mixPreStep * dma.speed, то есть кусок впереди
+воспроизведения смешивается заново много раз. Фильтр же хранил состояние так, будто каждый
+отсчёт проходит через него один раз: при повторном смешивании в начало куска попадало
+состояние от его конца (на 0,05..0,2 с позже) - на каждом кадре ступенька в сигнале. Шаги
+почти целиком из низких частот, и на них ступеньки громче всего. Теперь состояние фильтров и
+ограничителя записывается по времени отсчёта в кольцевую историю (TONE_HISTORY пар), и
+повторное смешивание с момента t начинается с состояния, которое было перед t.
+
+Подъём полки (+дБ) больше не поднимает уровень: фильтр с подъёмом G умножается на -G дБ,
+то есть +низкие = те же низкие и убавленные высокие. Иначе +12 дБ низких поднимали пики
+шагов в 3,7 раза, и смесь упиралась в предел 16 бит.
+
+Ограничитель: огибающая пиков (мгновенная атака, удержание TONE_HOLD, спад TONE_RELEASE) и
+усиление TONE_THRESHOLD / огибающая, если огибающая выше порога. Сколько бы звуков ни
+сложилось и где бы ни стояли ползунки громкости, на выходе не больше порога, и предел 16 бит
+(жёсткое срезание - хрип) не достигается.
 ===================
 */
+// TONE-CORE-BEGIN (walker/tools/sound_tone_test.c собирает этот кусок отдельно для проверки)
 #define TONE_BASS_HZ	250.0f
 #define TONE_TREBLE_HZ	3500.0f
 #define TONE_LIMIT_DB	12.0f
+#define TONE_HISTORY	65536					// пар отсчётов, степень двойки (> s_mixahead)
+#define TONE_FULL_SCALE	( 32767.0f * 256.0f )	// paintbuffer: отсчёт 16 бит << 8
+#define TONE_THRESHOLD	( 0.89f * TONE_FULL_SCALE )
+#define TONE_HOLD		0.005f					// с
+#define TONE_RELEASE	0.15f					// с, спад огибающей в e раз
 
 typedef struct {
 	float	b0, b1, b2, a1, a2;
-	float	x1[2], x2[2], y1[2], y2[2];		// по каналу: левый, правый
-} toneFilter_t;
+} toneCoefficients_t;
 
-static toneFilter_t	s_bassFilter, s_trebleFilter;
-static float		s_toneBass = 0, s_toneTreble = 0;
-static int			s_toneSpeed = 0;
+typedef struct {
+	float	input[2];		// смесь до фильтров (левый, правый)
+	float	bass[2];		// после полки низких
+	float	treble[2];		// после полки высоких
+	float	envelope;		// огибающая ограничителя
+	int		hold;			// сколько отсчётов ещё держать огибающую
+} toneHistory_t;
+
+static toneHistory_t		toneHistory[TONE_HISTORY];
+static int					toneProcessedEnd = -1;		// после какого отсчёта история не записана
+static toneCoefficients_t	toneBass, toneTreble;
+static float				toneBassDb = -100, toneTrebleDb = -100;
+static int					toneSpeed = 0;
+static float				toneReleaseFactor = 1;
+static int					toneHoldSamples = 0;
 
 static float S_ToneClamp( float gain ) {
 	if ( gain > TONE_LIMIT_DB ) {
@@ -593,14 +628,14 @@ static float S_ToneClamp( float gain ) {
 	return gain;
 }
 
-static void S_ToneShelf( toneFilter_t *filter, float frequency, float gain, qboolean high ) {
+static void S_ToneShelf( toneCoefficients_t *filter, float frequency, float gain, qboolean high, int speed ) {
 	float	amplitude = pow( 10.0f, gain / 40.0f );
-	float	omega = 2.0f * M_PI * frequency / dma.speed;
+	float	omega = 2.0f * M_PI * frequency / speed;
 	float	cosine = cos( omega );
 	float	alpha = sin( omega ) / 2.0f * sqrt( 2.0f );		// S = 1
 	float	root = 2.0f * sqrt( amplitude ) * alpha;
-	float	a0;
 	float	plus = amplitude + 1, minus = amplitude - 1;
+	float	a0, makeup;
 
 	if ( high ) {
 		filter->b0 = amplitude * ( plus + minus * cosine + root );
@@ -617,21 +652,18 @@ static void S_ToneShelf( toneFilter_t *filter, float frequency, float gain, qboo
 		filter->a1 = -2 * ( minus + plus * cosine );
 		filter->a2 = plus + minus * cosine - root;
 	}
-	filter->b0 /= a0; filter->b1 /= a0; filter->b2 /= a0;
+	// подъём не громче 0 дБ: полка +G умножается на -G дБ
+	makeup = gain > 0 ? pow( 10.0f, -gain / 20.0f ) : 1.0f;
+	filter->b0 *= makeup / a0; filter->b1 *= makeup / a0; filter->b2 *= makeup / a0;
 	filter->a1 /= a0; filter->a2 /= a0;
 }
 
-static float S_ToneStep( toneFilter_t *filter, int channel, float input ) {
-	float	output = filter->b0 * input + filter->b1 * filter->x1[channel] + filter->b2 * filter->x2[channel]
-		- filter->a1 * filter->y1[channel] - filter->a2 * filter->y2[channel];
+static float S_ToneBiquad( const toneCoefficients_t *filter, float input, float input1, float input2, float output1, float output2 ) {
+	float	output = filter->b0 * input + filter->b1 * input1 + filter->b2 * input2 - filter->a1 * output1 - filter->a2 * output2;
 
-	if ( output > -1e-6f && output < 1e-6f ) {
+	if ( output > -1e-3f && output < 1e-3f ) {
 		output = 0;			// без денормализованных чисел в тишине (медленно на старых процессорах)
 	}
-	filter->x2[channel] = filter->x1[channel];
-	filter->x1[channel] = input;
-	filter->y2[channel] = filter->y1[channel];
-	filter->y1[channel] = output;
 	return output;
 }
 
@@ -645,42 +677,85 @@ static int S_ToneSample( float value ) {
 	return (int)value;
 }
 
-void S_ToneControl( int count ) {
-	float	bass, treble;
-	int		i;
-	qboolean	useBass, useTreble;
+/*
+S_ToneProcess: count пар отсчётов buffer, первая - отсчёт startTime (s_paintedtime). Отсчёты,
+уже прошедшие раньше, считаются заново от состояния истории перед startTime.
+*/
+static void S_ToneProcess( portable_samplepair_t *buffer, int startTime, int count, float bassDb, float trebleDb, int speed ) {
+	toneHistory_t	empty, *previous, *before;
+	int				i, channel;
 
-	if ( !s_bass || !s_treble || count <= 0 || dma.speed <= 0 ) {
+	if ( count <= 0 || speed <= 0 ) {
 		return;
 	}
-	bass = S_ToneClamp( s_bass->value );
-	treble = S_ToneClamp( s_treble->value );
-	if ( bass != s_toneBass || treble != s_toneTreble || dma.speed != s_toneSpeed ) {
-		S_ToneShelf( &s_bassFilter, TONE_BASS_HZ, bass, qfalse );
-		S_ToneShelf( &s_trebleFilter, TONE_TREBLE_HZ, treble, qtrue );
-		s_toneBass = bass;
-		s_toneTreble = treble;
-		s_toneSpeed = dma.speed;
+	if ( bassDb != toneBassDb || trebleDb != toneTrebleDb || speed != toneSpeed ) {
+		S_ToneShelf( &toneBass, TONE_BASS_HZ, bassDb, qfalse, speed );
+		S_ToneShelf( &toneTreble, TONE_TREBLE_HZ, trebleDb, qtrue, speed );
+		toneBassDb = bassDb;
+		toneTrebleDb = trebleDb;
+		toneReleaseFactor = exp( -1.0 / ( TONE_RELEASE * speed ) );
+		toneHoldSamples = (int)( TONE_HOLD * speed );
+		if ( speed != toneSpeed ) {
+			toneProcessedEnd = -1;			// другая частота - история не годится
+		}
+		toneSpeed = speed;
 	}
-	useBass = ( bass != 0 );
-	useTreble = ( treble != 0 );
-	if ( !useBass && !useTreble ) {
-		return;
+	// история годится, если startTime не дальше записанного и не старше кольца
+	memset( &empty, 0, sizeof( empty ) );
+	if ( toneProcessedEnd < 0 || startTime > toneProcessedEnd + 1 || startTime < toneProcessedEnd - TONE_HISTORY + 4 ) {
+		// пропуск или начало: продолжаем с последнего записанного состояния (или с тишины)
+		if ( toneProcessedEnd >= 0 && startTime > toneProcessedEnd ) {
+			toneHistory[( startTime - 1 ) & ( TONE_HISTORY - 1 )] = toneHistory[toneProcessedEnd & ( TONE_HISTORY - 1 )];
+			toneHistory[( startTime - 2 ) & ( TONE_HISTORY - 1 )] = toneHistory[toneProcessedEnd & ( TONE_HISTORY - 1 )];
+		} else {
+			toneHistory[( startTime - 1 ) & ( TONE_HISTORY - 1 )] = empty;
+			toneHistory[( startTime - 2 ) & ( TONE_HISTORY - 1 )] = empty;
+		}
 	}
 	for ( i = 0; i < count; i++ ) {
-		float	left = paintbuffer[i].left, right = paintbuffer[i].right;
+		int				time = startTime + i;
+		toneHistory_t	*current = &toneHistory[time & ( TONE_HISTORY - 1 )];
+		float			peak, gain, sample[2];
 
-		if ( useBass ) {
-			left = S_ToneStep( &s_bassFilter, 0, left );
-			right = S_ToneStep( &s_bassFilter, 1, right );
+		previous = &toneHistory[( time - 1 ) & ( TONE_HISTORY - 1 )];
+		before = &toneHistory[( time - 2 ) & ( TONE_HISTORY - 1 )];
+		current->input[0] = buffer[i].left;
+		current->input[1] = buffer[i].right;
+		for ( channel = 0; channel < 2; channel++ ) {
+			current->bass[channel] = S_ToneBiquad( &toneBass, current->input[channel],
+				previous->input[channel], before->input[channel], previous->bass[channel], before->bass[channel] );
+			current->treble[channel] = S_ToneBiquad( &toneTreble, current->bass[channel],
+				previous->bass[channel], before->bass[channel], previous->treble[channel], before->treble[channel] );
+			sample[channel] = current->treble[channel];
 		}
-		if ( useTreble ) {
-			left = S_ToneStep( &s_trebleFilter, 0, left );
-			right = S_ToneStep( &s_trebleFilter, 1, right );
+		// ограничитель
+		peak = fabs( sample[0] ) > fabs( sample[1] ) ? fabs( sample[0] ) : fabs( sample[1] );
+		if ( peak >= previous->envelope ) {
+			current->envelope = peak;
+			current->hold = toneHoldSamples;
+		} else if ( previous->hold > 0 ) {
+			current->envelope = previous->envelope;
+			current->hold = previous->hold - 1;
+		} else {
+			current->envelope = previous->envelope * toneReleaseFactor;
+			current->hold = 0;
+			if ( current->envelope < peak ) {
+				current->envelope = peak;
+			}
 		}
-		paintbuffer[i].left = S_ToneSample( left );
-		paintbuffer[i].right = S_ToneSample( right );
+		gain = current->envelope > TONE_THRESHOLD ? TONE_THRESHOLD / current->envelope : 1.0f;
+		buffer[i].left = S_ToneSample( sample[0] * gain );
+		buffer[i].right = S_ToneSample( sample[1] * gain );
 	}
+	toneProcessedEnd = startTime + count - 1;
+}
+// TONE-CORE-END
+
+void S_ToneControl( int count ) {
+	if ( !s_bass || !s_treble ) {
+		return;
+	}
+	S_ToneProcess( paintbuffer, s_paintedtime, count, S_ToneClamp( s_bass->value ), S_ToneClamp( s_treble->value ), dma.speed );
 }
 
 void S_PaintChannels( int endtime ) {
