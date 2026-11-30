@@ -1424,6 +1424,7 @@ void CG_DrawWeaponLabels( void );
 void CG_RobotFire( entityState_t *es );
 void CG_RobotFireSounds( void );
 void CG_PredictOwnShots( void );
+int CG_OwnSlotAmmo( int slot, int *reloadLeft );		// WALKER: magazine of an own slot for the HUD
 void CG_BulletImpact( entityState_t *es, qboolean flesh );
 void CG_HitSound( sfxHandle_t sfx );
 void CG_DrawWeaponSelect( void );

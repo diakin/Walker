@@ -473,7 +473,7 @@ void CG_PlaceWeaponLabel( int slot, const vec3_t origin ) {
 =================
 CG_DrawWeaponLabels
 
-range and damage behind each own weapon; grey when the target is out of its range
+range, damage and magazine behind each own weapon; grey when the target is out of its range
 =================
 */
 void CG_DrawWeaponLabels( void ) {
@@ -505,5 +505,19 @@ void CG_DrawWeaponLabels( void ) {
 		CG_DrawThinString( x - strlen( range ) * 3, y - 12, range, color, 6, 10 );
 		damage = va( "%i", BG_WeaponDamage( type, ci->slotLevels[slot] ) );
 		CG_DrawThinString( x - strlen( damage ) * 3, y - 1, damage, color, 6, 10 );
+		// magazine (30.11.2026): shots left, or in red the seconds of the reload left
+		{
+			static const vec4_t	reloadColor = { 1.0f, 0.45f, 0.3f, 0.95f };
+			int			reloadLeft, ammo = CG_OwnSlotAmmo( slot, &reloadLeft );
+			const char	*text;
+
+			if ( reloadLeft > 0 ) {
+				text = va( "%i.%i s", reloadLeft / 1000, ( reloadLeft / 100 ) % 10 );	// short: two labels stand close
+				CG_DrawThinString( x - strlen( text ) * 3, y + 10, text, reloadColor, 6, 10 );
+			} else {
+				text = va( "%i/%i", ammo, bg_robotWeapons[type].clip );
+				CG_DrawThinString( x - strlen( text ) * 3, y + 10, text, color, 6, 10 );
+			}
+		}
 	}
 }

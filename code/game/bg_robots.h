@@ -109,7 +109,20 @@ typedef struct {
 	int			spread;			// bullets, Quake spread (the machine gun has 200)
 	int			price;			// currency
 	int			length;			// from the mount to the muzzle (tag_flash of the model), units
+	int			clip;			// shots in a magazine (30.11.2026)
+	int			reload;			// msec to fill an empty magazine (a part: its share)
 } robotWeaponInfo_t;
+
+// WALKER (30.11.2026): magazines. The state of each slot lives in the player state
+// (server: G_RobotFire; cgame replays it from the snapshot for the own shots and the HUD):
+// ammo[] of the unused Quake weapons, sent to the client
+#define	SLOT_AMMO( slot )		( 3 + ( slot ) )	// shots left in the magazine
+#define	SLOT_RELOAD( slot )		( 6 + ( slot ) )	// > 0 msec of reloading left; <= 0 minus msec without firing
+#define	SLOT_TIME( slot )		( 9 + ( slot ) )	// msec to the next shot
+#define	WEAPON_IDLE_RELOAD		1000				// msec without firing: a part magazine starts reloading
+int		BG_WeaponFireStep( int *ammo, int *reload, int *time, int weapon, int msec, qboolean attacking, int *offsets, int maxOffsets );
+int		BG_WeaponReloadLength( int weapon, int ammo );	// msec to fill the magazine from ammo
+float	BG_WeaponFireShare( int weapon );				// share of the time a weapon fires, firing without a stop
 
 // changeable by the balance cvars (see below), the stock values stay in bg_robots.c
 extern robotInfo_t			bg_robots[ROBOT_COUNT];
@@ -157,6 +170,8 @@ typedef enum {
 	WPARAM_PROJECTILE_SPEED,
 	WPARAM_SPREAD,
 	WPARAM_PRICE,
+	WPARAM_CLIP,			// 30.11.2026, at the end: older balance strings keep their values
+	WPARAM_RELOAD,
 	WPARAM_COUNT
 } weaponParam_t;
 

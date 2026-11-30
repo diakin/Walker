@@ -1909,6 +1909,18 @@ def wcyl(part, material, start, end, radius, sides=10, radius_end=None, caps=Tru
     disc(part, material, end, axis, side_u, side_v, mid_end - chamfer, sides, 1)
 
 
+# 30.11.2026: глубина канала ствола в калибрах (диаметрах): дно не видно ни под каким углом,
+# кроме взгляда точно вдоль оси, а стенки канала тёмные
+BORE_DEPTH = 8
+
+
+def tube_ring(part, material, start, axis, length, outer, inner, sides=None):
+    """кольцо (30.11.2026): обойма или хомут вокруг ствола без сплошного торца"""
+    lathe(part, material, np.asarray(start, dtype=float), np.asarray(axis, dtype=float),
+          [(0.0, inner), (0.0, outer), (length, outer), (length, inner), (0.0, inner)],
+          sides or WEAPON_MIN_SIDES, smooth=False)
+
+
 def hollow_muzzle(part, material, start, axis, length, outer, bore, depth):
     """пламегаситель с открытым каналом (30.11.2026): снаружи цилиндр с фаской на торце, в торце
     отверстие радиуса bore, стенка канала уходит внутрь на depth, дно канала тёмное. До этого
@@ -2059,23 +2071,37 @@ def weapon_osa():
     for index in range(6):
         angle = 2 * math.pi * index / 6
         y, z = radius * math.cos(angle), radius * math.sin(angle)
-        wcyl(barrel, 'barrel', (0, y, z), (10.4, y, z), 0.38, 24)
-        hollow_muzzle(barrel, 'gunmetal', (10.4, y, z), (1, 0, 0), 0.6, 0.46, 0.25, 0.55)   # пламегаситель с каналом
+        # 30.11.2026: канал на 4,0 вглубь (до x 7,0), у ствола нет торцов - иначе торец закрывал бы канал
+        wcyl(barrel, 'barrel', (0, y, z), (10.4, y, z), 0.38, 24, caps=False)
+        hollow_muzzle(barrel, 'gunmetal', (10.4, y, z), (1, 0, 0), 0.6, 0.46, 0.25, BORE_DEPTH * 0.25 * 2)
     for clamp_x in (2.8, 6.4):
         wcyl(barrel, 'dark', (clamp_x, 0, 0), (clamp_x + 0.6, 0, 0), 1.75, 18)
-    wcyl(barrel, 'dark', (9.4, 0, 0), (10.4, 0, 0), 1.8, 18)
+    # дульный блок - кольцо и ступица (30.11.2026): сплошной торец перекрыл бы каналы стволов
+    tube_ring(barrel, 'dark', (9.4, 0, 0), (1, 0, 0), 1.0, 1.8, 1.56)
+    wcyl(barrel, 'dark', (9.4, 0, 0), (10.4, 0, 0), 0.72, 18)
     return part, 7.0 + 11.2, barrel, (7.0, 0, axis_z)
 
 
 def weapon_shmel():
     """SHMEL, лёгкие ракеты: короб с шестью трубами 3x2."""
     part = Part()
-    wbox(part, 'paint', (4.5, 0, 0), (10, 7, 5.2), bevel=0.8)
+    # 30.11.2026: пусковые трубы с глубоким каналом (было: тёмный цилиндр с красной шайбой). Короб
+    # спереди собран из рамки и перемычек вокруг каналов, сзади - сплошной: торец сплошного
+    # короба перекрыл бы каналы
+    bore = 0.62
+    wbox(part, 'paint', (1.25, 0, 0), (3.5, 7, 5.2), bevel=0.8)
+    front_x, front_len = 6.25, 6.5                  # перед короба: x 3.0 .. 9.5
+    edge_y, edge_z = 2.0 + bore, 1.1 + bore
+    wbox(part, 'paint', (front_x, 0, (2.6 + edge_z) / 2), (front_len, 7, 2.6 - edge_z), bevel=0.3)
+    wbox(part, 'paint', (front_x, 0, -(2.6 + edge_z) / 2), (front_len, 7, 2.6 - edge_z), bevel=0.3)
+    for side in (-1, 1):
+        wbox(part, 'paint', (front_x, side * (3.5 + edge_y) / 2, 0), (front_len, 3.5 - edge_y, 2 * edge_z), bevel=0.15)
+        wbox(part, 'paint', (front_x, side * 1.0, 0), (front_len, 2.0 - 2 * bore, 2 * edge_z))
+    wbox(part, 'paint', (front_x, 0, 0), (front_len, 2 * edge_y, 2 * (1.1 - bore)))
     wbox(part, 'gunmetal', (-0.8, 0, 0), (1.8, 4.5, 3.6), bevel=0.4)
     for column in (-2.0, 0, 2.0):
         for row in (-1.1, 1.1):
-            wcyl(part, 'dark', (8.6, column, row), (9.7, column, row), 0.85, 8)
-            wcyl(part, 'glow_red', (9.5, column, row), (9.6, column, row), 0.5, 8)
+            hollow_muzzle(part, 'gunmetal', (3.0, column, row), (1, 0, 0), 6.7, 0.9, bore, 6.5)
     wbox(part, 'accent', (4.5, 0, 2.7), (6, 4, 0.3))
     return part, 9.8
 
@@ -2086,8 +2112,8 @@ def weapon_topor():
     wbox(part, 'gunmetal', (4, 0, 0), (10, 5.5, 5.5), bevel=1.0)
     wbox(part, 'paint', (3, 0, 3.0), (7, 4, 1), bevel=0.4)
     wcyl(part, 'gunmetal', (9, 0, 0.5), (11, 0, 0.5), 2.2, 12)
-    wcyl(part, 'barrel', (11, 0, 0.5), (20, 0, 0.5), 1.3, 32)
-    muzzle_brake(part, 'gunmetal', (20.8, 0, 0.5), (2.2, 3.0, 2.6), 0.75, 1.75, 0.4)   # с каналом (30.11.2026)
+    wcyl(part, 'barrel', (11, 0, 0.5), (20, 0, 0.5), 1.3, 32, caps=False)     # без торцов: канал идёт в ствол
+    muzzle_brake(part, 'gunmetal', (20.8, 0, 0.5), (2.2, 3.0, 2.6), 0.75, 10.5, 0.4)   # канал до казённика
     wcyl(part, 'paint', (2, -3, -1), (2, -5.5, -1), 2.6, 14)
     wbox(part, 'accent', (6.5, 2.9, 0), (3, 0.4, 2), bevel=0.1)
     wbox(part, 'dark', (-1.4, 0, 0), (1.8, 4, 4), bevel=0.4)
@@ -2098,12 +2124,15 @@ def weapon_iskra():
     """ISKRA, средняя плазма: кожух, светящиеся кольца ускорителя, конденсаторы."""
     part = Part()
     wbox(part, 'paint', (3, 0, 0), (8, 5.5, 5), bevel=1.2, taper=(0.9, 0.9))
-    wcyl(part, 'barrel', (7, 0, 0.3), (18, 0, 0.3), 1.5, 32)
+    wcyl(part, 'barrel', (7, 0, 0.3), (18, 0, 0.3), 1.5, 32, caps=False)
     for ring in range(4):
+        # кольца ускорителя - кольца, а не диски (30.11.2026): торцы дисков перекрыли бы канал
         x = 9 + ring * 2.4
-        wcyl(part, 'gunmetal', (x, 0, 0.3), (x + 1.0, 0, 0.3), 2.5, 14)
-        wcyl(part, 'glow_cyan', (x + 1.0, 0, 0.3), (x + 1.3, 0, 0.3), 2.2, 14)
-    wcyl(part, 'gunmetal', (18, 0, 0.3), (19.5, 0, 0.3), 1.9, 12, radius_end=1.3)
+        tube_ring(part, 'gunmetal', (x, 0, 0.3), (1, 0, 0), 1.0, 2.5, 1.45)
+        tube_ring(part, 'glow_cyan', (x + 1.0, 0, 0.3), (1, 0, 0), 0.3, 2.2, 1.45)
+    # 30.11.2026: дульный срез с каналом (был сплошной конус)
+    wcyl(part, 'gunmetal', (18, 0, 0.3), (18.6, 0, 0.3), 1.9, 12, radius_end=1.6, caps=False)
+    hollow_muzzle(part, 'gunmetal', (18.6, 0, 0.3), (1, 0, 0), 0.9, 1.6, 0.8, BORE_DEPTH * 0.8 * 2)
     for offset in (-1, 1):
         wcyl(part, 'glow_cyan', (1, offset * 3.2, 1.6), (6, offset * 3.2, 1.6), 0.8, 8)
     wbox(part, 'dark', (-1.2, 0, 0), (1.6, 4, 3.6), bevel=0.4)
@@ -2116,10 +2145,10 @@ def weapon_taran():
     wbox(part, 'paint', (5, 0, 0), (14, 9, 8), bevel=1.6, taper=(0.9, 0.9))
     wbox(part, 'accent', (5, 0, 4.2), (8, 6, 0.6), bevel=0.2)
     wcyl(part, 'gunmetal', (12, 0, 0.5), (15, 0, 0.5), 3.4, 16)
-    wcyl(part, 'barrel', (15, 0, 0.5), (30, 0, 0.5), 2.2, 32, radius_end=2.0)
+    wcyl(part, 'barrel', (15, 0, 0.5), (30, 0, 0.5), 2.2, 32, radius_end=2.0, caps=False)
     for offset in (-1, 1):
         wcyl(part, 'gunmetal', (11, offset * 2.8, -2.2), (22, offset * 2.8, -2.2), 0.8, 8)
-    muzzle_brake(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), 1.2, 2.9, 0.6)    # с каналом (30.11.2026)
+    muzzle_brake(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), 1.2, BORE_DEPTH * 1.2 * 2, 0.6)
     for offset in (-1, 1):
         wbox(part, 'dark', (31.5, offset * 2.7, 0.5), (2.2, 0.6, 2.4))
     wbox(part, 'dark', (-2.6, 0, 0), (2.4, 6, 5), bevel=0.5)

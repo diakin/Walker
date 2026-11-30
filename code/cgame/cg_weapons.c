@@ -1500,13 +1500,33 @@ other, thicker and a little louder
 =============
 */
 static int		ownShotCmd;					// the last command run
-static int		ownShotServerTime;			// its time
-static int		ownShotSpawn = -1;			// PERS_SPAWN_COUNT: the server clears the timers at a spawn
-static int		ownSlotTime[ROBOT_MAX_SLOTS];
+// WALKER (30.11.2026): magazines. The slot state (SLOT_AMMO, SLOT_RELOAD, SLOT_TIME of the
+// player state) comes from the server in every snapshot; each frame it is replayed from
+// the snapshot through the commands the server has not seen yet, with the same steps as
+// on the server (BG_WeaponFireStep). The flash and the sound come for the commands run
+// here for the first time; the HUD shows the replayed magazine (CG_OwnSlotAmmo)
+static int		ownAmmo[ROBOT_MAX_SLOTS], ownReload[ROBOT_MAX_SLOTS];
 
 static qboolean CG_OwnShotsLocal( void ) {
 	return cg.snap && !cg.demoPlayback && !( cg.snap->ps.pm_flags & PMF_FOLLOW )
 		&& cg.snap->ps.persistant[PERS_TEAM] != TEAM_SPECTATOR && cg.snap->ps.stats[STAT_FIRE_INTERVAL] < 0;
+}
+
+/*
+CG_OwnSlotAmmo: shots left in the magazine of an own slot and msec of reloading left (0:
+not reloading), as replayed for this frame
+*/
+int CG_OwnSlotAmmo( int slot, int *reloadLeft ) {
+	if ( slot < 0 || slot >= ROBOT_MAX_SLOTS || !cg.snap ) {
+		*reloadLeft = 0;
+		return 0;
+	}
+	if ( !CG_OwnShotsLocal() ) {
+		*reloadLeft = cg.snap->ps.ammo[SLOT_RELOAD( slot )] > 0 ? cg.snap->ps.ammo[SLOT_RELOAD( slot )] : 0;
+		return cg.snap->ps.ammo[SLOT_AMMO( slot )];
+	}
+	*reloadLeft = ownReload[slot] > 0 ? ownReload[slot] : 0;
+	return ownAmmo[slot];
 }
 
 void CG_PredictOwnShots( void ) {
@@ -1515,68 +1535,57 @@ void CG_PredictOwnShots( void ) {
 	usercmd_t		cmd;
 	int				current = trap_GetCurrentCmdNumber();
 	int				cmdNum, slot, type;
+	int				ammo[ROBOT_MAX_SLOTS], reload[ROBOT_MAX_SLOTS], time[ROBOT_MAX_SLOTS];
+	int				lastTime;
 
 	if ( !CG_OwnShotsLocal() ) {
 		ownShotCmd = current;
-		ownShotServerTime = 0;
-		memset( ownSlotTime, 0, sizeof( ownSlotTime ) );
 		return;
-	}
-	if ( cg.snap->ps.persistant[PERS_SPAWN_COUNT] != ownShotSpawn ) {
-		ownShotSpawn = cg.snap->ps.persistant[PERS_SPAWN_COUNT];
-		memset( ownSlotTime, 0, sizeof( ownSlotTime ) );
 	}
 	if ( ownShotCmd > current || current - ownShotCmd >= CMD_BACKUP ) {
 		ownShotCmd = current - 1;
 	}
 	ci = &cgs.clientinfo[cg.snap->ps.clientNum];
 	self = &cg_entities[cg.snap->ps.clientNum];
-	for ( cmdNum = ownShotCmd + 1; cmdNum <= current; cmdNum++ ) {
+	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+		ammo[slot] = cg.snap->ps.ammo[SLOT_AMMO( slot )];
+		reload[slot] = cg.snap->ps.ammo[SLOT_RELOAD( slot )];
+		time[slot] = cg.snap->ps.ammo[SLOT_TIME( slot )];
+	}
+	lastTime = cg.snap->ps.commandTime;
+	for ( cmdNum = current - CMD_BACKUP + 1; cmdNum <= current; cmdNum++ ) {
 		int			msec;
-		qboolean	attacking;
+		qboolean	attacking, fresh = cmdNum > ownShotCmd;
 		int			gunsFired[RWEAPON_COUNT];
 
-		if ( !trap_GetUserCmd( cmdNum, &cmd ) ) {
-			continue;
+		if ( cmdNum <= 0 || !trap_GetUserCmd( cmdNum, &cmd ) || cmd.serverTime <= lastTime ) {
+			continue;		// already in the snapshot (the server skips a command of 0 msec too)
 		}
-		msec = ownShotServerTime ? cmd.serverTime - ownShotServerTime : 0;
-		if ( msec < 0 ) {
-			msec = 0;
-		} else if ( msec > 200 ) {
+		msec = cmd.serverTime - lastTime;
+		if ( msec > 200 ) {
 			msec = 200;
 		}
-		ownShotServerTime = cmd.serverTime;
+		lastTime = cmd.serverTime;
 		attacking = ( cmd.buttons & BUTTON_ATTACK ) && cg.predictedPlayerState.pm_type == PM_NORMAL
 			&& cg.predictedPlayerState.stats[STAT_HEALTH] > 0 && !cg.intermissionStarted;
 		memset( gunsFired, 0, sizeof( gunsFired ) );
 		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
-			int		interval;
+			int		offsets[16];
 
 			type = ci->slotWeapons[slot];
 			if ( type < 0 || type >= RWEAPON_COUNT ) {
 				continue;
 			}
-			if ( ownSlotTime[slot] > 0 ) {
-				ownSlotTime[slot] -= msec;
-			}
-			if ( !attacking || CG_TargetBeyond( type ) ) {		// WALKER 29.11.2026: grey label, holds fire
-				if ( ownSlotTime[slot] < 0 ) {
-					ownSlotTime[slot] = 0;
-				}
-				continue;
-			}
-			interval = BG_WeaponInterval( type, ci->slotLevels[slot] );
-			if ( interval < 10 ) {
-				interval = 10;
-			}
-			if ( ownSlotTime[slot] <= 0 ) {
+			// WALKER 29.11.2026: grey label (the target beyond the weapon) holds fire
+			if ( BG_WeaponFireStep( &ammo[slot], &reload[slot], &time[slot], type, msec,
+					attacking && !CG_TargetBeyond( type ), offsets, 16 ) > 0 && fresh ) {
 				gunsFired[type]++;
 				self->pe.slotFlashTime[slot] = cg.time;
 				self->muzzleFlashTime = cg.time;
 			}
-			while ( ownSlotTime[slot] <= 0 ) {
-				ownSlotTime[slot] += interval;
-			}
+		}
+		if ( !fresh ) {
+			continue;
 		}
 		for ( type = 0; type < RWEAPON_COUNT; type++ ) {
 			sfxHandle_t	sfx = cgs.media.robotWeaponSounds[type];
@@ -1591,6 +1600,10 @@ void CG_PredictOwnShots( void ) {
 				trap_S_StartSound( NULL, cg.snap->ps.clientNum, CHAN_WEAPON, sfx );
 			}
 		}
+	}
+	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+		ownAmmo[slot] = ammo[slot];
+		ownReload[slot] = reload[slot];
 	}
 	ownShotCmd = current;
 }

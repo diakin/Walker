@@ -123,6 +123,7 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define WEAPON_PANEL_Y		( ROBOT_PANEL_Y + ROBOT_PANEL_H + 16 )
 #define WEAPON_PANEL_H		( PREVIEW_Y + PREVIEW_H - WEAPON_PANEL_Y )
 #define SLOTS_Y				( WEAPON_PANEL_Y + 20 )	// first slot row, under the panel title
+#define WEAPON_LINES		5		// DMG, RATE, RANGE, AMMO, RELOAD (Hangar_DrawWeaponLines)
 
 // bays, storage and shop buttons
 #define BAY_Y				406
@@ -505,7 +506,8 @@ rows under the slots: the weapon of the selected slot, then the actions
 =================
 */
 static int Hangar_SlotHeight( int numSlots ) {
-	return numSlots >= 3 ? 37 : 50;		// three slots: smaller avatars, all fits the panel
+	// 30.11.2026: lower than before - the weapon has five rows now (magazine, reload)
+	return numSlots >= 3 ? 30 : 40;		// three slots: smaller avatars, all fits the panel
 }
 
 static int Hangar_DetailsY( int numSlots ) {
@@ -513,7 +515,7 @@ static int Hangar_DetailsY( int numSlots ) {
 }
 
 static int Hangar_ActionsY( int numSlots ) {
-	return Hangar_DetailsY( numSlots ) + 3 * LINE + 8;
+	return Hangar_DetailsY( numSlots ) + WEAPON_LINES * LINE + 8;
 }
 
 
@@ -803,7 +805,8 @@ static int Hangar_WrapText( int x, int y, const char *text, int maxChars, int ma
 =================
 Hangar_DrawWeaponLines
 
-damage, rate and range of a weapon at its level, with the gain of the next one
+damage per shot, rate, range, magazine and reload of a weapon at its level, with the
+gain of the next one (the level gives damage only)
 =================
 */
 static void Hangar_DrawWeaponLines( int y, int type, int level, qboolean showNext ) {
@@ -820,6 +823,11 @@ static void Hangar_DrawWeaponLines( int y, int type, int level, qboolean showNex
 		showNext ? va( "%i.%i/s", 1000 / BG_WeaponInterval( type, next ), ( 10000 / BG_WeaponInterval( type, next ) ) % 10 ) : "" );
 	y += LINE;
 	Hangar_DrawLine( y, "RANGE", va( "%i m", bg_robotWeapons[type].range ), "" );
+	y += LINE;
+	Hangar_DrawLine( y, "AMMO", va( "%i", bg_robotWeapons[type].clip ), "" );
+	y += LINE;
+	value = bg_robotWeapons[type].reload;
+	Hangar_DrawLine( y, "RELOAD", va( "%i.%i s", value / 1000, ( value / 100 ) % 10 ), "" );
 }
 
 
@@ -1332,8 +1340,10 @@ static void Hangar_DrawPreview( void *self ) {
 			VectorSet( angles, hangarMenuInfo.previewPitch, hangarMenuInfo.previewYaw, hangarMenuInfo.previewRoll );
 			UI_DrawRobotWeapon( PREVIEW_X, PREVIEW_Y, PREVIEW_W, PREVIEW_H - 24, hangarMenuInfo.weaponModels[type],
 				UI_RobotWeaponBarrel( type ), angles, hangarMenuInfo.previewZoom, uis.realtime );
-			Hangar_TextTiny( PREVIEW_X + PREVIEW_W / 2, CONTROLS_Y - 18,
+			Hangar_TextTiny( PREVIEW_X + PREVIEW_W / 2, CONTROLS_Y - 30,
 				va( "%s  LV %i", bg_robotWeapons[type].title, level ), UI_CENTER, hangarTextColor );
+			// 30.11.2026: what it is and the slot it goes into
+			Hangar_Text( PREVIEW_X + PREVIEW_W / 2, CONTROLS_Y - 14, bg_robotWeapons[type].description, UI_CENTER, hangarDimColor );
 		} else {
 			Hangar_Text( PREVIEW_X + PREVIEW_W / 2, PREVIEW_Y + PREVIEW_H / 2, "THE SLOT IS EMPTY", UI_CENTER, hangarDimColor );
 		}

@@ -225,6 +225,18 @@ void G_RobotSpawn( gentity_t *ent ) {
 	client->shieldHitTime = 0;
 	client->shieldResidual = 0;
 	memset( client->slotTime, 0, sizeof( client->slotTime ) );
+	// full magazines (30.11.2026)
+	{
+		int		slot;
+
+		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+			int		type = slot < info->numSlots ? robot->weapons[slot].type : -1;
+
+			client->ps.ammo[SLOT_AMMO( slot )] = type >= 0 ? bg_robotWeapons[type].clip : 0;
+			client->ps.ammo[SLOT_RELOAD( slot )] = 0;
+			client->ps.ammo[SLOT_TIME( slot )] = 0;
+		}
+	}
 	ent->flags |= FL_NO_KNOCKBACK;		// bullets do not push a walking robot
 
 	// the HUD and the bots see one Quake weapon; the real ones are in the slots
@@ -327,24 +339,22 @@ void G_RobotFire( gentity_t *ent, int msec ) {
 	for ( slot = 0; slot < bg_robots[robot->type].numSlots; slot++ ) {
 		battleWeapon_t	*weapon = &robot->weapons[slot];
 
+		int				offsets[16], shots, shot;
+		qboolean		firing;
+
 		if ( weapon->type < 0 ) {
 			continue;
 		}
-		if ( client->slotTime[slot] > 0 ) {
-			client->slotTime[slot] -= msec;
-		}
 		// the target in the frame is beyond this weapon (its label is grey): it holds fire
-		if ( !attacking || ( lockDistance >= 0 && lockDistance > bg_robotWeapons[weapon->type].range ) ) {
-			if ( client->slotTime[slot] < 0 ) {
-				client->slotTime[slot] = 0;
-			}
-			continue;
-		}
-		while ( client->slotTime[slot] <= 0 ) {
-			// the shot was due slotTime msec before the end of this command: the server runs
+		firing = attacking && !( lockDistance >= 0 && lockDistance > bg_robotWeapons[weapon->type].range );
+		// magazine, reload and the next shot (30.11.2026): the same steps run the cgame
+		// for the own shots (BG_WeaponFireStep)
+		shots = BG_WeaponFireStep( &client->ps.ammo[SLOT_AMMO( slot )], &client->ps.ammo[SLOT_RELOAD( slot )],
+			&client->ps.ammo[SLOT_TIME( slot )], weapon->type, msec, firing, offsets, 16 );
+		for ( shot = 0; shot < shots && shot < 16; shot++ ) {
+			// the shot was due offset msec before the end of this command: the server runs
 			// the bots once a frame (50 msec), so several shots may come at once
-			G_RobotFireWeapon( ent, slot, weapon->type, weapon->level, client->ps.commandTime + client->slotTime[slot] );
-			client->slotTime[slot] += BG_WeaponInterval( weapon->type, weapon->level );
+			G_RobotFireWeapon( ent, slot, weapon->type, weapon->level, client->ps.commandTime + offsets[shot] );
 		}
 	}
 	if ( attacking ) {

@@ -317,13 +317,15 @@ static const char *Balance_Tenths( float value ) {
 =================
 Balance_InfoText
 
-line 0: damage per second, time to destroy the calculator structure, damage per shot
+line 0: damage per second (with the reloads), time to destroy the calculator structure, damage per shot
 for the norm time; line 1: time to destroy each robot of level 1 with its shield and armor
 =================
 */
 static void Balance_InfoText( const balanceRow_t *row, char *buffer, int size ) {
 	const robotWeaponInfo_t	*info = &bg_robotWeapons[row->index];
-	float	perSecond = (float)info->damage * 1000.0f / ( info->interval > 0 ? info->interval : 1 );
+	// 30.11.2026: firing without a stop, the reloads of the magazine included
+	float	share = BG_WeaponFireShare( row->index );
+	float	perSecond = (float)info->damage * 1000.0f / ( info->interval > 0 ? info->interval : 1 ) * share;
 	int		robot;
 
 	buffer[0] = 0;
@@ -334,14 +336,14 @@ static void Balance_InfoText( const balanceRow_t *row, char *buffer, int size ) 
 	if ( row->param == 0 ) {
 		Q_strcat( buffer, size, va( "DPS %i   TO %i: %s s   ", (int)( perSecond + 0.5f ), calcTarget, Balance_Tenths( calcTarget / perSecond ) ) );
 		Q_strcat( buffer, size, va( "FOR %i s: DAMAGE %i", calcNorm,
-			(int)( (float)calcTarget * info->interval / ( calcNorm * 1000.0f ) + 0.5f ) ) );
+			(int)( (float)calcTarget * info->interval / ( calcNorm * 1000.0f * share ) + 0.5f ) ) );
 		return;
 	}
 	Q_strcat( buffer, size, "WITH SHIELD, ARMOR:" );
 	for ( robot = 0; robot < ROBOT_COUNT; robot++ ) {
 		const robotInfo_t	*target = &bg_robots[robot];
 		// the shield takes whole hits, the armor cuts the hits on the structure
-		float	throughArmor = (float)BG_ArmorHit( info->damage, target->armor ) * 1000.0f / ( info->interval > 0 ? info->interval : 1 );
+		float	throughArmor = (float)BG_ArmorHit( info->damage, target->armor ) * 1000.0f / ( info->interval > 0 ? info->interval : 1 ) * share;
 		float	seconds = target->shield / perSecond + ( throughArmor > 0 ? target->structure / throughArmor : 9999 );
 		Q_strcat( buffer, size, va( "  %s %s", target->title, Balance_Tenths( seconds ) ) );
 	}

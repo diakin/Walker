@@ -48,13 +48,15 @@ robotInfo_t bg_robots[ROBOT_COUNT] = {
 };
 
 // damage and structure are real values: the game divides them by ROBOT_HEALTH_SCALE
+// 30.11.2026: descriptions "type, class"; the last two columns - magazine (shots) and
+// reload of an empty one (msec)
 robotWeaponInfo_t bg_robotWeapons[RWEAPON_COUNT] = {
-	{ "osa",	"OSA",		"Light machine gun",	WCLASS_LIGHT,	WFIRE_BULLET,	290,	125,	450,	0,	0,		300,	1200,	16 },
-	{ "shmel",	"SHMEL",	"Light rocket pod",		WCLASS_LIGHT,	WFIRE_SHELL,	2600,	1000,	500,	60,	1400,	0,		1800,	10 },
-	{ "topor",	"TOPOR",	"Medium autocannon",	WCLASS_MEDIUM,	WFIRE_BULLET,	500,	333,	700,	0,	0,		150,	2500,	22 },
-	{ "iskra",	"ISKRA",	"Medium plasma gun",	WCLASS_MEDIUM,	WFIRE_PLASMA,	700,	400,	600,	50,	1800,	0,		3000,	20 },
-	{ "taran",	"TARAN",	"Heavy cannon",			WCLASS_HEAVY,	WFIRE_SHELL,	9000,	2000,	750,	90,	2400,	0,		4500,	33 },
-	{ "kopyo",	"KOPYO",	"Heavy railgun",		WCLASS_HEAVY,	WFIRE_RAIL,		13000,	3333,	1000,	0,	0,		0,		6000,	33 },
+	{ "osa",	"OSA",		"Rotary machine gun, light weapon",	WCLASS_LIGHT,	WFIRE_BULLET,	290,	125,	450,	0,	0,		300,	1200,	16,	60,	3000 },
+	{ "shmel",	"SHMEL",	"Rocket pod, light weapon",			WCLASS_LIGHT,	WFIRE_SHELL,	2600,	1000,	500,	60,	1400,	0,		1800,	10,	4,	4000 },
+	{ "topor",	"TOPOR",	"Autocannon, medium weapon",		WCLASS_MEDIUM,	WFIRE_BULLET,	500,	333,	700,	0,	0,		150,	2500,	22,	24,	4000 },
+	{ "iskra",	"ISKRA",	"Plasma gun, medium weapon",		WCLASS_MEDIUM,	WFIRE_PLASMA,	700,	400,	600,	50,	1800,	0,		3000,	20,	15,	4000 },
+	{ "taran",	"TARAN",	"Cannon, heavy weapon",				WCLASS_HEAVY,	WFIRE_SHELL,	9000,	2000,	750,	90,	2400,	0,		4500,	33,	4,	6000 },
+	{ "kopyo",	"KOPYO",	"Railgun, heavy weapon",			WCLASS_HEAVY,	WFIRE_RAIL,		13000,	3333,	1000,	0,	0,		0,		6000,	33,	3,	7000 },
 };
 
 // seconds and development points from level to level + 1 (from 10 minutes to 24 hours)
@@ -227,6 +229,94 @@ int BG_WeaponInterval( int weapon, int level ) {
 	return bg_robotWeapons[weapon].interval;
 }
 
+/*
+=================
+BG_WeaponFireStep
+
+WALKER (30.11.2026): one command of msec for the weapon in a slot: the magazine, the
+reload and the time to the next shot (SLOT_AMMO, SLOT_RELOAD, SLOT_TIME of the player
+state). The server (G_RobotFire) and the cgame (CG_PredictOwnShots, from the snapshot)
+run the same steps on the same commands. Returns the shots fired; offsets[] - when each
+was due, msec before the end of the command (<= 0).
+
+An empty magazine reloads for the whole reload time; without firing for
+WEAPON_IDLE_RELOAD a part magazine reloads for its share. While reloading the weapon
+does not fire.
+=================
+*/
+int BG_WeaponReloadLength( int weapon, int ammo ) {
+	const robotWeaponInfo_t	*info = &bg_robotWeapons[weapon];
+	int		clip = info->clip > 0 ? info->clip : 1;
+	int		missing = clip - ( ammo < 0 ? 0 : ammo );
+
+	if ( missing <= 0 ) {
+		return 0;
+	}
+	return info->reload * missing / clip + 1;
+}
+
+int BG_WeaponFireStep( int *ammo, int *reload, int *time, int weapon, int msec, qboolean attacking, int *offsets, int maxOffsets ) {
+	const robotWeaponInfo_t	*info = &bg_robotWeapons[weapon];
+	int		interval = info->interval > 10 ? info->interval : 10;
+	int		clip = info->clip > 0 ? info->clip : 1;
+	int		shots = 0;
+
+	if ( *ammo > clip ) {
+		*ammo = clip;		// the balance made the magazine smaller
+	}
+	if ( *time > 0 ) {
+		*time -= msec;
+	}
+	if ( *reload > 0 ) {
+		*reload -= msec;
+		if ( *reload > 0 ) {
+			if ( *time < 0 ) {
+				*time = 0;
+			}
+			return 0;
+		}
+		*ammo = clip;
+		*reload = 0;
+	}
+	if ( !attacking ) {
+		if ( *time < 0 ) {
+			*time = 0;
+		}
+		if ( *ammo < clip ) {
+			*reload -= msec;		// minus the time without firing
+			if ( *reload <= -WEAPON_IDLE_RELOAD ) {
+				*reload = BG_WeaponReloadLength( weapon, *ammo );
+			}
+		} else {
+			*reload = 0;
+		}
+		return 0;
+	}
+	*reload = 0;
+	while ( *time <= 0 && *ammo > 0 ) {
+		if ( shots < maxOffsets ) {
+			offsets[shots] = *time;
+		}
+		shots++;
+		( *ammo )--;
+		*time += interval;
+	}
+	if ( *ammo <= 0 ) {
+		*reload = BG_WeaponReloadLength( weapon, 0 );
+		if ( *time < 0 ) {
+			*time = 0;
+		}
+	}
+	return shots;
+}
+
+float BG_WeaponFireShare( int weapon ) {
+	const robotWeaponInfo_t	*info = &bg_robotWeapons[weapon];
+	float	firing = (float)( info->clip > 0 ? info->clip : 1 ) * ( info->interval > 10 ? info->interval : 10 );
+
+	return firing / ( firing + ( info->reload > 0 ? info->reload : 0 ) );
+}
+
 qboolean BG_WeaponFits( int robot, int slot, int weapon ) {
 	if ( robot < 0 || robot >= ROBOT_COUNT || weapon < 0 || weapon >= RWEAPON_COUNT ) {
 		return qfalse;
@@ -285,6 +375,8 @@ const balanceParam_t bg_weaponParams[WPARAM_COUNT] = {
 	{ "SHELL SPEED",	50,		50000 },
 	{ "SPREAD",			0,		10000 },
 	{ "PRICE",			0,		100000000 },
+	{ "MAGAZINE",		1,		1000 },
+	{ "RELOAD MS",		0,		30000 },		// fits the 16 bits of the player state
 };
 
 static robotInfo_t			stockRobots[ROBOT_COUNT];
@@ -319,6 +411,8 @@ static int *BG_WeaponField( robotWeaponInfo_t *info, int param ) {
 	case WPARAM_SPLASH:				return &info->splashRadius;
 	case WPARAM_PROJECTILE_SPEED:	return &info->projectileSpeed;
 	case WPARAM_SPREAD:				return &info->spread;
+	case WPARAM_CLIP:				return &info->clip;
+	case WPARAM_RELOAD:				return &info->reload;
 	default:						return &info->price;
 	}
 }
