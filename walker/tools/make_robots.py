@@ -1056,7 +1056,7 @@ def lens_disc(part, material, centre, axis, radius, sides=24, up=(0, 0, 1.0)):
     part.add(material, positions, normals, uvs, faces)
 
 
-def led_strip(part, centre, axis, width, height, up=(0, 0, 1.0), rows=1, frame=0.12):
+def led_strip(part, centre, axis, width, height, up=(0, 0, 1.0), rows=1, frame=0.12, material='lamp_led'):
     """светодиодная панель (30.11.2026, по образцу пользователя): тёмная рамка и плоское стекло
     lamp_led с рядами круглых отражателей. rows=1 берёт один ряд из 2x6 картинки (полоса 6:1),
     rows=2 - всю картинку."""
@@ -1081,7 +1081,7 @@ def led_strip(part, centre, axis, width, height, up=(0, 0, 1.0), rows=1, frame=0
     normal = np.cross(positions[1] - positions[0], positions[2] - positions[0])
     if np.dot(normal, axis) < 0:
         faces = [(0, 2, 1), (0, 3, 2)]
-    part.add('lamp_led', positions, [axis] * 4, uvs, faces)
+    part.add(material, positions, [axis] * 4, uvs, faces)
 
 
 def headlight(part, origin, axis, scale=1.0):
@@ -1119,8 +1119,8 @@ def strizh_details():
         bolt(body, (-11.5 + 1.35 * math.cos(angle), -5.42, 10.4 + 1.35 * math.sin(angle)), (0, -1, 0), 0.12, 0.12)
     for sign in (1, -1):
         box(body, 'dark', (-14.1, sign * 4.7, 12.2), (0.45, 1.2, 0.75), bevel=0.12)
-        box(body, 'indicator_red', (-14.3, sign * 4.7, 12.2), (0.1, 0.9, 0.5))
-        box(body, 'canopy', (-14.42, sign * 4.7, 12.2), (0.12, 1.0, 0.6))
+        # 30.11.2026: задний фонарь - стекло lamp_tail с призмами (было: красная плашка под стеклом)
+        led_strip(body, (-14.34, sign * 4.7, 12.2), (-1, 0, 0), 1.0, 0.56, rows=2, frame=0.05, material='lamp_tail')
     box(body, 'dark', (-14.25, 0, 12.25), (0.6, 1.3, 0.95), bevel=0.15)
     lathe(body, 'dark', (-14.5, 0, 12.25), (-1, 0, 0), [(0.0, 0.42), (0.25, 0.42), (0.25, 0.3)], 12, smooth=False)
     lathe(body, 'canopy', (-14.72, 0, 12.25), (-1, 0, 0), [(0.0, 0.3), (0.08, 0.2), (0.1, 0.0)], 12)
@@ -1584,8 +1584,8 @@ def molot_details():
             torus(body, 'metal', (base[0], base[1], z_value), (0, 0, 1), 2.35, 0.2, 20, 6)
         # габарит и задняя фара
         box(body, 'dark', (-19.2, sign * 9.0, 15.8), (0.7, 1.6, 1.0), bevel=0.15)
-        box(body, 'indicator_red', (-19.5, sign * 9.0, 15.8), (0.12, 1.2, 0.7))
-        box(body, 'canopy', (-19.62, sign * 9.0, 15.8), (0.14, 1.35, 0.85))
+        # 30.11.2026: стекло lamp_tail с призмами (было: красная плашка под стеклом)
+        led_strip(body, (-19.56, sign * 9.0, 15.8), (-1, 0, 0), 1.36, 0.76, rows=2, frame=0.06, material='lamp_tail')
     # люк обслуживания над радиатором: лист, петли, замок
     plate(body, 'paint', [(-19.05, -3.6, 14.0), (-19.05, 3.6, 14.0), (-18.95, 3.6, 17.4), (-18.95, -3.6, 17.4)], 0.25, (-1, 0, 0), 0.15)
     for y_value in (-2.4, 2.4):
@@ -2199,7 +2199,8 @@ ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': 
                          'canopy': (40, 58, 70), 'heat_metal': (128, 124, 118), 'cover_blue': (24, 104, 222), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
                          'blink_red': (255, 50, 40), 'blink_green': (70, 255, 110), 'blink_amber': (255, 176, 40),
                          'blink_blue': (80, 160, 255),
-                         'lamp_lens': (255, 228, 150), 'lamp_led': (200, 236, 255)}       # 30.11.2026: рифлёное стекло фар, рисунок - lamp_textures.py
+                         'lamp_lens': (255, 228, 150), 'lamp_led': (200, 236, 255),
+                         'lamp_tail': (240, 52, 36)}       # 30.11.2026: рифлёное стекло фар, рисунок - lamp_textures.py
 
 
 def write_robot_materials(name, folder, palette, part_materials):
@@ -2214,12 +2215,14 @@ def write_robot_materials(name, folder, palette, part_materials):
                 lamp_textures.lamp_lens().save(os.path.join(folder, f'{material}_{scheme}.jpg'), quality=92)
             elif material == 'lamp_led':
                 lamp_textures.lamp_led().save(os.path.join(folder, f'{material}_{scheme}.jpg'), quality=92)
+            elif material == 'lamp_tail':
+                lamp_textures.lamp_tail().save(os.path.join(folder, f'{material}_{scheme}.jpg'), quality=92)
             else:
                 plain_texture(value, seed, 128, 0.04 if material in ('glow', 'glass') else 0.16).save(
                     os.path.join(folder, f'{material}_{scheme}.jpg'), quality=90)
             shader = f'models/players/{name}/{material}_{scheme}'
             image = f'{shader}.jpg'
-            if material in ('glow', 'lamp', 'lamp_lens', 'lamp_led', 'indicator_red', 'engine_glow', 'screen') or material.startswith('blink_'):
+            if material in ('glow', 'lamp', 'lamp_lens', 'lamp_led', 'lamp_tail', 'indicator_red', 'engine_glow', 'screen') or material.startswith('blink_'):
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen identity\n\t}}\n'
             else:
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen lightingDiffuse\n\t}}\n'

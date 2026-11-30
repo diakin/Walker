@@ -143,11 +143,16 @@ def make_level(part, level):
         if sloppy:
             # дальние уровни: все детали узла в одну поверхность с материалом окраски —
             # упрощение склеивает соседние детали, движок рисует меньше поверхностей
+            # стёкла светильников (LENS, bake_walker.py) не сливаются: у них свои UV 0..1, по атласу
+            # окраски они дали бы чужой цвет
+            lens = [piece for piece in pieces if names[piece[0]] in ('lamp_led', 'lamp_lens', 'lamp_tail')]
+            rest = [piece for piece in pieces if names[piece[0]] not in ('lamp_led', 'lamp_lens', 'lamp_tail')]
             base = 0; positions = []; normals = []; uvs = []; indices = []
-            for material, piece_positions, piece_normals, piece_uvs, piece_indices in pieces:
+            for material, piece_positions, piece_normals, piece_uvs, piece_indices in rest:
                 positions.append(piece_positions); normals.append(piece_normals); uvs.append(piece_uvs)
                 indices.append(piece_indices + base); base += len(piece_positions)
-            pieces = [(paint, np.concatenate(positions), np.concatenate(normals), np.concatenate(uvs), np.concatenate(indices))]
+            pieces = ([(paint, np.concatenate(positions), np.concatenate(normals), np.concatenate(uvs), np.concatenate(indices))]
+                      if rest else []) + lens
         primitives = []
         for material, positions, normals, uvs, indices in pieces:
             size = float(np.linalg.norm(positions.max(axis=0) - positions.min(axis=0)))

@@ -151,8 +151,12 @@ PAINTED = {'camo_green', 'camo_dark', 'panel_light', 'marking', 'trim_yellow', '
 METAL = {'metal_gray', 'metal_dark', 'chrome', 'black', 'metal', 'dark', 'heat_metal'}
 GLOWING = {'engine_glow', 'light_cyan', 'sensor_purple', 'glow', 'indicator_red', 'indicator_green',
            'lamp', 'screen', 'blink_red', 'blink_green', 'blink_amber', 'blink_blue',
-           'lamp_led', 'lamp_lens'}     # 30.11.2026: стёкла светильников с рисунком (lamp_textures.py)
+           'lamp_led', 'lamp_lens', 'lamp_tail'}     # 30.11.2026: стёкла светильников с рисунком (lamp_textures.py)
 GLASS = {'canopy_glass', 'glass', 'canopy'}
+# стёкла светильников (30.11.2026): в атласе на стекло фонаря приходится 8-10 текселей, рисунок
+# (призмы, отражатели, рёбра) превращается в шум. Поэтому у этих материалов свои UV (0..1 по
+# стеклу, из модели) и свой шейдер с картинкой lens_<материал>.jpg во всё стекло (lamp_textures.py)
+LENS = {'lamp_led', 'lamp_lens', 'lamp_tail'}
 # 29.11.2026 (STRIZH, фотореалистичная проработка): своё стекло кабины и фар - класс canopy,
 # по-настоящему прозрачное (в общий проход материалов не входит: там стекло непрозрачное),
 # за ним видно кресло и пульты; мигающие огоньки - классы blink1..blink4, у каждого своя
@@ -1096,7 +1100,10 @@ class Part:
             inverse = inverse.reshape(-1)
             positions = primitive_info['local'][unique[:, 1]].astype(np.float32)
             normals = primitive_info['normal'][unique[:, 1]].astype(np.float32)
-            uvs = self.atlas_uv[unique[:, 0]].astype(np.float32)
+            if self.material_names[self.face_material[first]] in LENS:
+                uvs = self.uvs[primitive_info['first_vertex'] + unique[:, 1]].astype(np.float32)   # своё стекло, не атлас
+            else:
+                uvs = self.atlas_uv[unique[:, 0]].astype(np.float32)
             indices = inverse.astype(np.uint16 if len(unique) < 65536 else np.uint32)
             primitive = document['meshes'][primitive_info['mesh']]['primitives'][primitive_info['primitive']]
             primitive['attributes'] = {
@@ -1171,6 +1178,8 @@ def material_class(name):
         return 'polished'
     if name in CANOPY:
         return 'canopy'
+    if name in LENS:
+        return name
     if name in BLINK:
         return BLINK[name][0]
     if name in GLOWING:
@@ -1295,6 +1304,20 @@ def write_shaders(parts):
 		blendFunc GL_ONE GL_ONE
 	}}
 }}""")
+            for lens in sorted(LENS & set(part.material_names)):
+                blocks.append(f"""{base}_{lens}_{scheme}
+{{
+	{{
+		map {SHADER_PREFIX}/lens_{lens}.jpg
+		rgbGen wave sin 0.92 0.06 0 0.4
+	}}
+	{{
+		map {ENV_GLINT}
+		tcGen environment
+		blendFunc GL_ONE GL_ONE
+		rgbGen const ( 0.35 0.35 0.35 )
+	}}
+}}""")
             for blink_class, frequency, phase in BLINK.values():
                 blocks.append(f"""{base}_{blink_class}_{scheme}
 {{
@@ -1344,6 +1367,10 @@ def main():
         path = os.path.join(MODEL_DIR, name + '.jpg')
         if os.path.exists(path):
             os.remove(path)
+    # картинки стёкол светильников - во всё стекло, по своим UV (LENS)
+    import lamp_textures
+    for lens in sorted(LENS & set().union(*(set(part.material_names) for part in parts))):
+        getattr(lamp_textures, lens)().save(os.path.join(MODEL_DIR, f'lens_{lens}.jpg'), quality=92)
     print('baked:', ', '.join(f'{part.name} {part.resolution}' for part in parts), 'x', len(SCHEMES), 'schemes')
 
 
