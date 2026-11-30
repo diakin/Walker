@@ -1,10 +1,10 @@
 #!/bin/sh
-# Map wk_site "Construction Site", draft (WALKER, 30.11.2026).
+# Map wk_site "Construction Site", final (WALKER, 01.12.2026).
 #
 #   walker/tools/build_site.sh <q3map binary> <bspc binary>
 #
-# Result: walker/dist/basewalker/wk_site.pk3 - the map (bsp, aas, textures, shader, arena,
-# levelshot = the plan from above).
+# Result: walker/dist/basewalker/wk_site.pk3 - the map (bsp, aas, casters, textures, sky, shader,
+# arena, levelshot = the plan from above). The draft (wireframe look) is built by build_site_draft.sh.
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 TOOLS="$ROOT/walker/tools"
@@ -14,19 +14,17 @@ STAGE=${WALKER_STAGE:-/tmp/walker_site}
 
 rm -rf "$STAGE"
 # q3map finds the game directory by a "quake*" component in the path
-mkdir -p "$STAGE/quake3/basewalker" "$STAGE/pk3/maps" "$STAGE/pk3/scripts" "$STAGE/pk3/textures" "$STAGE/pk3/levelshots"
-
-python3 "$TOOLS/make_map_site.py" "$STAGE/quake3/basewalker"
+mkdir -p "$STAGE/map" "$STAGE/quake3/basewalker"
+python3 "$TOOLS/make_map_site.py" "$STAGE/map" "$STAGE/quake3/basewalker" | grep -v "^props:"
 cd "$STAGE/quake3/basewalker/maps"
-"$Q3MAP" wk_site.map
-"$Q3MAP" -vis wk_site.map
-"$Q3MAP" -light -skylight 24 48 wk_site.map
-"$BSPC" -cfg "$ROOT/walker/maps/aas_walker.cfg" -bsp2aas wk_site.bsp
-
-cp wk_site.bsp wk_site.aas "$STAGE/pk3/maps/"
-cp -r ../textures/sitedraft "$STAGE/pk3/textures/"
-cp ../scripts/sitedraft.shader ../scripts/wk_site.arena "$STAGE/pk3/scripts/"
-cp ../levelshots/wk_site.jpg "$STAGE/pk3/levelshots/"
+"$Q3MAP" wk_site.map > "$STAGE/q3map_bsp.log" 2>&1
+"$Q3MAP" -vis wk_site.map > "$STAGE/q3map_vis.log" 2>&1
+# sun + weak light from the sky dome (48 directions, WALKER patch in q3map/light.c)
+"$Q3MAP" -light -skylight 24 48 wk_site.map > "$STAGE/q3map_light.log" 2>&1
+"$BSPC" -cfg "$ROOT/walker/maps/aas_walker.cfg" -bsp2aas wk_site.bsp > "$STAGE/bspc.log" 2>&1
+grep "total reachability\|numareas =" "$STAGE/bspc.log" || true
+mkdir -p "$STAGE/map/maps"
+cp wk_site.bsp wk_site.aas "$STAGE/map/maps/"
 rm -f "$ROOT/walker/dist/basewalker/wk_site.pk3"
-cd "$STAGE/pk3" && zip -q -r -9 "$ROOT/walker/dist/basewalker/wk_site.pk3" .
+cd "$STAGE/map" && zip -q -r -9 "$ROOT/walker/dist/basewalker/wk_site.pk3" .
 ls -la "$ROOT/walker/dist/basewalker/wk_site.pk3"
