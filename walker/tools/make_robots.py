@@ -1348,20 +1348,22 @@ def strizh():
         part = Part()
         cylinder(part, 'metal', (0, -2.2, 0), (0, 2.2, 0), 2.0, 10)
         box(part, 'dark', (0.5, 0, -1.3), (5, 4.6, 2.6), bevel=0.6)
-        # три пальца: средний вперёд, боковые разведены; шпора назад
+        # три пальца: средний вперёд, боковые разведены; пятка назад. 30.11.2026: концы пальцев
+        # и пятки тупые (были острые, как когти и шпора)
         for angle, length in ((0.0, 9.5), (0.45, 7.5), (-0.45, 7.5)):
             direction = np.array([math.cos(angle), math.sin(angle), 0])
             across = np.array([-direction[1], direction[0], 0])
             base = np.array([2.0, 0, -1.6])
             tip = base + direction * length
             points = []
-            for along, half, top in ((0, 1.3, 1.0), (0.7, 1.0, 0.6), (1.0, 0.35, -0.6)):
+            for along, half, top in ((0, 1.3, 1.0), (0.7, 1.05, 0.6), (1.0, 0.85, 0.1)):
                 center = base + (tip - base) * along
                 for s in (-1, 1):
                     points.append(tuple(center + across * half * s + np.array([0, 0, top])))
                     points.append(tuple(center + across * half * s + np.array([0, 0, -1.5])))
             hull(part, 'metal' if angle == 0 else 'paint', points)
-        hull(part, 'metal', [(-1, -0.9, -0.4), (-1, 0.9, -0.4), (-1, -0.9, -2.9), (-1, 0.9, -2.9), (-5.5, 0, -2.9), (-5.5, 0, -2.2)])
+        hull(part, 'metal', [(-1, -0.9, -0.4), (-1, 0.9, -0.4), (-1, -0.9, -2.9), (-1, 0.9, -2.9),
+                             (-4.6, -0.75, -2.9), (-4.6, 0.75, -2.9), (-4.6, -0.75, -1.9), (-4.6, 0.75, -1.9)])
         if STRIZH_DETAILS:
             # проушина штока гидроцилиндра на пятке
             box(part, 'dark', (-3.1, 0, -1.2), (1.4, 3.2, 1.0), bevel=0.25)
