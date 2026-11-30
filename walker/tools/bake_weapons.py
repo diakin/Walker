@@ -35,6 +35,7 @@ from PIL import Image
 from scipy import ndimage
 from scipy.spatial import cKDTree
 import xatlas
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from embreex import rtcore_scene as rtcs
 from embreex.mesh_construction import TriangleMesh
 
@@ -55,15 +56,27 @@ RAY_OFFSET = 0.02
 
 # цвета материалов - те же, что у make_robots.py (WEAPON_MATERIALS)
 MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
-                   'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40), 'brass': (176, 128, 64)}
-PAINTED = {'paint', 'accent'}
-METAL = {'gunmetal', 'dark', 'brass', 'barrel'}
+                   'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40), 'brass': (176, 128, 64),
+                   # 01.12.2026: яркие орудия (SHMEL, ISKRA, KOPYO по образцу Pinata и Tulumbas):
+                   # светлая крашеная сталь, красная краска, тёмная рама, жёлто-чёрная полоса,
+                   # стекло линзы, свечение белое и синее
+                   'steel_light': (178, 182, 186), 'red_paint': (196, 34, 30), 'frame': (60, 62, 68),
+                   'hazard': (236, 182, 34), 'lens': (26, 44, 56), 'glow_white': (225, 248, 255), 'glow_blue': (80, 150, 255)}
+PAINTED = {'paint', 'accent', 'steel_light', 'red_paint', 'frame', 'hazard'}
+METAL = {'gunmetal', 'dark', 'brass', 'barrel', 'lens'}
+# яркие материалы изнашиваются меньше: сколы, грязь и пыль слабее, тень в углах светлее
+BRIGHT = {'steel_light', 'red_paint', 'frame', 'hazard', 'lens', 'accent'}
+BRIGHT_WEAR = 0.12
+BRIGHT_AO_FLOOR = 0.62
+HAZARD_DARK = np.array([30.0, 30.0, 32.0])
+HAZARD_PERIOD = 1.1         # единицы Quake: шаг жёлто-чёрных полос
 BARRELS = {'gunmetal', 'dark', 'barrel'}    # могут быть стволами: побежалость у дула
 # блик класса (как в шейдерах материалов make_robots.py: env_shine, alphaGen lightingSpecular)
-SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'barrel': 0.7, 'paint': 0.35, 'accent': 0.4}
+SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'barrel': 0.7, 'paint': 0.35, 'accent': 0.45,
+            'steel_light': 0.55, 'red_paint': 0.55, 'frame': 0.45, 'hazard': 0.45, 'lens': 1.0}
 # 30.11.2026: отражение окружения (r маски) у металла, как у металла роботов: без него металл
 # оружия выглядел матовым рядом с роботом
-REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2}
+REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2, 'lens': 0.55, 'steel_light': 0.08, 'red_paint': 0.06}
 # стволы (материал 'barrel', 30.11.2026): блик от взгляда, как у штока (rod_shader.py), но слабее -
 # ствол не полирован: края темнее (минимум, степень), мягкий блеск и узкий блик (уровень, степень)
 BARREL_EDGE = (0.45, 1.4)
@@ -185,6 +198,37 @@ def fbm(points, octaves=4, gain=0.5):
 def smoothstep(edge0, edge1, value):
     ratio = np.clip((value - edge0) / (edge1 - edge0), 0, 1)
     return ratio * ratio * (3 - 2 * ratio)
+
+
+DECAL_CACHE = {}
+
+
+def decal_image(decal):
+    """картинка надписи или знака, RGBA, 32 точки на единицу Quake"""
+    key = json.dumps(decal, sort_keys=True)
+    if key in DECAL_CACHE:
+        return DECAL_CACHE[key]
+    from PIL import ImageDraw
+    import stencil_text
+    width = max(8, int(decal['width'] * 32))
+    height = max(8, int(decal['height'] * 32))
+    if decal['kind'] == 'triangle':
+        canvas = Image.new('RGBA', (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(canvas)
+        line = max(2, int(min(width, height) * 0.12))
+        points = [(width / 2, line), (width - line, height - line), (line, height - line)]
+        draw.polygon(points, outline=tuple(decal.get('color', (200, 30, 26))) + (255,), width=line)
+        if decal.get('mark', True):
+            bar = max(1, line // 2)
+            draw.rectangle((width / 2 - bar, height * 0.38, width / 2 + bar, height * 0.66), fill=tuple(decal.get('color', (200, 30, 26))) + (255,))
+            draw.rectangle((width / 2 - bar, height * 0.72, width / 2 + bar, height * 0.78), fill=tuple(decal.get('color', (200, 30, 26))) + (255,))
+    else:
+        canvas = Image.new('RGBA', (width, height), tuple(decal['background']) + (255,) if decal.get('background') else (0, 0, 0, 0))
+        text = stencil_text.stencil_image(decal['lines'], (width, height), color=tuple(decal.get('color', (20, 20, 20))), alpha=255)
+        canvas.alpha_composite(text)
+    image = np.asarray(canvas).astype(float)
+    DECAL_CACHE[key] = image
+    return image
 
 
 def material_class(name):
@@ -417,7 +461,18 @@ class Weapon:
         heat_blue = smoothstep(3.0, 0.8, to_muzzle) * barrel
 
         base = np.array([MATERIAL_COLORS.get(name, (128, 128, 128)) for name in material], dtype=float)
-        color = base * (1 + 0.16 * mottle[:, None] + 0.08 * grain[:, None])
+        bright = np.isin(material, list(BRIGHT))
+        wear = np.where(bright, BRIGHT_WEAR, 1.0)
+        chips, spots, crevice, dust = chips * wear, spots * wear, crevice * wear, dust * wear
+        scratch, soot = scratch * wear, soot * np.where(bright, 0.4, 1.0)
+        # жёлто-чёрные полосы по диагонали (на любой грани)
+        hazard = material == 'hazard'
+        if hazard.any():
+            phase = (position[hazard] @ np.array([1.0, 1.0, 1.0])) / HAZARD_PERIOD
+            stripe = smoothstep(0.46, 0.54, np.abs((phase % 1.0) - 0.5) * 2)
+            base[hazard] = base[hazard] * stripe[:, None] + HAZARD_DARK * (1 - stripe[:, None])
+        color = base * (1 + (0.16 * mottle[:, None] + 0.08 * grain[:, None]) * np.where(bright, 0.4, 1.0)[:, None])
+        color = self.apply_decals(color, position, normal)
         # побежалость: соломенная дальше, синеватая у самого дула
         color = color * (1 - 0.35 * heat[:, None]) + HEAT_STRAW * 0.35 * heat[:, None]
         color = color * (1 - 0.40 * heat_blue[:, None]) + HEAT_BLUE * 0.40 * heat_blue[:, None]
@@ -426,12 +481,13 @@ class Weapon:
         bare_color = BARE_COLOR * (0.85 + 0.3 * grain[:, None])
         color = color * (1 - bare[:, None]) + bare_color * bare[:, None]
         # тёмная кайма вокруг сколов краски (край краски)
-        rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / soft) - chips, 0, 1) * painted
+        rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / soft) - chips, 0, 1) * painted * wear
         color *= (1 - 0.35 * rim[:, None])
         color = color * (1 - 0.55 * crevice[:, None]) + GRIME_COLOR * 0.55 * crevice[:, None]
         color = color * (1 - 0.35 * dust[:, None]) + DUST_COLOR * 0.35 * dust[:, None]
         color = color * (1 - 0.85 * soot[:, None]) + SOOT_COLOR * 0.85 * soot[:, None]
-        color *= (0.42 + 0.58 * self.sample_ao)[:, None]
+        floor = np.where(bright, BRIGHT_AO_FLOOR, 0.42)
+        color *= (floor + (1 - floor) * self.sample_ao)[:, None]
         # свечение - без износа и тени
         color = np.where(glowing[:, None], base, color)
 
@@ -448,6 +504,37 @@ class Weapon:
         # рельеф: скругление к выпуклым рёбрам, сколы, царапины
         roll = 1 - smoothstep(0.0, EDGE_ROLL_WIDTH, self.sample_convex)
         self.height = (-EDGE_ROLL * roll * roll - PAINT_THICKNESS * bare * painted - SCRATCH_DEPTH * scratch) * ~glowing
+
+    def apply_decals(self, color, position, normal):
+        """надписи и знаки (01.12.2026): asset.extras.walker_decals модели (make_robots.py,
+        координаты glTF): kind 'text' (lines, color, background - подложка или нет) или
+        'triangle' (красный треугольник-предупреждение); центр, нормаль, верх, ширина и высота
+        прямоугольника. Проецируются на точки, у которых нормаль смотрит туда же и которые лежат
+        у плоскости надписи."""
+        decals = self.document.get('asset', {}).get('extras', {}).get('walker_decals', [])
+        for decal in decals:
+            center = np.array(decal['center'], dtype=float)
+            facing = np.array(decal['normal'], dtype=float)
+            facing /= np.linalg.norm(facing)
+            up = np.array(decal['up'], dtype=float)
+            up -= facing * (up @ facing)
+            up /= np.linalg.norm(up)
+            right = np.cross(up, facing)
+            offset = position - center
+            u_coord = offset @ right / decal['width'] + 0.5
+            v_coord = 0.5 - offset @ up / decal['height']
+            near = (np.abs(offset @ facing) < decal.get('depth', 0.3)) & (normal @ facing > 0.6) \
+                & (u_coord >= 0) & (u_coord < 1) & (v_coord >= 0) & (v_coord < 1)
+            if not near.any():
+                continue
+            image = decal_image(decal)
+            height, width = image.shape[:2]
+            cols = np.clip((u_coord[near] * width).astype(int), 0, width - 1)
+            rows = np.clip((v_coord[near] * height).astype(int), 0, height - 1)
+            texel = image[rows, cols]
+            alpha = texel[:, 3:4] / 255.0
+            color[near] = color[near] * (1 - alpha) + texel[:, :3] * alpha
+        return color
 
     def to_image(self, values, channels):
         size = self.resolution * SUPERSAMPLE

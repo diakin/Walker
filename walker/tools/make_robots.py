@@ -52,6 +52,7 @@ class Part:
     """сетка одного узла: треугольники по материалам, в координатах узла (Quake)."""
     def __init__(self):
         self.groups = {}
+        self.decals = []        # надписи и знаки для запекания оружия (bake_weapons.py), координаты Quake
 
     def add(self, material, positions, normals, uvs, faces):
         group = self.groups.setdefault(material, ([], [], [], []))
@@ -2082,27 +2083,75 @@ def weapon_osa():
     return part, 7.0 + 11.2, barrel, (7.0, 0, axis_z)
 
 
-def weapon_shmel():
-    """SHMEL, лёгкие ракеты: короб с шестью трубами 3x2."""
-    part = Part()
-    # 30.11.2026: пусковые трубы с глубоким каналом (было: тёмный цилиндр с красной шайбой). Короб
-    # спереди собран из рамки и перемычек вокруг каналов, сзади - сплошной: торец сплошного
-    # короба перекрыл бы каналы
-    bore = 0.62
-    wbox(part, 'paint', (1.25, 0, 0), (3.5, 7, 5.2), bevel=0.8)
-    front_x, front_len = 6.25, 6.5                  # перед короба: x 3.0 .. 9.5
-    edge_y, edge_z = 2.0 + bore, 1.1 + bore
-    wbox(part, 'paint', (front_x, 0, (2.6 + edge_z) / 2), (front_len, 7, 2.6 - edge_z), bevel=0.3)
-    wbox(part, 'paint', (front_x, 0, -(2.6 + edge_z) / 2), (front_len, 7, 2.6 - edge_z), bevel=0.3)
+def decal(part, kind, center, normal, up, width, height, **extra):
+    """надпись или знак на оружии (01.12.2026): kind 'text' (lines, color, background) или
+    'triangle'; запекает bake_weapons.py"""
+    entry = {'kind': kind, 'center': list(map(float, center)), 'normal': list(map(float, normal)),
+             'up': list(map(float, up)), 'width': float(width), 'height': float(height)}
+    entry.update(extra)
+    part.decals.append(entry)
+
+
+WHITE_TEXT = (238, 238, 232)
+RED_TEXT = (200, 30, 26)
+
+
+def hazard_band(part, x, length, half_y, half_z, thickness=0.18, z=0.0):
+    """жёлто-чёрный пояс вокруг короба: четыре планки поверх граней"""
+    wbox(part, 'hazard', (x, 0, z + half_z + thickness / 2), (length, 2 * half_y + 2 * thickness, thickness), bevel=0.04)
+    wbox(part, 'hazard', (x, 0, z - half_z - thickness / 2), (length, 2 * half_y + 2 * thickness, thickness), bevel=0.04)
     for side in (-1, 1):
-        wbox(part, 'paint', (front_x, side * (3.5 + edge_y) / 2, 0), (front_len, 3.5 - edge_y, 2 * edge_z), bevel=0.15)
-        wbox(part, 'paint', (front_x, side * 1.0, 0), (front_len, 2.0 - 2 * bore, 2 * edge_z))
-    wbox(part, 'paint', (front_x, 0, 0), (front_len, 2 * edge_y, 2 * (1.1 - bore)))
+        wbox(part, 'hazard', (x, side * (half_y + thickness / 2), z), (length, thickness, 2 * half_z), bevel=0.04)
+
+
+def emitter_lens(part, x, y, z, radius, glow='glow_cyan'):
+    """линза излучателя (01.12.2026, по образцу Pinata): латунное кольцо, тёмная обойма,
+    светящееся кольцо и стекло в середине; смотрит вперёд (+X)"""
+    axis = np.array([1.0, 0, 0])
+    origin = np.array([x, y, z], dtype=float)
+    tube_ring(part, 'brass', origin, axis, radius * 0.45, radius, radius * 0.74)
+    tube_ring(part, 'frame', origin, axis, radius * 0.3, radius * 0.74, radius * 0.56)
+    lathe(part, glow, origin + axis * radius * 0.12, axis, [(0.0, radius * 0.56), (0.0, radius * 0.4)],
+          WEAPON_MIN_SIDES, smooth=False)
+    lathe(part, 'lens', origin + axis * radius * 0.05, axis,
+          [(0.0, radius * 0.42), (radius * 0.12, radius * 0.38), (radius * 0.22, radius * 0.24), (radius * 0.27, 0.0)],
+          WEAPON_MIN_SIDES, smooth=True)
+
+
+def weapon_shmel():
+    """SHMEL, лёгкие ракеты (01.12.2026, ярко, по образцу Pinata и Tulumbas): светлый короб,
+    красные боковые панели с надписью DANGER, жёлто-чёрный пояс у среза, шесть пусковых труб
+    3x2 с глубоким каналом и латунными кольцами, прицел сверху, номер и знаки."""
+    part = Part()
+    bore = 0.62
+    half_z = 2.7
+    wbox(part, 'steel_light', (1.25, 0, 0), (3.5, 7, 2 * half_z), bevel=0.8)
+    front_x, front_len = 6.25, 6.5                  # перед короба: x 3.0 .. 9.5, рамка вокруг каналов
+    edge_y, edge_z = 2.0 + bore, 1.1 + bore
+    wbox(part, 'steel_light', (front_x, 0, (half_z + edge_z) / 2), (front_len, 7, half_z - edge_z), bevel=0.3)
+    wbox(part, 'steel_light', (front_x, 0, -(half_z + edge_z) / 2), (front_len, 7, half_z - edge_z), bevel=0.3)
+    for side in (-1, 1):
+        wbox(part, 'steel_light', (front_x, side * (3.5 + edge_y) / 2, 0), (front_len, 3.5 - edge_y, 2 * edge_z), bevel=0.15)
+        wbox(part, 'frame', (front_x, side * 1.0, 0), (front_len, 2.0 - 2 * bore, 2 * edge_z))
+        # красная боковая панель и тёмная рама сзади
+        wbox(part, 'red_paint', (5.6, side * 3.56, 0), (5.6, 0.14, 3.8), bevel=0.05)
+        decal(part, 'text', (5.6, side * 3.64, 0.75), (0, side, 0), (0, 0, 1), 4.2, 1.0, lines=['DANGER'], color=WHITE_TEXT)
+        decal(part, 'text', (5.6, side * 3.64, -0.8), (0, side, 0), (0, 0, 1), 3.0, 0.7, lines=['SHMEL'], color=WHITE_TEXT)
+        decal(part, 'triangle', (1.3, side * 3.51, 1.0), (0, side, 0), (0, 0, 1), 1.3, 1.15)
+        decal(part, 'text', (1.3, side * 3.51, -0.9), (0, side, 0), (0, 0, 1), 2.4, 1.0, lines=['S-06'], color=RED_TEXT)
+    wbox(part, 'frame', (front_x, 0, 0), (front_len, 2 * edge_y, 2 * (1.1 - bore)))
+    wbox(part, 'frame', (-0.1, 0, 0), (0.6, 7.3, 2 * half_z + 0.3), bevel=0.25)
+    hazard_band(part, 9.15, 0.6, 3.5, half_z, 0.16)
     wbox(part, 'gunmetal', (-0.8, 0, 0), (1.8, 4.5, 3.6), bevel=0.4)
     for column in (-2.0, 0, 2.0):
         for row in (-1.1, 1.1):
             hollow_muzzle(part, 'gunmetal', (3.0, column, row), (1, 0, 0), 6.7, 0.9, bore, 6.5)
-    wbox(part, 'accent', (4.5, 0, 2.7), (6, 4, 0.3))
+            tube_ring(part, 'brass', (9.5, column, row), (1, 0, 0), 0.22, 0.92, bore + 0.02)
+    # прицел сверху: тёмный короб, красное стекло спереди
+    wbox(part, 'frame', (3.2, 0.8, half_z + 0.45), (3.4, 1.8, 0.9), bevel=0.2)
+    wcyl(part, 'glow_red', (4.9, 0.8, half_z + 0.45), (5.0, 0.8, half_z + 0.45), 0.3, 12)
+    decal(part, 'text', (6.6, -0.9, half_z + 0.01), (0, 0, 1), (1, 0, 0), 2.6, 0.9, lines=['CAUTION'], color=(24, 24, 24), background=(236, 182, 34))
+    decal(part, 'triangle', (1.4, -1.5, half_z + 0.01), (0, 0, 1), (1, 0, 0), 1.1, 1.0)
     return part, 9.8
 
 
@@ -2121,21 +2170,37 @@ def weapon_topor():
 
 
 def weapon_iskra():
-    """ISKRA, средняя плазма: кожух, светящиеся кольца ускорителя, конденсаторы."""
+    """ISKRA, средняя плазма (01.12.2026, ярко, по образцу Pinata): светлый восьмигранный
+    корпус с красными панелями DANGER и жёлто-чёрными поясами, ускоритель из красных катушек
+    со светящимися кольцами, голова излучателя с латунной линзой, синие окна конденсаторов."""
     part = Part()
-    wbox(part, 'paint', (3, 0, 0), (8, 5.5, 5), bevel=1.2, taper=(0.9, 0.9))
-    wcyl(part, 'barrel', (7, 0, 0.3), (18, 0, 0.3), 1.5, 32, caps=False)
-    for ring in range(4):
-        # кольца ускорителя - кольца, а не диски (30.11.2026): торцы дисков перекрыли бы канал
-        x = 9 + ring * 2.4
-        tube_ring(part, 'gunmetal', (x, 0, 0.3), (1, 0, 0), 1.0, 2.5, 1.45)
-        tube_ring(part, 'glow_cyan', (x + 1.0, 0, 0.3), (1, 0, 0), 0.3, 2.2, 1.45)
-    # 30.11.2026: дульный срез с каналом (был сплошной конус)
-    wcyl(part, 'gunmetal', (18, 0, 0.3), (18.6, 0, 0.3), 1.9, 12, radius_end=1.6, caps=False)
-    hollow_muzzle(part, 'gunmetal', (18.6, 0, 0.3), (1, 0, 0), 0.9, 1.6, 0.8, BORE_DEPTH * 0.8 * 2)
-    for offset in (-1, 1):
-        wcyl(part, 'glow_cyan', (1, offset * 3.2, 1.6), (6, offset * 3.2, 1.6), 0.8, 8)
-    wbox(part, 'dark', (-1.2, 0, 0), (1.6, 4, 3.6), bevel=0.4)
+    z = 0.3
+    wbox(part, 'steel_light', (3.5, 0, z), (9, 6.2, 5.8), bevel=1.3)
+    wbox(part, 'gunmetal', (-1.2, 0, 0), (1.6, 4, 3.6), bevel=0.4)
+    hazard_band(part, -0.55, 0.5, 3.1, 2.9, 0.16, z)
+    hazard_band(part, 7.55, 0.5, 3.1, 2.9, 0.16, z)
+    for side in (-1, 1):
+        wbox(part, 'red_paint', (3.6, side * 3.14, z + 0.4), (5.6, 0.12, 2.8), bevel=0.05)
+        decal(part, 'text', (3.6, side * 3.21, z + 1.0), (0, side, 0), (0, 0, 1), 3.8, 0.9, lines=['DANGER'], color=WHITE_TEXT)
+        decal(part, 'text', (3.6, side * 3.21, z - 0.15), (0, side, 0), (0, 0, 1), 3.0, 0.75, lines=['P-14'], color=WHITE_TEXT)
+        decal(part, 'triangle', (16.6, side * 2.51, z), (0, side, 0), (0, 0, 1), 1.4, 1.25)
+        # конденсатор сбоку: тёмный цилиндр с синим окном
+        wcyl(part, 'frame', (0.8, side * 3.45, z - 1.7), (6.2, side * 3.45, z - 1.7), 0.75, 16)
+        wbox(part, 'glow_blue', (3.5, side * 4.17, z - 1.7), (3.6, 0.06, 0.5))
+    # ускоритель: ствол, красные катушки, светящиеся кольца между ними
+    wcyl(part, 'barrel', (8, 0, z), (15, 0, z), 1.35, 32)
+    for coil in range(3):
+        x = 8.6 + coil * 2.0
+        tube_ring(part, 'red_paint', (x, 0, z), (1, 0, 0), 1.2, 2.25, 1.3)
+        tube_ring(part, 'glow_cyan', (x + 1.2, 0, z), (1, 0, 0), 0.35, 1.95, 1.3)
+    # голова излучателя
+    wbox(part, 'steel_light', (16.6, 0, z), (3.6, 5.0, 5.0), bevel=1.0)
+    hazard_band(part, 18.05, 0.55, 2.5, 2.5, 0.15, z)
+    wbox(part, 'frame', (16.6, 0, z + 2.8), (2.4, 1.6, 0.7), bevel=0.2)
+    emitter_lens(part, 18.4, 0, z, 1.9)
+    # сверху: рукоять-рейка и надпись
+    wbox(part, 'frame', (3.2, 0, z + 3.25), (5.5, 1.4, 0.7), bevel=0.2)
+    decal(part, 'text', (6.4, 0, z + 2.91), (0, 0, 1), (1, 0, 0), 2.2, 0.75, lines=['CAUTION'], color=(24, 24, 24), background=(236, 182, 34))
     return part, 19.6
 
 
@@ -2156,19 +2221,48 @@ def weapon_taran():
 
 
 def weapon_kopyo():
-    """KOPYO, тяжёлый рельсотрон: две направляющие с разрядом между ними, катушки, накопитель."""
+    """KOPYO, тяжёлый рельсотрон (01.12.2026, ярко, по образцу Tulumbas): светлый казённый
+    короб с красной рамкой и номером, две длинные направляющие сверху и снизу с красными
+    рамками и знаками, между ними светящийся разряд, тёмные катушки по бокам, жёлто-чёрные
+    наконечники, прицел с латунной линзой."""
     part = Part()
-    wbox(part, 'paint', (2.5, 0, 0), (9, 8, 7), bevel=1.4)
+    wbox(part, 'steel_light', (2.5, 0, 0), (9, 8, 7), bevel=1.4)
     wbox(part, 'gunmetal', (-2.6, 0, 0), (2.2, 5.5, 5), bevel=0.5)
-    for offset in (-1, 1):
-        wbox(part, 'gunmetal', (19, offset * 1.9, 0.5), (26, 1.2, 3.4), bevel=0.3)
-        wbox(part, 'dark', (19, offset * 2.6, 0.5), (24, 0.4, 2.2))
-    wbox(part, 'glow_cyan', (19, 0, 0.5), (25, 0.5, 1.4))
+    hazard_band(part, 6.75, 0.5, 4.0, 3.5, 0.16)
+    for side in (-1, 1):
+        # красная рамка на боку казённика
+        y = side * 4.03
+        wbox(part, 'red_paint', (2.5, y, 2.2), (6.0, 0.08, 0.3))
+        wbox(part, 'red_paint', (2.5, y, -2.2), (6.0, 0.08, 0.3))
+        wbox(part, 'red_paint', (-0.35, y, 0), (0.3, 0.08, 4.7))
+        wbox(part, 'red_paint', (5.35, y, 0), (0.3, 0.08, 4.7))
+        decal(part, 'text', (2.5, side * 4.08, 0.5), (0, side, 0), (0, 0, 1), 4.6, 1.3, lines=['R-07'], color=RED_TEXT)
+        decal(part, 'text', (2.5, side * 4.08, -1.2), (0, side, 0), (0, 0, 1), 4.0, 0.8, lines=['DANGER'], color=RED_TEXT)
+    # две направляющие: сверху и снизу, между ними разряд
+    for level in (1, -1):
+        z = 0.5 + level * 2.3
+        wbox(part, 'steel_light', (19, 0, z), (24, 4.4, 2.6), bevel=0.6)
+        wbox(part, 'gunmetal', (19, 0, 0.5 + level * 0.9), (24, 2.4, 0.3))          # рельс к разряду
+        wbox(part, 'hazard', (31.3, 0, z), (1.4, 4.6, 2.8), bevel=0.5)
+        for side in (-1, 1):
+            y = side * 2.22
+            wbox(part, 'red_paint', (19, y, z + 0.95), (21, 0.08, 0.18))
+            wbox(part, 'red_paint', (19, y, z - 0.95), (21, 0.08, 0.18))
+            for x in (13, 25):
+                decal(part, 'triangle', (x, side * 2.24, z), (0, side, 0), (0, 0, 1), 1.3, 1.15)
+        decal(part, 'text', (20, 0, z + level * 1.31), (0, 0, level), (0, 1, 0), 6.0, 1.6, lines=['KOPYO'], color=RED_TEXT)
+    wbox(part, 'glow_cyan', (19, 0, 0.5), (22, 0.5, 1.2))
+    wbox(part, 'glow_blue', (19, 0, 0.5), (22.4, 1.6, 0.4))
+    # катушки по бокам: тёмные, с красной полосой
     for coil in range(5):
         x = 9 + coil * 5
-        wbox(part, 'paint', (x, 0, 0.5), (1.6, 6.6, 5.6), bevel=0.4)
-        wbox(part, 'glow_cyan', (x + 0.85, 0, 0.5), (0.2, 5.4, 4.4))
-    wbox(part, 'accent', (2.5, 4.1, 0), (5, 0.3, 3))
+        for side in (-1, 1):
+            wbox(part, 'frame', (x, side * 2.5, 0.5), (1.4, 0.6, 7.4), bevel=0.2)
+            wbox(part, 'red_paint', (x, side * 2.82, 0.5), (0.5, 0.06, 5.0))
+    # прицел сверху казённика: латунная линза вперёд
+    wcyl(part, 'frame', (1.0, 0, 4.4), (5.6, 0, 4.4), 0.9, 18)
+    emitter_lens(part, 5.6, 0, 4.4, 0.95, glow='glow_red')
+    decal(part, 'text', (1.2, 0, 3.51), (0, 0, 1), (1, 0, 0), 2.6, 0.8, lines=['CAUTION'], color=(24, 24, 24), background=(236, 182, 34))
     return part, 32.6
 
 
@@ -2187,6 +2281,8 @@ def noise_texture(size, seed, base, spread):
         image += layer * spread / scale ** 0.3
     image = image - image.mean()
     return (np.asarray(base, dtype=float)[None, None, :] * (1.0 + image[..., None])).clip(0, 255)
+
+
 
 
 def plain_texture(color, seed, size=128, spread=0.18):
@@ -2268,7 +2364,10 @@ def write_robot_materials(name, folder, palette, part_materials):
 
 WEAPON_MATERIALS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
                     'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40),
-                    'brass': (176, 128, 64)}      # 29.11.2026: патроны в ленте (OSA)
+                    'brass': (176, 128, 64),      # 29.11.2026: патроны в ленте (OSA)
+                    # 01.12.2026: яркие орудия (SHMEL, ISKRA, KOPYO), те же цвета в bake_weapons.py
+                    'steel_light': (178, 182, 186), 'red_paint': (196, 34, 30), 'frame': (60, 62, 68),
+                    'hazard': (236, 182, 34), 'lens': (26, 44, 56), 'glow_white': (225, 248, 255), 'glow_blue': (80, 150, 255)}
 
 
 def write_weapon_materials(folder):
@@ -2350,6 +2449,28 @@ def build_robot(robot):
     return shaders
 
 
+def add_glb_decals(path, decals):
+    """надписи оружия в asset.extras.walker_decals (координаты glTF: q2g), для bake_weapons.py"""
+    data = open(path, 'rb').read()
+    length = struct.unpack('<I', data[12:16])[0]
+    document = json.loads(data[20:20 + length])
+    binary = data[20 + length + 8:]
+    converted = []
+    for entry in decals:
+        item = dict(entry)
+        for key in ('center', 'normal', 'up'):
+            item[key] = q2g(entry[key])
+        converted.append(item)
+    document['asset'].setdefault('extras', {})['walker_decals'] = converted
+    text = json.dumps(document, separators=(',', ':')).encode()
+    text += b' ' * ((4 - len(text) % 4) % 4)
+    total = 12 + 8 + len(text) + 8 + len(binary)
+    with open(path, 'wb') as handle:
+        handle.write(struct.pack('<III', 0x46546C67, 2, total))
+        handle.write(struct.pack('<II', len(text), 0x4E4F534A)); handle.write(text)
+        handle.write(struct.pack('<II', len(binary), 0x004E4942)); handle.write(binary)
+
+
 def build_weapons():
     folder = os.path.join(OUT, 'models', 'robotweapons')
     os.makedirs(folder, exist_ok=True)
@@ -2369,6 +2490,8 @@ def build_weapons():
             write_glb(os.path.join(folder, f'{name}_barrel.glb'), barrel_root, [], 1.0, 'models/robotweapons')
             print(f'weapon {name}: barrels {barrel.triangles()} triangles, axis from {barrel_origin}')
         write_glb(os.path.join(folder, f'{name}.glb'), root, [], 1.0, 'models/robotweapons')
+        if part.decals:
+            add_glb_decals(os.path.join(folder, f'{name}.glb'), part.decals)
         print(f'weapon {name}: {part.triangles()} triangles, muzzle at {muzzle}')
     return write_weapon_materials(folder)
 
