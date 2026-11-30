@@ -1451,7 +1451,9 @@ static void Hangar_Draw( void ) {
 	UI_FillRect( 0, BAY_Y - 4, SCREEN_WIDTH, SCREEN_HEIGHT - BAY_Y + 4, hangarBarColor );
 	UI_FillRect( 0, BAY_Y - 4, SCREEN_WIDTH, 1, hangarRuleColor );
 
+	uiPlayerStill = qtrue;			// WALKER 30.11.2026: every robot of the hangar stands still
 	Menu_Draw( &hangarMenuInfo.menu );
+	uiPlayerStill = qfalse;
 }
 
 

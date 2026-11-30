@@ -15,3 +15,4 @@ walker/dist/basewalker/sysinfo.txt
 walker/dist/basewalker/benchmark.log
 code/build-dll-*/
 walker/dist/basewalker/*.dll
+code/walker_build.inc

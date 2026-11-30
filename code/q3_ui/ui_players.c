@@ -749,6 +749,7 @@ qboolean	uiPlayerOrbit;
 float		uiPlayerOrbitPitch;
 float		uiPlayerOrbitRoll;
 float		uiPlayerOrbitZoom = 1;
+qboolean	uiPlayerStill;
 qboolean	uiPlayerStudioLight;
 float		uiPlayerLightYaw = 40;
 float		uiPlayerLightPitch = 50;
@@ -967,6 +968,17 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 	// get the animation state (after rotation, to allow feet shuffle)
 	UI_PlayerAnimation( pi, &legs.oldframe, &legs.frame, &legs.backlerp,
 		 &torso.oldframe, &torso.frame, &torso.backlerp );
+	if ( uiPlayerStill ) {
+		// WALKER 30.11.2026: the hangar shows the robot standing still: the idle animation
+		// swayed it, and its legs moved while the robot was being looked at
+		if ( pi->legs.animation ) {
+			legs.frame = legs.oldframe = pi->legs.animation->firstFrame;
+		}
+		if ( pi->torso.animation ) {
+			torso.frame = torso.oldframe = pi->torso.animation->firstFrame;
+		}
+		legs.backlerp = torso.backlerp = 0;
+	}
 
 	renderfx = RF_LIGHTING_ORIGIN | ( uiPlayerStudioLight ? 0 : RF_NOSHADOW );
 

@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // win_syscon.h
 #include "../client/client.h"
 #include "win_local.h"
+#include "../qcommon/walker_version.h"	// WALKER 30.11.2026
 #include "resource.h"
 #include <errno.h>
 #include <float.h>
@@ -334,7 +335,7 @@ void Sys_CreateConsole( void )
 
 	s_wcd.hWnd = CreateWindowEx( 0,
 							   DEDCLASS,
-							   "Walker ver " WALKER_VERSION " console",
+							   WALKER_TITLE " console",
 							   DEDSTYLE,
 							   ( swidth - 600 ) / 2, ( sheight - 450 ) / 2 , rect.right - rect.left + 1, rect.bottom - rect.top + 1,
 							   NULL,

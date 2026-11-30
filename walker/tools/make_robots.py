@@ -1800,6 +1800,60 @@ def molot():
 
 # ================================================================ оружие
 
+# WALKER 30.11.2026: у оружия острых краёв нет - у каждого короба фаска (не меньше
+# WEAPON_BEVEL_SHARE его наименьшего размера, до WEAPON_BEVEL_MAX), у цилиндров фаска на
+# торцах и не меньше WEAPON_MIN_SIDES граней (гладкий блик вдоль ствола, как у штока).
+# Стволы - материал 'barrel': свой шейдер с бликом, зависящим от взгляда (bake_weapons.py)
+WEAPON_BEVEL_SHARE = 0.14
+WEAPON_BEVEL_MAX = 0.14
+WEAPON_MIN_SIDES = 24
+
+
+def wbox(part, material, center, size, bevel=0.0, taper=(1.0, 1.0), shift=(0.0, 0.0)):
+    """короб оружия: фаска на всех рёбрах."""
+    bevel = max(bevel, min(WEAPON_BEVEL_MAX, min(size) * WEAPON_BEVEL_SHARE))
+    box(part, material, center, size, bevel, taper, shift)
+
+
+def disc(part, material, center, axis, side_u, side_v, radius, sides, sign):
+    ring = [center + (side_u * math.cos(2 * math.pi * k / sides) + side_v * math.sin(2 * math.pi * k / sides)) * radius
+            for k in range(sides)]
+    cap_normal = axis * sign
+    cap_faces = [(0, k, k + 1) for k in range(1, sides - 1)]
+    ring_points = np.asarray(ring)
+    normal = np.cross(ring_points[1] - ring_points[0], ring_points[2] - ring_points[0])
+    if np.dot(normal, cap_normal) < 0:
+        cap_faces = [(face[0], face[2], face[1]) for face in cap_faces]
+    part.add(material, ring, [cap_normal] * sides, planar_uv(ring, cap_normal), cap_faces)
+
+
+def wcyl(part, material, start, end, radius, sides=10, radius_end=None, caps=True):
+    """цилиндр оружия: не меньше WEAPON_MIN_SIDES граней (тонкие - не меньше 12), на торцах
+    фаска - конус шириной до WEAPON_BEVEL_MAX, крышка торца меньше на ширину фаски."""
+    start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
+    radius_end = radius if radius_end is None else radius_end
+    sides = max(sides, WEAPON_MIN_SIDES if min(radius, radius_end) >= 0.25 else 12)
+    axis = end - start
+    length = np.linalg.norm(axis)
+    axis = axis / length
+    chamfer = min(WEAPON_BEVEL_MAX, min(radius, radius_end) * 0.2, length * 0.2) if caps else 0.0
+    if chamfer < 0.02:
+        cylinder(part, material, start, end, radius, sides, radius_end, caps)
+        return
+    helper = np.array([0, 0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0, 0])
+    side_u = np.cross(axis, helper); side_u /= np.linalg.norm(side_u)
+    side_v = np.cross(axis, side_u)
+    inner_start, inner_end = start + axis * chamfer, end - axis * chamfer
+    ratio = chamfer / length
+    mid_start = radius + (radius_end - radius) * ratio
+    mid_end = radius_end + (radius - radius_end) * ratio
+    cylinder(part, material, inner_start, inner_end, mid_start, sides, mid_end, caps=False)
+    cylinder(part, material, start, inner_start, mid_start - chamfer, sides, mid_start, caps=False)
+    cylinder(part, material, inner_end, end, mid_end, sides, mid_end - chamfer, caps=False)
+    disc(part, material, start, axis, side_u, side_v, mid_start - chamfer, sides, -1)
+    disc(part, material, end, axis, side_u, side_v, mid_end - chamfer, sides, 1)
+
+
 def weapon_osa():
     """OSA, лёгкий пулемёт (29.11.2026): шестиствольный пулемёт Гатлинга по образцу
     пользователя. Неподвижная часть: двигатель сзади, короб затвора с крышкой и жёлтыми
@@ -1811,125 +1865,125 @@ def weapon_osa():
     part = Part()
     axis_z = 0.3
     # двигатель привода стволов сзади
-    cylinder(part, 'dark', (-2.2, 0, axis_z), (0.3, 0, axis_z), 1.7, 16)
-    cylinder(part, 'gunmetal', (-2.5, 0, axis_z), (-2.2, 0, axis_z), 1.25, 16)
+    wcyl(part, 'dark', (-2.2, 0, axis_z), (0.3, 0, axis_z), 1.7, 16)
+    wcyl(part, 'gunmetal', (-2.5, 0, axis_z), (-2.2, 0, axis_z), 1.25, 16)
     # короб затвора, крышка, боковые панели, жёлтые полосы
-    box(part, 'gunmetal', (3.0, 0, 0.2), (5.6, 4.0, 3.8), bevel=0.6)
-    box(part, 'paint', (2.8, 0, 2.2), (4.6, 3.0, 0.5), bevel=0.2)
+    wbox(part, 'gunmetal', (3.0, 0, 0.2), (5.6, 4.0, 3.8), bevel=0.6)
+    wbox(part, 'paint', (2.8, 0, 2.2), (4.6, 3.0, 0.5), bevel=0.2)
     for side in (1, -1):
-        box(part, 'dark', (3.0, side * 2.02, 0.0), (3.6, 0.12, 2.2), bevel=0.04)
-        box(part, 'accent', (3.0, side * 2.1, 1.15), (3.2, 0.06, 0.18))
+        wbox(part, 'dark', (3.0, side * 2.02, 0.0), (3.6, 0.12, 2.2), bevel=0.04)
+        wbox(part, 'accent', (3.0, side * 2.1, 1.15), (3.2, 0.06, 0.18))
     for vent in range(4):
-        box(part, 'dark', (1.6 + vent * 0.9, 2.1, -0.4), (0.45, 0.08, 1.2))
+        wbox(part, 'dark', (1.6 + vent * 0.9, 2.1, -0.4), (0.45, 0.08, 1.2))
     # ручка для переноски и красный прицел на задней стойке
     for post_x in (1.0, 4.4):
-        box(part, 'dark', (post_x, 0, 2.95), (0.5, 0.6, 0.9), bevel=0.12)
-    cylinder(part, 'dark', (0.8, 0, 3.5), (4.6, 0, 3.5), 0.3, 10)
-    box(part, 'glow_red', (0.8, 0, 3.95), (0.3, 0.4, 0.25))
+        wbox(part, 'dark', (post_x, 0, 2.95), (0.5, 0.6, 0.9), bevel=0.12)
+    wcyl(part, 'dark', (0.8, 0, 3.5), (4.6, 0, 3.5), 0.3, 10)
+    wbox(part, 'glow_red', (0.8, 0, 3.95), (0.3, 0.4, 0.25))
     # подшипник блока стволов
-    cylinder(part, 'gunmetal', (5.7, 0, axis_z), (7.0, 0, axis_z), 2.15, 18)
-    cylinder(part, 'dark', (6.95, 0, axis_z), (7.0, 0, axis_z), 1.9, 18)
+    wcyl(part, 'gunmetal', (5.7, 0, axis_z), (7.0, 0, axis_z), 2.15, 18)
+    wcyl(part, 'dark', (6.95, 0, axis_z), (7.0, 0, axis_z), 1.9, 18)
     # патронный ящик справа и лента патронов в короб
-    box(part, 'paint', (1.8, -3.45, -1.3), (4.0, 2.2, 2.8), bevel=0.35)
-    box(part, 'dark', (1.8, -3.45, 0.15), (4.1, 2.3, 0.2), bevel=0.05)
+    wbox(part, 'paint', (1.8, -3.45, -1.3), (4.0, 2.2, 2.8), bevel=0.35)
+    wbox(part, 'dark', (1.8, -3.45, 0.15), (4.1, 2.3, 0.2), bevel=0.05)
     for index in range(4):
         angle = math.pi / 2 * index / 3
         y = -3.3 + 1.15 * math.sin(angle)
         z = 0.65 + 0.75 * (1 - math.cos(angle))
-        cylinder(part, 'brass', (2.0, y, z), (3.2, y, z), 0.28, 8)
-        cylinder(part, 'gunmetal', (3.2, y, z), (3.6, y, z), 0.28, 8, radius_end=0.12)
-        box(part, 'dark', (2.6, y, z - 0.3), (1.5, 0.5, 0.12))
+        wcyl(part, 'brass', (2.0, y, z), (3.2, y, z), 0.28, 8)
+        wcyl(part, 'gunmetal', (3.2, y, z), (3.6, y, z), 0.28, 8, radius_end=0.12)
+        wbox(part, 'dark', (2.6, y, z - 0.3), (1.5, 0.5, 0.12))
     # опора снизу (на теге слота робота)
-    box(part, 'dark', (2.0, 0, -2.1), (3.0, 2.6, 0.6), bevel=0.15)
+    wbox(part, 'dark', (2.0, 0, -2.1), (3.0, 2.6, 0.6), bevel=0.15)
 
     barrel = Part()
     radius = 1.15
-    cylinder(barrel, 'dark', (0, 0, 0), (10.4, 0, 0), 0.45, 10)
+    wcyl(barrel, 'dark', (0, 0, 0), (10.4, 0, 0), 0.45, 10)
     for index in range(6):
         angle = 2 * math.pi * index / 6
         y, z = radius * math.cos(angle), radius * math.sin(angle)
-        cylinder(barrel, 'gunmetal', (0, y, z), (10.4, y, z), 0.38, 10)
-        cylinder(barrel, 'gunmetal', (10.4, y, z), (11.0, y, z), 0.46, 10)      # пламегаситель
-        cylinder(barrel, 'dark', (10.98, y, z), (11.02, y, z), 0.24, 8)         # канал ствола
+        wcyl(barrel, 'barrel', (0, y, z), (10.4, y, z), 0.38, 24)
+        wcyl(barrel, 'gunmetal', (10.4, y, z), (11.0, y, z), 0.46, 10)      # пламегаситель
+        wcyl(barrel, 'dark', (10.98, y, z), (11.02, y, z), 0.24, 8)         # канал ствола
     for clamp_x in (2.8, 6.4):
-        cylinder(barrel, 'dark', (clamp_x, 0, 0), (clamp_x + 0.6, 0, 0), 1.75, 18)
-    cylinder(barrel, 'dark', (9.4, 0, 0), (10.4, 0, 0), 1.8, 18)
+        wcyl(barrel, 'dark', (clamp_x, 0, 0), (clamp_x + 0.6, 0, 0), 1.75, 18)
+    wcyl(barrel, 'dark', (9.4, 0, 0), (10.4, 0, 0), 1.8, 18)
     return part, 7.0 + 11.2, barrel, (7.0, 0, axis_z)
 
 
 def weapon_shmel():
     """SHMEL, лёгкие ракеты: короб с шестью трубами 3x2."""
     part = Part()
-    box(part, 'paint', (4.5, 0, 0), (10, 7, 5.2), bevel=0.8)
-    box(part, 'gunmetal', (-0.8, 0, 0), (1.8, 4.5, 3.6), bevel=0.4)
+    wbox(part, 'paint', (4.5, 0, 0), (10, 7, 5.2), bevel=0.8)
+    wbox(part, 'gunmetal', (-0.8, 0, 0), (1.8, 4.5, 3.6), bevel=0.4)
     for column in (-2.0, 0, 2.0):
         for row in (-1.1, 1.1):
-            cylinder(part, 'dark', (8.6, column, row), (9.7, column, row), 0.85, 8)
-            cylinder(part, 'glow_red', (9.5, column, row), (9.6, column, row), 0.5, 8)
-    box(part, 'accent', (4.5, 0, 2.7), (6, 4, 0.3))
+            wcyl(part, 'dark', (8.6, column, row), (9.7, column, row), 0.85, 8)
+            wcyl(part, 'glow_red', (9.5, column, row), (9.6, column, row), 0.5, 8)
+    wbox(part, 'accent', (4.5, 0, 2.7), (6, 4, 0.3))
     return part, 9.8
 
 
 def weapon_topor():
     """TOPOR, средняя автопушка: короб, длинный ствол с дульным тормозом, барабан."""
     part = Part()
-    box(part, 'gunmetal', (4, 0, 0), (10, 5.5, 5.5), bevel=1.0)
-    box(part, 'paint', (3, 0, 3.0), (7, 4, 1), bevel=0.4)
-    cylinder(part, 'gunmetal', (9, 0, 0.5), (11, 0, 0.5), 2.2, 12)
-    cylinder(part, 'dark', (11, 0, 0.5), (20, 0, 0.5), 1.3, 12)
-    box(part, 'gunmetal', (20.8, 0, 0.5), (2.2, 3.0, 2.6), bevel=0.4)
-    cylinder(part, 'paint', (2, -3, -1), (2, -5.5, -1), 2.6, 14)
-    box(part, 'accent', (6.5, 2.9, 0), (3, 0.4, 2), bevel=0.1)
-    box(part, 'dark', (-1.4, 0, 0), (1.8, 4, 4), bevel=0.4)
+    wbox(part, 'gunmetal', (4, 0, 0), (10, 5.5, 5.5), bevel=1.0)
+    wbox(part, 'paint', (3, 0, 3.0), (7, 4, 1), bevel=0.4)
+    wcyl(part, 'gunmetal', (9, 0, 0.5), (11, 0, 0.5), 2.2, 12)
+    wcyl(part, 'barrel', (11, 0, 0.5), (20, 0, 0.5), 1.3, 32)
+    wbox(part, 'gunmetal', (20.8, 0, 0.5), (2.2, 3.0, 2.6), bevel=0.4)
+    wcyl(part, 'paint', (2, -3, -1), (2, -5.5, -1), 2.6, 14)
+    wbox(part, 'accent', (6.5, 2.9, 0), (3, 0.4, 2), bevel=0.1)
+    wbox(part, 'dark', (-1.4, 0, 0), (1.8, 4, 4), bevel=0.4)
     return part, 22.0
 
 
 def weapon_iskra():
     """ISKRA, средняя плазма: кожух, светящиеся кольца ускорителя, конденсаторы."""
     part = Part()
-    box(part, 'paint', (3, 0, 0), (8, 5.5, 5), bevel=1.2, taper=(0.9, 0.9))
-    cylinder(part, 'dark', (7, 0, 0.3), (18, 0, 0.3), 1.5, 12)
+    wbox(part, 'paint', (3, 0, 0), (8, 5.5, 5), bevel=1.2, taper=(0.9, 0.9))
+    wcyl(part, 'barrel', (7, 0, 0.3), (18, 0, 0.3), 1.5, 32)
     for ring in range(4):
         x = 9 + ring * 2.4
-        cylinder(part, 'gunmetal', (x, 0, 0.3), (x + 1.0, 0, 0.3), 2.5, 14)
-        cylinder(part, 'glow_cyan', (x + 1.0, 0, 0.3), (x + 1.3, 0, 0.3), 2.2, 14)
-    cylinder(part, 'gunmetal', (18, 0, 0.3), (19.5, 0, 0.3), 1.9, 12, radius_end=1.3)
+        wcyl(part, 'gunmetal', (x, 0, 0.3), (x + 1.0, 0, 0.3), 2.5, 14)
+        wcyl(part, 'glow_cyan', (x + 1.0, 0, 0.3), (x + 1.3, 0, 0.3), 2.2, 14)
+    wcyl(part, 'gunmetal', (18, 0, 0.3), (19.5, 0, 0.3), 1.9, 12, radius_end=1.3)
     for offset in (-1, 1):
-        cylinder(part, 'glow_cyan', (1, offset * 3.2, 1.6), (6, offset * 3.2, 1.6), 0.8, 8)
-    box(part, 'dark', (-1.2, 0, 0), (1.6, 4, 3.6), bevel=0.4)
+        wcyl(part, 'glow_cyan', (1, offset * 3.2, 1.6), (6, offset * 3.2, 1.6), 0.8, 8)
+    wbox(part, 'dark', (-1.2, 0, 0), (1.6, 4, 3.6), bevel=0.4)
     return part, 19.6
 
 
 def weapon_taran():
     """TARAN, тяжёлое орудие: казённик, толстый ствол, дульный тормоз, противооткатники."""
     part = Part()
-    box(part, 'paint', (5, 0, 0), (14, 9, 8), bevel=1.6, taper=(0.9, 0.9))
-    box(part, 'accent', (5, 0, 4.2), (8, 6, 0.6), bevel=0.2)
-    cylinder(part, 'gunmetal', (12, 0, 0.5), (15, 0, 0.5), 3.4, 16)
-    cylinder(part, 'dark', (15, 0, 0.5), (30, 0, 0.5), 2.2, 16, radius_end=2.0)
+    wbox(part, 'paint', (5, 0, 0), (14, 9, 8), bevel=1.6, taper=(0.9, 0.9))
+    wbox(part, 'accent', (5, 0, 4.2), (8, 6, 0.6), bevel=0.2)
+    wcyl(part, 'gunmetal', (12, 0, 0.5), (15, 0, 0.5), 3.4, 16)
+    wcyl(part, 'barrel', (15, 0, 0.5), (30, 0, 0.5), 2.2, 32, radius_end=2.0)
     for offset in (-1, 1):
-        cylinder(part, 'gunmetal', (11, offset * 2.8, -2.2), (22, offset * 2.8, -2.2), 0.8, 8)
-    box(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), bevel=0.6)
+        wcyl(part, 'gunmetal', (11, offset * 2.8, -2.2), (22, offset * 2.8, -2.2), 0.8, 8)
+    wbox(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), bevel=0.6)
     for offset in (-1, 1):
-        box(part, 'dark', (31.5, offset * 2.7, 0.5), (2.2, 0.6, 2.4))
-    box(part, 'dark', (-2.6, 0, 0), (2.4, 6, 5), bevel=0.5)
+        wbox(part, 'dark', (31.5, offset * 2.7, 0.5), (2.2, 0.6, 2.4))
+    wbox(part, 'dark', (-2.6, 0, 0), (2.4, 6, 5), bevel=0.5)
     return part, 33.4
 
 
 def weapon_kopyo():
     """KOPYO, тяжёлый рельсотрон: две направляющие с разрядом между ними, катушки, накопитель."""
     part = Part()
-    box(part, 'paint', (2.5, 0, 0), (9, 8, 7), bevel=1.4)
-    box(part, 'gunmetal', (-2.6, 0, 0), (2.2, 5.5, 5), bevel=0.5)
+    wbox(part, 'paint', (2.5, 0, 0), (9, 8, 7), bevel=1.4)
+    wbox(part, 'gunmetal', (-2.6, 0, 0), (2.2, 5.5, 5), bevel=0.5)
     for offset in (-1, 1):
-        box(part, 'gunmetal', (19, offset * 1.9, 0.5), (26, 1.2, 3.4), bevel=0.3)
-        box(part, 'dark', (19, offset * 2.6, 0.5), (24, 0.4, 2.2))
-    box(part, 'glow_cyan', (19, 0, 0.5), (25, 0.5, 1.4))
+        wbox(part, 'gunmetal', (19, offset * 1.9, 0.5), (26, 1.2, 3.4), bevel=0.3)
+        wbox(part, 'dark', (19, offset * 2.6, 0.5), (24, 0.4, 2.2))
+    wbox(part, 'glow_cyan', (19, 0, 0.5), (25, 0.5, 1.4))
     for coil in range(5):
         x = 9 + coil * 5
-        box(part, 'paint', (x, 0, 0.5), (1.6, 6.6, 5.6), bevel=0.4)
-        box(part, 'glow_cyan', (x + 0.85, 0, 0.5), (0.2, 5.4, 4.4))
-    box(part, 'accent', (2.5, 4.1, 0), (5, 0.3, 3))
+        wbox(part, 'paint', (x, 0, 0.5), (1.6, 6.6, 5.6), bevel=0.4)
+        wbox(part, 'glow_cyan', (x + 0.85, 0, 0.5), (0.2, 5.4, 4.4))
+    wbox(part, 'accent', (2.5, 4.1, 0), (5, 0.3, 3))
     return part, 32.6
 
 
@@ -2018,7 +2072,7 @@ def write_robot_materials(name, folder, palette, part_materials):
     return shaders
 
 
-WEAPON_MATERIALS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
+WEAPON_MATERIALS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
                     'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40),
                     'brass': (176, 128, 64)}      # 29.11.2026: патроны в ленте (OSA)
 

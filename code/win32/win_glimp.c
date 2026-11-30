@@ -37,6 +37,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include <assert.h>
 #include "../renderer/tr_local.h"
 #include "../qcommon/qcommon.h"
+#include "../qcommon/walker_version.h"	// WALKER 30.11.2026
 #include "resource.h"
 #include "glw_win.h"
 #include "win_local.h"
@@ -777,7 +778,7 @@ static qboolean GLW_CreateWindow( const char *drivername, int width, int height,
 		g_wv.hWnd = CreateWindowEx (
 			 exstyle, 
 			 WINDOW_CLASS_NAME,
-			 "Walker ver " WALKER_VERSION,
+			 WALKER_TITLE,		// WALKER 30.11.2026: version.build (date), qcommon/walker_version.h
 			 stylebits,
 			 x, y, w, h,
 			 NULL,

@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // common.c -- misc functions used in client and server
 
 #include "../game/q_shared.h"
+#include "../qcommon/walker_version.h"	// WALKER 30.11.2026
 #include "qcommon.h"
 #include <setjmp.h>
 #ifdef __linux__
@@ -2420,7 +2421,7 @@ Com_Init
 void Com_Init( char *commandLine ) {
 	char	*s;
 
-	Com_Printf( "Walker ver %s (%s %s %s)\n", WALKER_VERSION, Q3_VERSION, CPUSTRING, __DATE__ );
+	Com_Printf( "%s (%s %s %s)\n", WALKER_TITLE, Q3_VERSION, CPUSTRING, __DATE__ );
 
 	if ( setjmp (abortframe) ) {
 		Sys_Error ("Error during initialization");

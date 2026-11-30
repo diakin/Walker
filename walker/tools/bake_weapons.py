@@ -54,13 +54,27 @@ AO_DISTANCE = 3.0           # единицы Quake
 RAY_OFFSET = 0.02
 
 # цвета материалов - те же, что у make_robots.py (WEAPON_MATERIALS)
-MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
+MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
                    'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40), 'brass': (176, 128, 64)}
 PAINTED = {'paint', 'accent'}
-METAL = {'gunmetal', 'dark', 'brass'}
-BARRELS = {'gunmetal', 'dark'}          # могут быть стволами: побежалость у дула
+METAL = {'gunmetal', 'dark', 'brass', 'barrel'}
+BARRELS = {'gunmetal', 'dark', 'barrel'}    # могут быть стволами: побежалость у дула
 # блик класса (как в шейдерах материалов make_robots.py: env_shine, alphaGen lightingSpecular)
-SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'paint': 0.35, 'accent': 0.4}
+SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'barrel': 0.7, 'paint': 0.35, 'accent': 0.4}
+# 30.11.2026: отражение окружения (r маски) у металла, как у металла роботов: без него металл
+# оружия выглядел матовым рядом с роботом
+REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2}
+# стволы (материал 'barrel', 30.11.2026): блик от взгляда, как у штока (rod_shader.py), но слабее -
+# ствол не полирован: края темнее (минимум, степень), мягкий блеск и узкий блик (уровень, степень)
+BARREL_EDGE = (0.45, 1.4)
+BARREL_SHEEN = (0.24, 8)
+BARREL_GLINT = (0.34, 18)
+# рельеф (карта наклонов <id>_bump.tga, materialBump, 30.11.2026): кромки скруглены к выпуклым
+# рёбрам, сколы краски чуть ниже краски, царапины - канавки; единицы Quake
+EDGE_ROLL = 0.05
+EDGE_ROLL_WIDTH = 0.16
+PAINT_THICKNESS = 0.01
+SCRATCH_DEPTH = 0.005
 BARE_COLOR = np.array([172.0, 174.0, 172.0])
 BARE_METAL = (0.45, 0.0, 0.85)          # r, g, b маски у голого металла
 GRIME_COLOR = np.array([38.0, 34.0, 28.0])
@@ -176,6 +190,8 @@ def smoothstep(edge0, edge1, value):
 def material_class(name):
     if name.startswith('glow'):
         return 'glow'
+    if name == 'barrel':
+        return 'barrel'         # свой шейдер с бликом от взгляда, не в общем проходе
     return 'paint' if name in PAINTED else 'metal'
 
 
@@ -426,7 +442,12 @@ class Weapon:
         mask[:, 0] = BARE_METAL[0] * bare
         mask[:, 2] = np.maximum(np.clip(specular * gloss, 0, 1), BARE_METAL[2] * bare)
         mask[glowing] = (0.0, 0.0, 0.0, 1.0)
+        mask[:, 0] = np.maximum(mask[:, 0], np.array([REFLECTION.get(name, 0.0) for name in material]) * gloss.clip(0, 1))
+        mask[glowing] = (0.0, 0.0, 0.0, 1.0)
         self.color, self.mask = np.clip(color, 0, 255), mask
+        # рельеф: скругление к выпуклым рёбрам, сколы, царапины
+        roll = 1 - smoothstep(0.0, EDGE_ROLL_WIDTH, self.sample_convex)
+        self.height = (-EDGE_ROLL * roll * roll - PAINT_THICKNESS * bare * painted - SCRATCH_DEPTH * scratch) * ~glowing
 
     def to_image(self, values, channels):
         size = self.resolution * SUPERSAMPLE
@@ -442,6 +463,22 @@ class Weapon:
         color.resize((self.resolution, self.resolution), Image.LANCZOS).save(os.path.join(FOLDER, f'{self.name}.jpg'), quality=90)
         mask = Image.fromarray(np.round(self.to_image(self.mask * 255, 4)).astype(np.uint8), 'RGBA')
         mask.resize((self.resolution // 2, self.resolution // 2), Image.LANCZOS).save(os.path.join(FOLDER, f'{self.name}_mask.tga'))
+
+    def write_bump(self):
+        """<id>_bump.tga: наклоны рельефа по осям атласа (r - вдоль u, g - вдоль v; 128 - ровно,
+        128 +- 127 - +-предел); предел (единицы Quake на тексель) идёт в materialBump шейдера."""
+        image = self.to_image(self.height, 1)[..., 0]
+        size = self.resolution
+        image = np.array(Image.fromarray(image.astype(np.float32), 'F').resize((size, size), Image.BILINEAR))
+        slope_u = np.zeros_like(image); slope_v = np.zeros_like(image)
+        slope_u[:, 1:-1] = (image[:, 2:] - image[:, :-2]) * 0.5
+        slope_v[1:-1, :] = (image[2:, :] - image[:-2, :]) * 0.5
+        self.bump_range = max(float(np.percentile(np.abs(np.concatenate([slope_u.ravel(), slope_v.ravel()])), 99.5)), 0.002)
+        red = 128 + 127 * np.clip(slope_u / self.bump_range, -1, 1)
+        green = 128 + 127 * np.clip(slope_v / self.bump_range, -1, 1)
+        pixels = np.stack([red, green, np.full_like(red, 128)], axis=-1)
+        Image.fromarray(np.round(pixels).astype(np.uint8), 'RGB').save(os.path.join(FOLDER, f'{self.name}_bump.tga'))
+        print(f'  {self.name}: bump range {self.bump_range:.4f} units per texel')
 
     def rewrite_glb(self):
         """новые вершины: пара (вершина атласа, исходная вершина); примитивы индексированные."""
@@ -523,7 +560,18 @@ class Weapon:
         text = []
         for klass in classes:
             body = f'\tmaterialPass {pass_name}\n'
-            if klass == 'glow':
+            if klass == 'barrel':
+                # не в общем проходе: атлас и три слоя от взгляда (как шток, слабее)
+                body = (f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen lightingDiffuse\n\t}}\n'
+                        f'\t{{\n\t\tmap $whiteimage\n\t\tblendFunc GL_ZERO GL_SRC_ALPHA\n'
+                        f'\t\talphaGen viewFacing {BARREL_EDGE[0]:g} {BARREL_EDGE[1]:g}\n\t}}\n')
+                for level, exponent in (BARREL_SHEEN, BARREL_GLINT):
+                    body += (f'\t{{\n\t\tmap $whiteimage\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n'
+                             f'\t\trgbGen const ( {level:g} {level:g} {level - 0.01:g} )\n'
+                             f'\t\talphaGen viewFacing 0 {exponent:g}\n\t}}\n')
+                body += (f'\t{{\n\t\tmap {ENV_SHINE}\n\t\ttcGen environment\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n'
+                         f'\t\trgbGen const ( 0.30 0.30 0.30 )\n\t\talphaGen lightingSpecular\n\t}}\n')
+            elif klass == 'glow':
                 body += (f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen wave sin {GLOW_WAVE[0]:g} {GLOW_WAVE[1]:g} '
                          f'{GLOW_WAVE[2]:g} {GLOW_WAVE[3]:g}\n\t}}\n')
             else:
@@ -534,6 +582,7 @@ class Weapon:
             text.append(f'{prefix}_{klass}\n{{\n{body}}}\n')
         text.append(f'{pass_name}\n{{\n\tmaterialImages {prefix}_mask.tga {ENV_SHINE} '
                     f'{GLOW_WAVE[0]:g} {GLOW_WAVE[1]:g} {GLOW_WAVE[2]:g} {GLOW_WAVE[3]:g}\n'
+                    f'\tmaterialBump {prefix}_bump.tga {self.bump_range:.5f}\n'
                     f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen lightingDiffuse\n\t}}\n}}\n')
         return text
 
@@ -581,6 +630,7 @@ def main():
         weapon.edges()
         weapon.compose()
         weapon.write_images()
+        weapon.write_bump()
         weapon.rewrite_glb()
         shader_text += weapon.shaders()
     # старые шейдеры материалов и их текстуры (make_robots.py, make_material_pass.py) больше не нужны

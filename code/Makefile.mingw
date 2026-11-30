@@ -73,6 +73,20 @@ BOTLIB_SRC = be_aas_bspq3.c be_aas_cluster.c be_aas_debug.c be_aas_entity.c \
 
 vpath %.c client qcommon game server win32 renderer jpeg-6 botlib cgame
 
+# WALKER 30.11.2026: the build number and date for the window title (qcommon/walker_version.h):
+# walker_build.inc is rewritten only when they change, and only the files that show the
+# version depend on it. git is called the same way in cmd.exe and sh; no git - build 0
+WALKER_BUILD_NUMBER := $(strip $(shell git rev-list --count HEAD))
+WALKER_BUILD_DATE := $(strip $(shell git log -1 --format=%cd --date=format:%d.%m.%Y))
+define WALKER_BUILD_LINES
+#define WALKER_BUILD "$(if $(WALKER_BUILD_NUMBER),$(WALKER_BUILD_NUMBER),0)"
+#define WALKER_DATE "$(if $(WALKER_BUILD_DATE),$(WALKER_BUILD_DATE),-)"
+endef
+ifneq ($(file < walker_build.inc),$(WALKER_BUILD_LINES))
+$(file > walker_build.inc,$(WALKER_BUILD_LINES))
+endif
+$(BUILD_DIR)/common.o $(BUILD_DIR)/win_glimp.o $(BUILD_DIR)/win_syscon.o: walker_build.inc
+
 # WALKER: before the rules that use it: a prerequisite list is expanded when make reads the
 # rule, and below the DLL rules HEADERS was still empty there (a changed header did not
 # rebuild the DLL objects, 27.11.2026)
