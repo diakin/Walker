@@ -164,7 +164,7 @@ through the whole map costs, so the answer is kept for about a tenth of a second
 per entity and purpose (slot)
 ================
 */
-#define	VISIBLE_SLOTS		2
+#define	VISIBLE_SLOTS		4		// 0 полосы здоровья, 1..3 цель: середина, верх, низ робота (30.11.2026)
 #define	VISIBLE_CACHE_TIME	100
 
 qboolean CG_VisibleFromView( int entityNum, const vec3_t point, int slot ) {

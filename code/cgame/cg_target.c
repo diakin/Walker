@@ -3,10 +3,14 @@
 WALKER: target lock and weapon labels.
 
 The nearest enemy robot in sight and within the range of the own weapons is
-taken into a frame and held while it stays valid (alive, in sight, in range);
+taken into a frame and held while it stays valid (alive, in range);
 "locknext" (TAB) moves the frame to the next one by distance. Under the frame:
 the distance (1 unit = 1 m) and the damage done to this robot so far (server
 command "dmg <client> <total>", g_combat.c; reset when it gets a new robot).
+
+30.11.2026: a target hidden behind the world (no point of the robot seen: middle,
+top, bottom) keeps the frame, drawn grey with its labels. After TARGET_KEEP_HIDDEN
+of hiding it gives the frame up to a visible enemy ahead, if there is one.
 
 Behind each own weapon (at its mount, the camera looks from behind) its name,
 range and damage per shot are written; grey when the target in the frame is out of
@@ -19,7 +23,7 @@ This file is part of WALKER, based on the Quake III Arena source code
 */
 #include "cg_local.h"
 
-#define TARGET_KEEP_HIDDEN		1500	// msec a target out of sight stays in the frame
+#define TARGET_KEEP_HIDDEN		1500	// msec of hiding after which a visible enemy ahead takes the frame
 #define TARGET_CONE				0.5f	// a new target: within 60 degrees of the view
 #define TARGET_BOX_HALF			22		// frame around the robot: half width
 #define TARGET_BOX_BOTTOM		-24
@@ -109,11 +113,18 @@ CG_TargetVisible
 =================
 */
 static qboolean CG_TargetVisible( centity_t *cent ) {
+	static const float	heights[3] = { 24, 52, -8 };	// middle, top, bottom of the robot (the frame: -24..60)
 	vec3_t		point;
+	int			index;
 
-	VectorCopy( cent->lerpOrigin, point );
-	point[2] += 24;
-	return CG_VisibleFromView( cent->currentState.number, point, 1 );	// traced a few times a second
+	for ( index = 0; index < 3; index++ ) {
+		VectorCopy( cent->lerpOrigin, point );
+		point[2] += heights[index];
+		if ( CG_VisibleFromView( cent->currentState.number, point, 1 + index ) ) {	// traced a few times a second
+			return qtrue;
+		}
+	}
+	return qfalse;
 }
 
 
@@ -272,8 +283,10 @@ static void CG_TargetChoose( void ) {
 			targetClient = -1;
 		} else if ( CG_TargetVisible( cent ) ) {
 			targetSeenTime = cg.time;
-		} else if ( cg.time - targetSeenTime > TARGET_KEEP_HIDDEN ) {
-			targetClient = -1;
+		} else if ( cg.time - targetSeenTime > TARGET_KEEP_HIDDEN && CG_TargetCandidates( list, distances, qtrue ) > 0 ) {
+			// hidden long enough: a visible enemy ahead takes the frame (none - the grey frame stays)
+			targetClient = list[0];
+			targetSeenTime = cg.time;
 		}
 	}
 	if ( targetClient < 0 && CG_TargetCandidates( list, distances, qtrue ) > 0 ) {
@@ -372,12 +385,16 @@ qboolean CG_TargetBeyond( int weaponType ) {
 =================
 CG_DrawTarget
 
-corner brackets around the target, distance and damage done under them
+corner brackets around the target, distance and damage done under them;
+grey when the target is hidden behind the world (30.11.2026)
 =================
 */
 void CG_DrawTarget( void ) {
-	static const vec4_t	frameColor = { 1.0f, 0.3f, 0.2f, 0.95f };
-	static const vec4_t	textColor = { 1.0f, 0.85f, 0.75f, 1.0f };
+	static const vec4_t	seenFrameColor = { 1.0f, 0.3f, 0.2f, 0.95f };
+	static const vec4_t	seenTextColor = { 1.0f, 0.85f, 0.75f, 1.0f };
+	static const vec4_t	hiddenFrameColor = { 0.6f, 0.6f, 0.6f, 0.85f };
+	static const vec4_t	hiddenTextColor = { 0.7f, 0.7f, 0.7f, 0.9f };
+	const float	*frameColor, *textColor;
 	centity_t	*cent;
 	float		left = 640, right = 0, top = 480, bottom = 0, x, y, length;
 	int			corner, projected = 0;
@@ -389,6 +406,13 @@ void CG_DrawTarget( void ) {
 	cent = CG_TargetEntity( targetClient );
 	if ( !cent ) {
 		return;
+	}
+	if ( CG_TargetVisible( cent ) ) {
+		frameColor = seenFrameColor;
+		textColor = seenTextColor;
+	} else {
+		frameColor = hiddenFrameColor;
+		textColor = hiddenTextColor;
 	}
 	for ( corner = 0; corner < 8; corner++ ) {
 		point[0] = cent->lerpOrigin[0] + ( ( corner & 1 ) ? TARGET_BOX_HALF : -TARGET_BOX_HALF );

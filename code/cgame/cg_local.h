@@ -1359,7 +1359,7 @@ sfxHandle_t	CG_CustomSound( int clientNum, const char *soundName );
 void CG_BuildSolidList( void );
 int	CG_PointContents( const vec3_t point, int passEntityNum );
 extern	int		cg_impactRobotWeapon;	// WALKER: robot weapon of the missile now hitting a wall, -1 none
-qboolean	CG_VisibleFromView( int entityNum, const vec3_t point, int slot );	// WALKER: 0 health bars, 1 target
+qboolean	CG_VisibleFromView( int entityNum, const vec3_t point, int slot );	// WALKER: 0 health bars, 1..3 target
 void	CG_ShadowMark( int entityNum, qhandle_t shader, const vec3_t origin, const vec3_t dir, float orientation, float alpha, float radius );
 void CG_Trace( trace_t *result, const vec3_t start, const vec3_t mins, const vec3_t maxs, const vec3_t end, 
 					 int skipNumber, int mask );
