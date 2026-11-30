@@ -749,6 +749,7 @@ qboolean	uiPlayerOrbit;
 float		uiPlayerOrbitPitch;
 float		uiPlayerOrbitRoll;
 float		uiPlayerOrbitZoom = 1;
+float		uiPlayerOrbitPanX, uiPlayerOrbitPanY;
 qboolean	uiPlayerStill;
 qboolean	uiPlayerStudioLight;
 float		uiPlayerLightYaw = 40;
@@ -813,6 +814,24 @@ static float UI_ModelFieldOfView( float virtualWidth ) {
 		fov = 1.0f;
 	}
 	return (int)fov;
+}
+
+
+/*
+===============
+UI_PanView
+
+WALKER 30.11.2026: the hangar shift (Ctrl + left button, Ctrl + arrows): the camera moves
+across the line of sight, so the robot, the floor and the light move together. The shift is
+in half widths of the view at zoom 1 at the distance of the model; on the screen it grows
+with the zoom (the hangar divides the mouse travel by the zoom)
+===============
+*/
+static void UI_PanView( refdef_t *refdef, float distance, float baseFovX ) {
+	float	halfWidth = distance * tan( DEG2RAD( baseFovX ) * 0.5f );
+
+	refdef->vieworg[1] += uiPlayerOrbitPanX * halfWidth;		// the camera to the left: the model to the right
+	refdef->vieworg[2] += uiPlayerOrbitPanY * halfWidth;
 }
 
 
@@ -933,6 +952,9 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 	origin[0] = len + 0.5f * ( maxs[0] - mins[0] );
 	origin[1] = 0;
 	origin[2] = -0.5 * ( mins[2] + maxs[2] );
+	if ( uiPlayerOrbit ) {
+		UI_PanView( &refdef, origin[0], fovX );		// WALKER 30.11.2026: the hangar shift
+	}
 
 	refdef.time = dp_realtime;
 
@@ -1589,6 +1611,9 @@ void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel,
 	len = radius / ( 0.95f * sin( DEG2RAD( refdef.fov_y < refdef.fov_x ? refdef.fov_y : refdef.fov_x ) * 0.5f ) );
 	if ( zoom > 0 ) {
 		UI_ZoomView( &refdef, zoom );
+	}
+	if ( uiPlayerOrbit ) {
+		UI_PanView( &refdef, len, fovX );		// the hangar preview (not the avatars)
 	}
 	VectorSet( centre, len, 0, 0 );
 

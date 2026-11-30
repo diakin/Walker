@@ -537,6 +537,7 @@ extern qboolean	uiPlayerOrbit;
 extern float	uiPlayerOrbitPitch;
 extern float	uiPlayerOrbitRoll;
 extern float	uiPlayerOrbitZoom;	// 1 = whole robot fits, more = closer
+extern float		uiPlayerOrbitPanX, uiPlayerOrbitPanY;	// WALKER 30.11.2026: the hangar shift, in half widths of the view at zoom 1
 extern qboolean	uiPlayerStill;			// WALKER 30.11.2026: the first frame of the animation, no idle sway (hangar)
 extern qboolean	uiPlayerStudioLight;	// WALKER: the hangar key light and shadows (RDF_STUDIOLIGHT)
 extern float	uiPlayerLightYaw;		// its direction: 0 - from the camera, + - from the right

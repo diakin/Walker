@@ -65,6 +65,8 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define ZOOM_STEP			1.12f	// one wheel notch
 #define ZOOM_MIN			0.6f
 #define ZOOM_MAX			4.0f	// the zoom narrows the field of view (ui_players.c, UI_ZoomView)
+#define PAN_LIMIT			1.2f	// WALKER 30.11.2026: the shift, half widths of the view at zoom 1
+#define PAN_KEY_STEP		0.1f
 #define PITCH_LIMIT			160.0f	// WALKER 30.11.2026: the tilt (horizontal axis) stops at +-160 degrees
 #define DRAG_SPEED			1.2f	// degrees per virtual pixel of mouse travel
 #define LIGHT_DEFAULT_YAW	40		// the key light: from the camera's right, above
@@ -208,10 +210,13 @@ typedef struct {
 	float			previewPitch;
 	float			previewRoll;
 	float			previewZoom;
+	float			previewPanX;	// WALKER 30.11.2026: the shift, half widths of the view at zoom 1
+	float			previewPanY;
 	float			bayYaw;
 	int				lastTime;
 	qboolean		dragging;		// left button: turn and tilt
 	qboolean		rolling;		// right button: roll
+	qboolean		panning;		// Ctrl + left button: the shift
 	qboolean		lighting;		// middle button or Shift + left: the key light
 	float			lightYaw;
 	float			lightPitch;
@@ -1271,6 +1276,26 @@ static void Hangar_UpdateLightControl( void ) {
 
 /*
 =================
+Hangar_Pan
+
+WALKER 30.11.2026: shifts the preview by the given part of its half width on the screen;
+divided by the zoom, so the model keeps up with the mouse at any zoom
+=================
+*/
+static void Hangar_Pan( float right, float down ) {
+	float	zoom = hangarMenuInfo.previewZoom > 0 ? hangarMenuInfo.previewZoom : 1;
+
+	hangarMenuInfo.previewPanX += right / zoom;
+	hangarMenuInfo.previewPanY += down / zoom;
+	if ( hangarMenuInfo.previewPanX > PAN_LIMIT ) hangarMenuInfo.previewPanX = PAN_LIMIT;
+	if ( hangarMenuInfo.previewPanX < -PAN_LIMIT ) hangarMenuInfo.previewPanX = -PAN_LIMIT;
+	if ( hangarMenuInfo.previewPanY > PAN_LIMIT ) hangarMenuInfo.previewPanY = PAN_LIMIT;
+	if ( hangarMenuInfo.previewPanY < -PAN_LIMIT ) hangarMenuInfo.previewPanY = -PAN_LIMIT;
+}
+
+
+/*
+=================
 Hangar_DrawPreview
 =================
 */
@@ -1282,6 +1307,8 @@ static void Hangar_DrawPreview( void *self ) {
 	uiPlayerOrbitPitch = hangarMenuInfo.previewPitch;
 	uiPlayerOrbitRoll = hangarMenuInfo.previewRoll;
 	uiPlayerOrbitZoom = hangarMenuInfo.previewZoom;
+	uiPlayerOrbitPanX = hangarMenuInfo.previewPanX;
+	uiPlayerOrbitPanY = hangarMenuInfo.previewPanY;
 	uiPlayerStudioLight = trap_Cvar_VariableValue( "ui_hangarLight" ) != 0;
 	uiPlayerLightYaw = hangarMenuInfo.lightYaw;
 	uiPlayerLightPitch = hangarMenuInfo.lightPitch;
@@ -1327,12 +1354,13 @@ static void Hangar_DrawPreview( void *self ) {
 		UI_DrawPlayer( PREVIEW_X, PREVIEW_Y, PREVIEW_W, PREVIEW_H - 24, player, uis.realtime / 2 );
 	}
 	uiPlayerOrbit = qfalse;
+	uiPlayerOrbitPanX = uiPlayerOrbitPanY = 0;
 	uiPlayerStudioLight = qfalse;
 	Hangar_DrawLightControls();
 	if ( hangarMenuInfo.message[0] ) {
 		Hangar_TextTiny( PREVIEW_X + PREVIEW_W / 2, PREVIEW_Y + 32, hangarMenuInfo.message, UI_CENTER, color_yellow );
 	}
-	Hangar_Text( PREVIEW_X + PREVIEW_W - 6, PREVIEW_Y + 6, "LMB turn  RMB roll  wheel zoom", UI_RIGHT, hangarDimColor );
+	Hangar_Text( PREVIEW_X + PREVIEW_W - 6, PREVIEW_Y + 6, "LMB turn  RMB roll  wheel zoom  CTRL+LMB shift", UI_RIGHT, hangarDimColor );
 	if ( trap_Cvar_VariableValue( "ui_hangarLight" ) ) {
 		Hangar_Text( PREVIEW_X + PREVIEW_W - 6, PREVIEW_Y + 6 + LINE, "light: MMB, SHIFT+LMB, dial", UI_RIGHT, hangarDimColor );
 	}
@@ -1397,6 +1425,9 @@ static void Hangar_Draw( void ) {
 	if ( hangarMenuInfo.dragging && !trap_Key_IsDown( K_MOUSE1 ) ) {
 		hangarMenuInfo.dragging = qfalse;
 	}
+	if ( hangarMenuInfo.panning && !trap_Key_IsDown( K_MOUSE1 ) ) {
+		hangarMenuInfo.panning = qfalse;
+	}
 	if ( hangarMenuInfo.rolling && !trap_Key_IsDown( K_MOUSE2 ) ) {
 		hangarMenuInfo.rolling = qfalse;
 	}
@@ -1414,6 +1445,10 @@ static void Hangar_Draw( void ) {
 		} else if ( hangarMenuInfo.lightPitch > LIGHT_MAX_PITCH ) {
 			hangarMenuInfo.lightPitch = LIGHT_MAX_PITCH;
 		}
+	} else if ( hangarMenuInfo.panning ) {
+		// the model follows the mouse: travel in half widths of the preview, divided by the zoom
+		Hangar_Pan( ( uis.cursorx - hangarMenuInfo.dragLastX ) / ( PREVIEW_W * 0.5f ),
+			( uis.cursory - hangarMenuInfo.dragLastY ) / ( PREVIEW_W * 0.5f ) );
 	} else if ( hangarMenuInfo.dragging ) {
 		hangarMenuInfo.previewYaw += ( uis.cursorx - hangarMenuInfo.dragLastX ) * DRAG_SPEED;
 		hangarMenuInfo.previewPitch += ( uis.cursory - hangarMenuInfo.dragLastY ) * DRAG_SPEED;
@@ -1476,6 +1511,8 @@ static sfxHandle_t Hangar_Key( int key ) {
 			}
 			if ( key == K_MOUSE3 || ( key == K_MOUSE1 && trap_Key_IsDown( K_SHIFT ) ) ) {
 				hangarMenuInfo.lighting = qtrue;
+			} else if ( key == K_MOUSE1 && trap_Key_IsDown( K_CTRL ) ) {
+				hangarMenuInfo.panning = qtrue;		// WALKER 30.11.2026: Ctrl + left button: the shift
 			} else if ( key == K_MOUSE1 ) {
 				hangarMenuInfo.dragging = qtrue;
 			} else {
@@ -1488,18 +1525,34 @@ static sfxHandle_t Hangar_Key( int key ) {
 		break;
 	case K_LEFTARROW:
 	case K_KP_LEFTARROW:
+		if ( trap_Key_IsDown( K_CTRL ) ) {
+			Hangar_Pan( -1 * PAN_KEY_STEP, 0 * PAN_KEY_STEP );
+			return 0;
+		}
 		hangarMenuInfo.previewYaw -= KEY_STEP;
 		return 0;
 	case K_RIGHTARROW:
 	case K_KP_RIGHTARROW:
+		if ( trap_Key_IsDown( K_CTRL ) ) {
+			Hangar_Pan( 1 * PAN_KEY_STEP, 0 * PAN_KEY_STEP );
+			return 0;
+		}
 		hangarMenuInfo.previewYaw += KEY_STEP;
 		return 0;
 	case K_UPARROW:
 	case K_KP_UPARROW:
+		if ( trap_Key_IsDown( K_CTRL ) ) {
+			Hangar_Pan( 0 * PAN_KEY_STEP, -1 * PAN_KEY_STEP );
+			return 0;
+		}
 		hangarMenuInfo.previewPitch -= KEY_STEP;
 		return 0;
 	case K_DOWNARROW:
 	case K_KP_DOWNARROW:
+		if ( trap_Key_IsDown( K_CTRL ) ) {
+			Hangar_Pan( 0 * PAN_KEY_STEP, 1 * PAN_KEY_STEP );
+			return 0;
+		}
 		hangarMenuInfo.previewPitch += KEY_STEP;
 		return 0;
 	case K_PGUP:
@@ -1516,6 +1569,7 @@ static sfxHandle_t Hangar_Key( int key ) {
 		hangarMenuInfo.previewPitch = 0;
 		hangarMenuInfo.previewRoll = 0;
 		hangarMenuInfo.previewZoom = 1;
+		hangarMenuInfo.previewPanX = hangarMenuInfo.previewPanY = 0;
 		hangarMenuInfo.lightYaw = LIGHT_DEFAULT_YAW;
 		hangarMenuInfo.lightPitch = LIGHT_DEFAULT_PITCH;
 		return 0;
@@ -1806,6 +1860,7 @@ static void Hangar_Event( void *ptr, int event ) {
 		hangarMenuInfo.previewPitch = 0;
 		hangarMenuInfo.previewRoll = 0;
 		hangarMenuInfo.previewZoom = 1;
+		hangarMenuInfo.previewPanX = hangarMenuInfo.previewPanY = 0;
 		hangarMenuInfo.lightYaw = LIGHT_DEFAULT_YAW;
 		hangarMenuInfo.lightPitch = LIGHT_DEFAULT_PITCH;
 		break;
