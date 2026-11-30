@@ -1924,6 +1924,93 @@ def hollow_muzzle(part, material, start, axis, length, outer, bore, depth):
           WEAPON_MIN_SIDES, smooth=False)
 
 
+def rounded_rect_ring(half_y, half_z, radius, count=48):
+    """точки скруглённого прямоугольника в плоскости (y, z) по лучам из центра через равные углы
+    (count штук, против часовой стрелки): круглое отверстие с теми же углами получается ровным,
+    а кольца соединяются без перекрута."""
+    radius = max(min(radius, half_y - 1e-3, half_z - 1e-3), 1e-3)
+    inner_y, inner_z = half_y - radius, half_z - radius
+
+    def outside(point_y, point_z):
+        over_y, over_z = abs(point_y) - inner_y, abs(point_z) - inner_z
+        return np.hypot(max(over_y, 0.0), max(over_z, 0.0)) + min(max(over_y, over_z), 0.0) - radius > 0
+
+    points = []
+    for index in range(count):
+        angle = 2 * np.pi * index / count
+        dir_y, dir_z = np.cos(angle), np.sin(angle)
+        near, far = 0.0, half_y + half_z
+        for _ in range(40):
+            middle = (near + far) / 2
+            if outside(dir_y * middle, dir_z * middle):
+                far = middle
+            else:
+                near = middle
+        points.append((dir_y * near, dir_z * near))
+    return points
+
+
+def muzzle_brake(part, material, centre, size, bore, depth, bevel, count=48):
+    """дульный тормоз-короб с отверстием канала (30.11.2026): скруглённый короб centre/size
+    (вдоль +X), фаски по переднему и заднему краю, в переднем торце круглый канал радиуса bore
+    глубиной depth (первые 0,15 - металл, дальше 'dark', дно тёмное). Раньше короб был сплошным."""
+    cx, cy, cz = centre
+    length, width, height = size
+    front, back = cx + length / 2, cx - length / 2
+    half_y, half_z = width / 2, height / 2
+    outer = rounded_rect_ring(half_y, half_z, bevel * 1.2, count)
+    inner = rounded_rect_ring(half_y - bevel, half_z - bevel, bevel * 0.4, count)
+    count = len(outer)
+    lip = min(0.06, bore * 0.1)
+
+    def circle(radius):
+        # окружность с теми же углами, что у точек прямоугольника: кольца соединяются без перекрута
+        return [(radius * np.cos(np.arctan2(z, y)), radius * np.sin(np.arctan2(z, y))) for y, z in outer]
+
+    def ring(points_2d, along):
+        return [np.array([along, cy + y, cz + z]) for y, z in points_2d]
+
+    def connect(material_name, first, second, axial_hint):
+        positions, normals, uvs, faces = [], [], [], []
+        for index in range(count):
+            nxt = (index + 1) % count
+            quad = [first[index], first[nxt], second[nxt], second[index]]
+            normal = np.cross(quad[1] - quad[0], quad[3] - quad[0])
+            if np.linalg.norm(normal) < 1e-9:
+                normal = np.cross(quad[2] - quad[1], quad[3] - quad[1])
+            if np.linalg.norm(normal) < 1e-9:
+                continue
+            normal = normal / np.linalg.norm(normal)
+            middle = np.mean(quad, axis=0)
+            radial = middle - np.array([middle[0], cy, cz])
+            radial = radial / max(np.linalg.norm(radial), 1e-9)
+            hint = np.array([axial_hint[0], 0, 0]) + radial * axial_hint[1]
+            order = (0, 1, 2, 3)
+            if np.dot(normal, hint) < 0:
+                normal, order = -normal, (0, 3, 2, 1)
+            base = len(positions)
+            for corner in order:
+                point = quad[corner]
+                positions.append(point)
+                normals.append(normal)
+                uvs.append(planar_uv([point], normal, 1 / 8.0)[0])
+            faces += [(base, base + 1, base + 2), (base, base + 2, base + 3)]
+        if faces:
+            part.add(material_name, positions, normals, uvs, faces)
+
+    back_inner, back_outer = ring(inner, back), ring(outer, back + bevel)
+    front_outer, front_inner = ring(outer, front - bevel), ring(inner, front)
+    connect(material, ring([(0.0, 0.0)] * count, back), back_inner, (-1, 0))     # задний торец (в стволе)
+    connect(material, back_inner, back_outer, (-1, 1))                            # задняя фаска
+    connect(material, back_outer, front_outer, (0, 1))                            # бока
+    connect(material, front_outer, front_inner, (1, 1))                           # передняя фаска
+    connect(material, front_inner, ring(circle(bore + lip), front), (1, 0))      # передний торец
+    connect(material, ring(circle(bore + lip), front), ring(circle(bore), front - lip), (1, -1))
+    connect(material, ring(circle(bore), front - lip), ring(circle(bore), front - 0.15), (0, -1))
+    connect('dark', ring(circle(bore), front - 0.15), ring(circle(bore), front - depth), (0, -1))
+    connect('dark', ring(circle(bore), front - depth), ring([(0.0, 0.0)] * count, front - depth), (1, 0))
+
+
 def weapon_osa():
     """OSA, лёгкий пулемёт (29.11.2026): шестиствольный пулемёт Гатлинга по образцу
     пользователя. Неподвижная часть: двигатель сзади, короб затвора с крышкой и жёлтыми
@@ -2000,7 +2087,7 @@ def weapon_topor():
     wbox(part, 'paint', (3, 0, 3.0), (7, 4, 1), bevel=0.4)
     wcyl(part, 'gunmetal', (9, 0, 0.5), (11, 0, 0.5), 2.2, 12)
     wcyl(part, 'barrel', (11, 0, 0.5), (20, 0, 0.5), 1.3, 32)
-    wbox(part, 'gunmetal', (20.8, 0, 0.5), (2.2, 3.0, 2.6), bevel=0.4)
+    muzzle_brake(part, 'gunmetal', (20.8, 0, 0.5), (2.2, 3.0, 2.6), 0.75, 1.75, 0.4)   # с каналом (30.11.2026)
     wcyl(part, 'paint', (2, -3, -1), (2, -5.5, -1), 2.6, 14)
     wbox(part, 'accent', (6.5, 2.9, 0), (3, 0.4, 2), bevel=0.1)
     wbox(part, 'dark', (-1.4, 0, 0), (1.8, 4, 4), bevel=0.4)
@@ -2032,7 +2119,7 @@ def weapon_taran():
     wcyl(part, 'barrel', (15, 0, 0.5), (30, 0, 0.5), 2.2, 32, radius_end=2.0)
     for offset in (-1, 1):
         wcyl(part, 'gunmetal', (11, offset * 2.8, -2.2), (22, offset * 2.8, -2.2), 0.8, 8)
-    wbox(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), bevel=0.6)
+    muzzle_brake(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), 1.2, 2.9, 0.6)    # с каналом (30.11.2026)
     for offset in (-1, 1):
         wbox(part, 'dark', (31.5, offset * 2.7, 0.5), (2.2, 0.6, 2.4))
     wbox(part, 'dark', (-2.6, 0, 0), (2.4, 6, 5), bevel=0.5)
