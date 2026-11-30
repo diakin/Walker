@@ -795,6 +795,29 @@ static void UI_StudioFloor( const vec3_t centre, float floorHeight ) {
 
 /*
 ===============
+UI_ModelFieldOfView
+
+WALKER 30.11.2026: the horizontal field of view of a model box from its width in the
+virtual 640x480 screen. Quake III took it from the width in pixels (90 degrees per 640):
+the same at 640x480, but the big hangar preview at 1600x1200 got 173 degrees - the model
+was stretched into long planes and spikes (only above 1024x768). Now it does not depend on
+the resolution; at most 100 degrees
+===============
+*/
+static float UI_ModelFieldOfView( float virtualWidth ) {
+	float	fov = virtualWidth / 640.0f * 90.0f;
+
+	if ( fov > 100.0f ) {
+		fov = 100.0f;
+	} else if ( fov < 1.0f ) {
+		fov = 1.0f;
+	}
+	return (int)fov;
+}
+
+
+/*
+===============
 UI_ZoomView
 
 WALKER 30.11.2026: the hangar zoom narrows the field of view, the camera stays where the
@@ -827,6 +850,7 @@ static void UI_OrbitVector( vec3_t rotation[3], const vec3_t in, vec3_t out ) {
 }
 
 void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int time ) {
+	float			fovX;		// WALKER 30.11.2026: UI_ModelFieldOfView
 	refdef_t		refdef;
 	refEntity_t		legs;
 	refEntity_t		torso;
@@ -857,6 +881,7 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 		}
 	}
 
+	fovX = UI_ModelFieldOfView( w );
 	UI_AdjustFrom640( &x, &y, &w, &h );
 
 	y -= jumpHeight;
@@ -875,7 +900,7 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 	refdef.width = w;
 	refdef.height = h;
 
-	refdef.fov_x = (int)((float)refdef.width / 640.0f * 90.0f);
+	refdef.fov_x = fovX;
 	xx = refdef.width / tan( refdef.fov_x / 360 * M_PI );
 	refdef.fov_y = atan2( refdef.height, xx );
 	refdef.fov_y *= ( 360 / M_PI );
@@ -1519,12 +1544,13 @@ void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel,
 	orientation_t	tag;
 	vec3_t			mins, maxs, barrelMins, barrelMaxs, centre, local, spinAngles, place;
 	vec3_t			spin[3];
-	float			radius, len, xx;
+	float			radius, len, xx, fovX;
 	int				i;
 
 	if ( !gunModel ) {
 		return;
 	}
+	fovX = UI_ModelFieldOfView( w );
 	UI_AdjustFrom640( &x, &y, &w, &h );
 	memset( &refdef, 0, sizeof( refdef ) );
 	refdef.rdflags = RDF_NOWORLDMODEL;
@@ -1533,7 +1559,7 @@ void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel,
 	refdef.y = y;
 	refdef.width = w;
 	refdef.height = h;
-	refdef.fov_x = (int)( (float)refdef.width / 640.0f * 90.0f );
+	refdef.fov_x = fovX;
 	xx = refdef.width / tan( refdef.fov_x / 360 * M_PI );
 	refdef.fov_y = atan2( refdef.height, xx ) * ( 360 / M_PI );
 	refdef.time = time;
