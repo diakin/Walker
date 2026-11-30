@@ -34,9 +34,16 @@ WALKER — игра про шагающих роботов на движке Qua
 
 ### Данные игры
 
-- `walker/dist/basewalker/pak0.pk3` — все данные, кроме карт. Карты лежат в своих `pk3`.
+- `walker/dist/basewalker/pak0.pk3`, `pak1.pk3`, `pak2.pk3` — все данные, кроме карт. Карты лежат в
+  своих `pk3`. С 30.11.2026 данные разделены на три пака по папкам (`walker/tools/pack_paks.sh
+  <папка данных> <basewalker>`): один `pak0` перерос 50 МБ — размер, о котором предупреждает
+  GitHub (жёсткий предел 100 МБ). `pak0` — всё, кроме моделей роботов (скрипты, меню, звуки, QVM,
+  оружие; ~6 МБ), `pak1` — K7 (`models/players/walker`, ~14 МБ), `pak2` — остальные роботы
+  (~32 МБ). Каждый файл лежит ровно в одном паке, движок грузит все `pk3` папки. Новый робот
+  попадает в `pak2`; когда тот подойдёт к 50 МБ — следующему роботу свой `pak3` в `pack_paks.sh`.
+  Ниже, где сказано «в `pak0`», имеются в виду эти паки (робот — в `pak1`/`pak2`).
 - Файлы из папки `basewalker` перекрывают те же файлы внутри `pk3`. Поэтому свежесобранные
-  QVM работают без перепаковки, но в выпуск их надо положить и в `pak0`.
+  QVM работают без перепаковки, но в выпуск их надо положить и в `pak0` (через `pack_paks.sh`).
 - Полная пересборка данных: `walker/tools/build_all.sh <папка с cpp, rcc, q3asm> <q3map> <bspc>`.
   Нужны Python 3, numpy, scipy, Pillow; для моделей карты ещё scikit-image и meshoptimizer; для
   запекания роботов xatlas и embree.
@@ -46,7 +53,7 @@ WALKER — игра про шагающих роботов на движке Qua
 Архив `Walker-win32.zip` содержит папку `Walker` со следующим составом:
 
 - `Walker.exe`, `WalkerBench.exe`;
-- `basewalker/pak0.pk3` и карты;
+- `basewalker/pak0.pk3`, `pak1.pk3`, `pak2.pk3` и карты;
 - `basewalker/qagamex86.dll`, `basewalker/cgamex86.dll`;
 - `README-walker.txt`, `BALANCE.md`.
 

@@ -3,7 +3,7 @@
 #
 #   walker/tools/build_all.sh <dir with lcc tools: cpp rcc q3asm> <q3map binary> <bspc binary>
 #
-# Result: walker/dist/basewalker/pak0.pk3 (base data, model, QVMs)
+# Result: walker/dist/basewalker/pak0.pk3, pak1.pk3, pak2.pk3 (base data, robot models, QVMs; pack_paks.sh)
 #         walker/dist/basewalker/wk_islands.pk3 (map)
 # Needs: python3 with numpy, scipy, Pillow, xatlas, embreex, meshoptimizer; zip; fonts DejaVu (and Anton, optional).
 set -e
@@ -73,7 +73,7 @@ cp "$STAGE/nav/quake3/basewalker/maps/wk_islands.aas" "$STAGE/map/maps/"
 cp "$ROOT/walker/maps/levelshots/wk_islands.jpg" "$STAGE/map/levelshots/"
 
 echo "== pk3"
-rm -f "$DIST/pak0.pk3" "$DIST/wk_islands.pk3"
-cd "$STAGE/base" && zip -q -r -9 "$DIST/pak0.pk3" .
+rm -f "$DIST/wk_islands.pk3"
+"$TOOLS/pack_paks.sh" "$STAGE/base" "$DIST"
 cd "$STAGE/map" && zip -q -r -9 "$DIST/wk_islands.pk3" .
 ls -la "$DIST"
