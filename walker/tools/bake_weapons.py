@@ -45,8 +45,9 @@ SHADER_FILE = os.path.join(DATA, 'scripts', 'walker_robots.shader')
 ENV_SHINE = 'models/players/walker/env_shine.jpg'
 GLOW_WAVE = (0.9, 0.1, 0.0, 0.5)
 
-RESOLUTION = 512            # атлас орудия; блок стволов - BARREL_RESOLUTION
-BARREL_RESOLUTION = 256
+RESOLUTION = 1024           # атлас орудия; блок стволов - BARREL_RESOLUTION (30.11.2026: было 512 и 256 -
+BARREL_RESOLUTION = 512     # в ангаре при приближении текстура расплывалась)
+WEAR_UNIT = 0.07            # единицы Quake: ширина сколов и кантов (не зависит от размера атласа)
 SUPERSAMPLE = 2             # 2x2 точки на тексель
 AO_RAYS = 32
 AO_DISTANCE = 3.0           # единицы Quake
@@ -59,9 +60,9 @@ PAINTED = {'paint', 'accent'}
 METAL = {'gunmetal', 'dark', 'brass'}
 BARRELS = {'gunmetal', 'dark'}          # могут быть стволами: побежалость у дула
 # блик класса (как в шейдерах материалов make_robots.py: env_shine, alphaGen lightingSpecular)
-SPECULAR = {'gunmetal': 0.55, 'dark': 0.55, 'brass': 0.45, 'paint': 0.35, 'accent': 0.35}
-BARE_COLOR = np.array([150.0, 152.0, 150.0])
-BARE_METAL = (0.40, 0.0, 0.62)          # r, g, b маски у голого металла
+SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'paint': 0.35, 'accent': 0.4}
+BARE_COLOR = np.array([172.0, 174.0, 172.0])
+BARE_METAL = (0.45, 0.0, 0.85)          # r, g, b маски у голого металла
 GRIME_COLOR = np.array([38.0, 34.0, 28.0])
 DUST_COLOR = np.array([128.0, 118.0, 100.0])
 SOOT_COLOR = np.array([18.0, 17.0, 16.0])
@@ -365,7 +366,8 @@ class Weapon:
 
     def compose(self):
         """цвет и маска классов в точках выборки."""
-        position, normal, texel = self.sample_position, self.sample_normal, self.texel
+        position, normal = self.sample_position, self.sample_normal
+        texel = WEAR_UNIT       # ширины износа - в единицах Quake, сглаживание - не уже текселя
         material = self.sample_material
         painted = np.isin(material, list(PAINTED))
         metal = np.isin(material, list(METAL))
@@ -379,9 +381,10 @@ class Weapon:
 
         # сколы краски на выпуклых рёбрах: ширина пляшет, местами сколов нет совсем
         width = texel * (0.8 + 5.0 * np.clip(chip_noise - 0.35, 0, 1) * 2.2) * (0.4 + wide_noise)
-        chips = smoothstep(0.0, 1.0, (width - self.sample_convex) / (texel * 1.2 + 1e-9)) * smoothstep(0.36, 0.52, chip_noise)
+        soft = max(self.texel, texel * 0.5) * 1.2
+        chips = smoothstep(0.0, 1.0, (width - self.sample_convex) / soft) * smoothstep(0.34, 0.50, chip_noise)
         # пятна сколов на плоскостях (удары, следы креплений)
-        spots = smoothstep(0.70, 0.76, fbm(position * 1.4 + 11.0, 4)) * smoothstep(0.45, 0.65, wide_noise)
+        spots = smoothstep(0.66, 0.72, fbm(position * 1.4 + 11.0, 4)) * smoothstep(0.40, 0.60, wide_noise)
         edge_light = np.exp(-self.sample_convex / (texel * 1.6))
         crevice = np.exp(-self.sample_concave / (texel * 3.0)) * (0.5 + 0.5 * wide_noise)
         scratch_field = value_noise(position * np.array([5.0, 0.8, 5.0]) + 5.0)
@@ -402,13 +405,13 @@ class Weapon:
         # побежалость: соломенная дальше, синеватая у самого дула
         color = color * (1 - 0.35 * heat[:, None]) + HEAT_STRAW * 0.35 * heat[:, None]
         color = color * (1 - 0.40 * heat_blue[:, None]) + HEAT_BLUE * 0.40 * heat_blue[:, None]
-        bare = np.where(painted, np.clip(chips + spots * 0.8 + scratch * 0.6, 0, 1),
-                        np.where(metal, np.clip(edge_light * 0.55 + scratch * 0.7, 0, 1), 0))
+        bare = np.where(painted, np.clip(chips + spots * 0.8 + scratch * 0.7, 0, 1),
+                        np.where(metal, np.clip(edge_light * 0.75 + scratch * 0.8, 0, 1), 0))
         bare_color = BARE_COLOR * (0.85 + 0.3 * grain[:, None])
         color = color * (1 - bare[:, None]) + bare_color * bare[:, None]
         # тёмная кайма вокруг сколов краски (край краски)
-        rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / (texel * 1.5 + 1e-9)) - chips, 0, 1) * painted
-        color *= (1 - 0.25 * rim[:, None])
+        rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / soft) - chips, 0, 1) * painted
+        color *= (1 - 0.35 * rim[:, None])
         color = color * (1 - 0.55 * crevice[:, None]) + GRIME_COLOR * 0.55 * crevice[:, None]
         color = color * (1 - 0.35 * dust[:, None]) + DUST_COLOR * 0.35 * dust[:, None]
         color = color * (1 - 0.85 * soot[:, None]) + SOOT_COLOR * 0.85 * soot[:, None]

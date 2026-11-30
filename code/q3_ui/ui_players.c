@@ -912,14 +912,13 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 
 	trap_R_ClearScene();
 
-	// WALKER: hangar key light first (the first dynamic light), the floor at the feet
+	// WALKER: hangar key light first (the first dynamic light); the floor after the turn
 	if ( uiPlayerStudioLight ) {
 		vec3_t	centre;
 
 		VectorSet( centre, origin[0], origin[1], 0 );
 		refdef.rdflags |= RDF_STUDIOLIGHT;
 		UI_StudioLight( centre );
-		UI_StudioFloor( centre, origin[2] + mins[2] );
 	}
 
 	// get the rotation information
@@ -940,6 +939,29 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 		VectorSubtract( origin, centre, offset );
 		UI_OrbitVector( rotation, offset, offset );
 		VectorAdd( centre, offset, origin );
+	}
+
+	// WALKER 30.11.2026: the floor under the lowest corner of the turned model bounds. It was
+	// at the feet of the upright model: a tilted model went under it, and the invisible floor
+	// (it writes depth) cut away everything below it
+	if ( uiPlayerStudioLight ) {
+		vec3_t	centre;
+		float	lowest = origin[2] + mins[2];
+		int		corner;
+
+		if ( uiPlayerOrbit ) {
+			for ( corner = 0; corner < 8; corner++ ) {
+				float	height = origin[2]
+					+ ( ( corner & 1 ) ? maxs[0] : mins[0] ) * legs.axis[0][2]
+					+ ( ( corner & 2 ) ? maxs[1] : mins[1] ) * legs.axis[1][2]
+					+ ( ( corner & 4 ) ? maxs[2] : mins[2] ) * legs.axis[2][2];
+				if ( height < lowest ) {
+					lowest = height;
+				}
+			}
+		}
+		VectorSet( centre, origin[0], origin[1], 0 );
+		UI_StudioFloor( centre, lowest );
 	}
 	
 	// get the animation state (after rotation, to allow feet shuffle)
