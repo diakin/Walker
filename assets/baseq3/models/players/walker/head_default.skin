@@ -10,3 +10,5 @@ light_cyan,models/players/walker/light_cyan
 indicator_red,models/players/walker/indicator_red
 indicator_green,models/players/walker/indicator_green
 tag_head,
+lamp_led,models/players/walker/lamp_led
+lamp_lens,models/players/walker/lamp_lens

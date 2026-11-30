@@ -28,6 +28,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 from scipy.spatial import ConvexHull, HalfspaceIntersection
 import rod_shader
+import lamp_textures       # 30.11.2026: рисунок стёкол фар
 
 OUT = sys.argv[1] if __name__ == '__main__' else None   # при импорте задаёт вызывающий
 GROUND = -24.0
@@ -1033,13 +1034,67 @@ def nozzle(part, centre_y, centre_z, start_x=-13.8):
         hull(part, 'dark', points)
 
 
+def lens_disc(part, material, centre, axis, radius, sides=24, up=(0, 0, 1.0)):
+    """круглое стекло светильника: плоский круг, uv во весь квадрат 0..1, верх картинки - up."""
+    centre, axis = np.asarray(centre, dtype=float), np.asarray(axis, dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    up = np.asarray(up, dtype=float)
+    if abs(np.dot(up, axis)) > 0.9:
+        up = np.array([1.0, 0, 0])
+    right = np.cross(up, axis); right /= np.linalg.norm(right)
+    up = np.cross(axis, right)
+    positions, normals, uvs, faces = [centre], [axis], [(0.5, 0.5)], []
+    for step in range(sides):
+        angle = 2 * math.pi * step / sides
+        positions.append(centre + (right * math.cos(angle) + up * math.sin(angle)) * radius)
+        normals.append(axis)
+        uvs.append((0.5 + 0.5 * math.cos(angle), 0.5 - 0.5 * math.sin(angle)))
+    faces = [(0, 1 + step, 1 + (step + 1) % sides) for step in range(sides)]
+    normal = np.cross(positions[faces[0][1]] - positions[0], positions[faces[0][2]] - positions[0])
+    if np.dot(normal, axis) < 0:
+        faces = [(face[0], face[2], face[1]) for face in faces]
+    part.add(material, positions, normals, uvs, faces)
+
+
+def led_strip(part, centre, axis, width, height, up=(0, 0, 1.0), rows=1, frame=0.12):
+    """светодиодная панель (30.11.2026, по образцу пользователя): тёмная рамка и плоское стекло
+    lamp_led с рядами круглых отражателей. rows=1 берёт один ряд из 2x6 картинки (полоса 6:1),
+    rows=2 - всю картинку."""
+    centre, axis = np.asarray(centre, dtype=float), np.asarray(axis, dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    up = np.asarray(up, dtype=float)
+    right = np.cross(up, axis); right /= np.linalg.norm(right)
+    up = np.cross(axis, right)
+    depth = max(frame * 2, 0.1)
+    corners = []
+    for side_right in (-1, 1):
+        for side_up in (-1, 1):
+            for along in (-depth, 0.0):
+                corners.append(tuple(centre + right * side_right * (width / 2 + frame) + up * side_up * (height / 2 + frame) + axis * along))
+    hull(part, 'dark', corners)
+    face = centre + axis * 0.02
+    positions = [face - right * width / 2 - up * height / 2, face + right * width / 2 - up * height / 2,
+                 face + right * width / 2 + up * height / 2, face - right * width / 2 + up * height / 2]
+    v_top = 0.5 if rows == 1 else 1.0
+    uvs = [(0.0, v_top), (1.0, v_top), (1.0, 0.0), (0.0, 0.0)]
+    faces = [(0, 1, 2), (0, 2, 3)]
+    normal = np.cross(positions[1] - positions[0], positions[2] - positions[0])
+    if np.dot(normal, axis) < 0:
+        faces = [(0, 2, 1), (0, 3, 2)]
+    part.add('lamp_led', positions, [axis] * 4, uvs, faces)
+
+
 def headlight(part, origin, axis, scale=1.0):
-    """фара: корпус с ободом, отражатель (светится), лампа, выпуклое стекло (прозрачное)."""
+    """фара (30.11.2026, по образцу пользователя - круглая фара с рифлёным стеклом): корпус с
+    ободом (dark), светлое кольцо обода (metal), утопленное рифлёное стекло (lamp_lens,
+    светится, рисунок - lamp_textures.lamp_lens). До этого внутри был однотонный светящийся
+    отражатель с лампой за прозрачным стеклом."""
     profile = [(0.0, 0.75), (0.2, 0.95), (1.3, 0.95), (1.45, 1.02), (1.6, 1.02), (1.6, 0.86)]
-    lathe(part, 'dark', origin, axis, [(a * scale, r * scale) for a, r in profile], 16, smooth=False)
-    lathe(part, 'lamp', origin, axis, [(a * scale, r * scale) for a, r in ((1.55, 0.84), (1.15, 0.62), (0.8, 0.38), (0.55, 0.14))], 16, inward=True)
-    lathe(part, 'lamp', origin, axis, [(a * scale, r * scale) for a, r in ((0.6, 0.0), (0.66, 0.11), (0.8, 0.16), (0.94, 0.11), (1.0, 0.0))], 8)
-    lathe(part, 'canopy', origin, axis, [(a * scale, r * scale) for a, r in ((1.6, 0.88), (1.7, 0.62), (1.75, 0.0))], 16)
+    lathe(part, 'dark', origin, axis, [(a * scale, r * scale) for a, r in profile], 24, smooth=False)
+    lathe(part, 'metal', origin, axis, [(a * scale, r * scale) for a, r in ((1.6, 1.02), (1.68, 0.97), (1.68, 0.9), (1.6, 0.86))], 24, smooth=False)
+    lathe(part, 'dark', origin, axis, [(a * scale, r * scale) for a, r in ((1.6, 0.86), (1.5, 0.86))], 24, smooth=False, inward=True)
+    lens_disc(part, 'lamp_lens', np.asarray(origin, dtype=float) + np.asarray(axis, dtype=float) / np.linalg.norm(axis) * 1.5 * scale,
+              axis, 0.86 * scale)
 
 
 def strizh_details():
@@ -1375,7 +1430,7 @@ def strizh():
         hull(body, 'paint', side([(-12, -3.2, 13.5), (-6, -3.2, 13.5), (-12, -4.6, 20.5), (-10, -4.4, 20.5),
                                   (-12, -2.6, 13.5), (-6, -2.6, 13.5)], sign))
     cylinder(body, 'dark', (-7, 5.5, 14), (-7.5, 5.5, 27), 0.35, 5, caps=False)
-    box(body, 'glow', (-7.5, 5.5, 27.2), (0.7, 0.7, 0.7))
+    headlight(body, (-7.5, 5.5, 26.9), (0, 0, 1), 0.38)     # маячок на антенне (был светящийся кубик)
     # пилоны оружия: справа средний (слот 1), слева лёгкий (слот 2), над ними бронещитки
     box(body, 'metal', (1.5, -9.6, 8.5), (8, 3.4, 5), bevel=0.8)
     cylinder(body, 'dark', (1.5, -8, 8.5), (1.5, -12.6, 8.5), 2.2, 10)
@@ -1397,10 +1452,10 @@ def strizh():
     hull(head, 'paint', [(-3, -3.4, 0), (-3, 3.4, 0), (4, -2.6, 0.5), (4, 2.6, 0.5), (-2.5, -3, 4.2), (-2.5, 3, 4.2),
                          (2.5, -2.2, 4.0), (2.5, 2.2, 4.0), (5.2, -1.6, 2.2), (5.2, 1.6, 2.2)])
     hull(head, 'glass', [(4.1, -2.0, 1.4), (4.1, 2.0, 1.4), (5.25, -1.4, 2.0), (5.25, 1.4, 2.0), (3.6, -1.8, 3.4), (3.6, 1.8, 3.4)])
-    box(head, 'glow', (5.0, 0, 2.2), (0.4, 2.2, 0.5))
+    led_strip(head, (5.12, 0, 2.2), (1, 0, 0), 2.1, 0.36, frame=0.08)   # 30.11.2026: была светящаяся полоса
     for sign in (1, -1):
         cylinder(head, 'dark', (1, sign * 3.2, 2.2), (1, sign * 4.4, 2.2), 1.2, 8)
-        cylinder(head, 'glow', (1, sign * 4.4, 2.2), (1, sign * 4.6, 2.2), 0.7, 8)
+        headlight(head, (1, sign * 4.35, 2.2), (0, sign, 0), 0.62)     # 30.11.2026: был светящийся диск
     head_node = Node('head', (0, 0, 0), head, head_root)
     if STRIZH_DETAILS:
         Node('detail_head', (0, 0, 0), detail_parts['head'], head_node)
@@ -1576,14 +1631,14 @@ def molot_details():
     box(head, 'paint', (0.2, 0, 1.9), (3.4, 2.6, 2.0), bevel=0.35)
     lathe(head, 'dark', (1.9, 0.5, 2.1), (1, 0, 0), [(0.0, 0.7), (0.4, 0.7), (0.4, 0.5)], 14, smooth=False)
     lathe(head, 'canopy', (2.3, 0.5, 2.1), (1, 0, 0), [(0.0, 0.5), (0.1, 0.35), (0.14, 0.0)], 14)
-    box(head, 'glow', (1.95, -0.7, 2.5), (0.12, 0.6, 0.25))
+    led_strip(head, (1.92, -0.7, 2.5), (1, 0, 0), 0.6, 0.12, frame=0.04)
     for sign in (1, -1):
         hull(head, 'metal', [(-0.1, sign * 1.45, 2.4), (0.7, sign * 1.45, 2.4), (0.3, sign * 1.45, 3.6),
                              (-0.1, sign * 1.3, 2.4), (0.7, sign * 1.3, 2.4), (0.3, sign * 1.3, 3.6)])
     cylinder(head, 'metal', (0.3, -1.5, 3.3), (0.3, 1.5, 3.3), 0.14, 8)
     headlight(head, (-0.2, 0, 3.3), (1, 0, 0), 0.7)
     cylinder(head, 'dark', (-1.2, -0.9, 2.9), (-1.2, -0.9, 8.5), 0.12, 6, caps=False)
-    box(head, 'glow', (-1.2, -0.9, 8.6), (0.25, 0.25, 0.25))
+    headlight(head, (-1.2, -0.9, 8.45), (0, 0, 1), 0.16)    # маячок на антенне (был светящийся кубик)
     for x_value, y_value in ((-1.1, 1.0), (1.4, -1.0)):
         bolt(head, (x_value, y_value, 2.92), (0, 0, 1), 0.12, 0.1)
     return body, head
@@ -2044,7 +2099,8 @@ ROBOT_MATERIAL_COLORS = {'metal': (98, 102, 106), 'dark': (40, 40, 42), 'glow': 
                          # кресло, экраны, мигающие огоньки
                          'canopy': (40, 58, 70), 'heat_metal': (128, 124, 118), 'cover_blue': (24, 104, 222), 'seat': (46, 44, 40), 'screen': (60, 220, 150),
                          'blink_red': (255, 50, 40), 'blink_green': (70, 255, 110), 'blink_amber': (255, 176, 40),
-                         'blink_blue': (80, 160, 255)}
+                         'blink_blue': (80, 160, 255),
+                         'lamp_lens': (255, 228, 150), 'lamp_led': (200, 236, 255)}       # 30.11.2026: рифлёное стекло фар, рисунок - lamp_textures.py
 
 
 def write_robot_materials(name, folder, palette, part_materials):
@@ -2055,11 +2111,16 @@ def write_robot_materials(name, folder, palette, part_materials):
         colors = dict(ROBOT_MATERIAL_COLORS, paint=color, accent=accent)
         for material, value in colors.items():
             seed = zlib.crc32(f'{name}{scheme}{material}'.encode()) % 1000
-            plain_texture(value, seed, 128, 0.04 if material in ('glow', 'glass') else 0.16).save(
-                os.path.join(folder, f'{material}_{scheme}.jpg'), quality=90)
+            if material == 'lamp_lens':
+                lamp_textures.lamp_lens().save(os.path.join(folder, f'{material}_{scheme}.jpg'), quality=92)
+            elif material == 'lamp_led':
+                lamp_textures.lamp_led().save(os.path.join(folder, f'{material}_{scheme}.jpg'), quality=92)
+            else:
+                plain_texture(value, seed, 128, 0.04 if material in ('glow', 'glass') else 0.16).save(
+                    os.path.join(folder, f'{material}_{scheme}.jpg'), quality=90)
             shader = f'models/players/{name}/{material}_{scheme}'
             image = f'{shader}.jpg'
-            if material in ('glow', 'lamp', 'indicator_red', 'engine_glow', 'screen') or material.startswith('blink_'):
+            if material in ('glow', 'lamp', 'lamp_lens', 'lamp_led', 'indicator_red', 'engine_glow', 'screen') or material.startswith('blink_'):
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen identity\n\t}}\n'
             else:
                 body = f'\t{{\n\t\tmap {image}\n\t\trgbGen lightingDiffuse\n\t}}\n'

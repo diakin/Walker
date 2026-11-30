@@ -150,7 +150,8 @@ PAINTED = {'camo_green', 'camo_dark', 'panel_light', 'marking', 'trim_yellow', '
            'hydraulic_blue', 'cover_blue'}     # cover_blue: кожухи шлангов STRIZH (29.11.2026), яркий синий
 METAL = {'metal_gray', 'metal_dark', 'chrome', 'black', 'metal', 'dark', 'heat_metal'}
 GLOWING = {'engine_glow', 'light_cyan', 'sensor_purple', 'glow', 'indicator_red', 'indicator_green',
-           'lamp', 'screen', 'blink_red', 'blink_green', 'blink_amber', 'blink_blue'}
+           'lamp', 'screen', 'blink_red', 'blink_green', 'blink_amber', 'blink_blue',
+           'lamp_led', 'lamp_lens'}     # 30.11.2026: стёкла светильников с рисунком (lamp_textures.py)
 GLASS = {'canopy_glass', 'glass', 'canopy'}
 # 29.11.2026 (STRIZH, фотореалистичная проработка): своё стекло кабины и фар - класс canopy,
 # по-настоящему прозрачное (в общий проход материалов не входит: там стекло непрозрачное),

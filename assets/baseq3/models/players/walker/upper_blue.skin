@@ -12,3 +12,5 @@ marking,models/players/walker/marking_blue
 tag_head,
 tag_weapon,
 tag_torso,
+lamp_led,models/players/walker/lamp_led
+lamp_lens,models/players/walker/lamp_lens
