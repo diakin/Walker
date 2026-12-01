@@ -1600,6 +1600,12 @@ static qboolean ParseShader( char **text )
 			}
 			continue;
 		}
+		// WALKER 01.12.2026: materialTint: the paint in the colour of the entity (tr_glsl.c)
+		else if ( !Q_stricmp( token, "materialTint" ) )
+		{
+			shader.materialTint = qtrue;
+			continue;
+		}
 		// entityMergable, allowing sprite surfaces from multiple entities
 		// to be merged into one batch.  This is a savings for smoke
 		// puffs and blood, but can't be used for anything where the

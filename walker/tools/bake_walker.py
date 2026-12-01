@@ -4,7 +4,8 @@ python3 walker/tools/bake_walker.py <папка модели в данных и�
 
 Папка — models/players/<робот> (walker — K7, а также strizh и molot из make_robots.py);
 единицы модели как у K7: 1 единица = 14 единиц Quake (asset.extras.q3_scale 14).
-Окраски — те, для которых есть lower_<окраска>.skin.
+Окраски — те, для которых есть lower_<окраска>.skin, и окраска color (копия default с серой
+краской; доля краски - в альфе атласа <часть>_color.tga, цвет даёт игрок, см. TINTED).
 
 В папке должны лежать lower.glb, upper.glb, head.glb, исходные текстуры материалов и
 файлы .skin всех окрасок (их пишут make_botfiles.py и копия assets/baseq3/models/players/walker).
@@ -23,7 +24,7 @@ python3 walker/tools/bake_walker.py <папка модели в данных и�
 
 Нужны: numpy, scipy, Pillow, xatlas, embreex (pip install xatlas embreex).
 """
-import json, os, struct, sys
+import json, os, shutil, struct, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage
@@ -50,7 +51,27 @@ DETAILED = ROBOT in ('walker', 'strizh', 'molot')       # MOLOT с 29.11.2026 (�
 HIRES = ROBOT in ('walker', 'strizh', 'molot')       # STRIZH и MOLOT с 29.11.2026 (проработка, память не экономим)
 if HIRES:
     PARTS = {'lower': 2048, 'upper': 2048, 'head': 1024}
-SCHEMES = [scheme for scheme in ['default', 'red', 'blue', 'desert', 'urban']
+# окраска в произвольный цвет (01.12.2026): атлас «color» - как default, но краска основных
+# материалов (TINTED) нейтрально-серая (TINT_NEUTRAL) с рисунком яркости исходной текстуры;
+# износ, сколы, грязь, надписи и затенение запекаются как обычно. Доля краски в каждой точке
+# (насколько цвет точки меняется вместе с цветом краски: compose линейна по цвету материала)
+# пишется в альфу атласа (<часть>_color.tga, make_dds.py делает из него DXT5); движок
+# прибавляет к атласу долю x (цвет игрока - серый) (tr_glsl.c, materialTint). Синий канал карты
+# рельефа для этого не годится: рельеф сжимается в BC5, два канала. Красная и синяя окраски
+# команд убраны.
+TINTED = {'camo_green', 'camo_dark', 'paint'}
+TINT_NEUTRAL = 128.0
+TINT_COVERAGE_RANGE = 2.0       # доля 0..2 -> синий канал 0..255
+COLOR_SCHEME = 'color'
+if os.path.exists(os.path.join(MODEL_DIR, 'lower_default.skin')):
+    for skin_part in ('lower', 'upper', 'head'):
+        source = os.path.join(MODEL_DIR, f'{skin_part}_default.skin')
+        if os.path.exists(source):
+            shutil.copyfile(source, os.path.join(MODEL_DIR, f'{skin_part}_{COLOR_SCHEME}.skin'))
+    # значок окраски: без него cgame не примет модель (CG_RegisterClientModelname)
+    if os.path.exists(os.path.join(MODEL_DIR, 'icon_default.tga')):
+        shutil.copyfile(os.path.join(MODEL_DIR, 'icon_default.tga'), os.path.join(MODEL_DIR, f'icon_{COLOR_SCHEME}.tga'))
+SCHEMES = [scheme for scheme in ['default', COLOR_SCHEME, 'desert', 'urban']
            if os.path.exists(os.path.join(MODEL_DIR, f'lower_{scheme}.skin'))]
 AO_RAYS = 40
 AO_DISTANCE = 0.55          # единицы модели (1 единица = 14 единиц Quake)
@@ -93,9 +114,6 @@ GRILLE_MARGIN = 0.075       # от швов до рамки решётки
 PAINT_THICKNESS = 0.0012    # сколы краски чуть ниже окрашенной поверхности
 BUMP_RANGE = 0.006          # наибольший наклон в карте: единиц модели на тексель
 
-# окраски команд ярче: краска (насыщенные пиксели нужного оттенка) насыщеннее и светлее,
-# металл и стекло (серые) не меняются; (диапазон оттенка 0..1, насыщенность x, яркость x)
-TEAM_PAINT = {'red': ((0.93, 0.06), 1.9, 1.35), 'blue': ((0.50, 0.70), 2.6, 1.45)}
 
 # старая краска по фотографиям (29.11.2026, make_paint_texture.py -> textures/paint_worn.png):
 # рисунок яркости, трещинки, ржавые точки и отслоения до грунта кладутся на краску и металл
@@ -131,18 +149,6 @@ def triplanar(image, position, normal, tile, offset):
                  + image[row1, col0] * (1 - frac_u) * frac_v + image[row1, col1] * frac_u * frac_v)
         result += value * weight[:, axis:axis + 1]
     return result
-
-
-def team_paint(image, scheme):
-    (hue_low, hue_high), saturation_gain, value_gain = TEAM_PAINT[scheme]
-    hsv = np.array(image.convert('HSV')).astype(float) / 255
-    hue, saturation, value = hsv[..., 0], hsv[..., 1], hsv[..., 2]
-    in_range = (hue >= hue_low) | (hue <= hue_high) if hue_low > hue_high else (hue >= hue_low) & (hue <= hue_high)
-    # плавно: чем насыщеннее пиксель, тем сильнее
-    weight = in_range * np.clip((saturation - 0.12) / 0.15, 0, 1)
-    hsv[..., 1] = np.clip(saturation * (1 + (saturation_gain - 1) * weight), 0, 1)
-    hsv[..., 2] = np.clip(value * (1 + (value_gain - 1) * weight), 0, 1)
-    return Image.fromarray((hsv * 255).astype(np.uint8), 'HSV').convert('RGB')
 
 
 # материалы K7 и роботов make_robots.py
@@ -867,9 +873,18 @@ class Part:
             colors[selected] = bilinear(image, self.sample_uv[selected])
         return colors
 
-    def compose(self, scheme):
+    def compose(self, scheme, tint_level=TINT_NEUTRAL):
         base = self.base_colors(scheme)
         materials = np.array(self.material_names)[self.sample_material]
+        if scheme == COLOR_SCHEME:
+            # краска основных материалов - серая tint_level с рисунком яркости исходной текстуры
+            for material in TINTED & set(self.material_names):
+                selected = materials == material
+                if not np.any(selected):
+                    continue
+                brightness = base[selected] @ np.array([0.299, 0.587, 0.114])
+                detail = brightness / max(brightness.mean(), 1.0)
+                base[selected] = (tint_level * detail)[:, None]
         painted = np.isin(materials, list(PAINTED))
         metal = np.isin(materials, list(METAL))
         glowing = np.isin(materials, list(GLOWING))
@@ -978,7 +993,7 @@ class Part:
         color *= shade[:, None]
         return np.clip(color, 0, 255)
 
-    def write_atlas(self, scheme, colors):
+    def write_atlas(self, scheme, colors, coverage=None):
         size = self.resolution * SUPERSAMPLE
         image = np.zeros((size, size, 3))
         image[self.sample_rows, self.sample_cols] = colors
@@ -988,9 +1003,17 @@ class Part:
         _, (near_rows, near_cols) = ndimage.distance_transform_edt(~covered, return_indices=True)
         image = image[near_rows, near_cols]
         result = Image.fromarray(image.astype(np.uint8)).resize((self.resolution, self.resolution), Image.LANCZOS)
-        if scheme in TEAM_PAINT:
-            result = team_paint(result, scheme)
-        result.save(os.path.join(MODEL_DIR, f'{self.name}_{scheme}.jpg'), quality=88, optimize=True)
+        if coverage is None:
+            result.save(os.path.join(MODEL_DIR, f'{self.name}_{scheme}.jpg'), quality=88, optimize=True)
+            return
+        # окраска color: доля краски в альфе (отдельно от цвета: PIL уменьшает RGBA с
+        # домножением на альфу и портил бы цвет там, где краски нет)
+        share = np.zeros((size, size))
+        share[self.sample_rows, self.sample_cols] = np.clip(coverage / TINT_COVERAGE_RANGE, 0, 1) * 255
+        share = Image.fromarray(np.rint(share[near_rows, near_cols]).astype(np.uint8), 'L')
+        share = share.resize((self.resolution, self.resolution), Image.LANCZOS)
+        result.putalpha(share)
+        result.save(os.path.join(MODEL_DIR, f'{self.name}_{scheme}.tga'))
 
     def to_image(self, values, channels):
         """значения в точках выборки -> картинка атласа (поля вокруг кусков - ближайшим)."""
@@ -1215,6 +1238,12 @@ def write_shaders(parts):
     for part in parts:
         for scheme in SCHEMES:
             atlas = f'{SHADER_PREFIX}/{part.name}_{scheme}.jpg'
+            plain = atlas       # стекло, штоки, огоньки: у окраски color - атлас default
+            if scheme == COLOR_SCHEME:
+                # в альфе атласа color - доля краски: стёкла с blendFunc по альфе стали бы
+                # прозрачными; неокрашенным частям серая краска не нужна (default и так в памяти)
+                atlas = f'{SHADER_PREFIX}/{part.name}_{scheme}.tga'
+                plain = f'{SHADER_PREFIX}/{part.name}_default.jpg'
             base = f'{SHADER_PREFIX}/{part.name}'
             blocks.append(f"""{base}_paint_{scheme}
 {{
@@ -1253,7 +1282,7 @@ def write_shaders(parts):
 {base}_glass_{scheme}
 {{
 	{{
-		map {atlas}
+		map {plain}
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
 		rgbGen lightingDiffuse
 		alphaGen const {GLASS_OPACITY}
@@ -1273,21 +1302,21 @@ def write_shaders(parts):
 {base}_glow_{scheme}
 {{
 	{{
-		map {atlas}
+		map {plain}
 		rgbGen wave sin 0.9 0.08 0 0.4
 	}}
 }}
 {base}_polished_{scheme}
 {{
 	{{
-		map {atlas}
+		map {plain}
 		rgbGen lightingDiffuse
 	}}
 {ROD_STAGES}}}
 {base}_canopy_{scheme}
 {{
 	{{
-		map {atlas}
+		map {plain}
 		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
 		rgbGen lightingDiffuse
 		alphaGen const {CANOPY_OPACITY}
@@ -1322,7 +1351,7 @@ def write_shaders(parts):
                 blocks.append(f"""{base}_{blink_class}_{scheme}
 {{
 	{{
-		map {atlas}
+		map {plain}
 		rgbGen wave square 0.55 0.45 {phase} {frequency}
 	}}
 }}""")
@@ -1351,7 +1380,15 @@ def main():
         part.mud_level = 0.85 if part.name == 'lower' else 0.25
         part.masks()
         for scheme in SCHEMES:
-            part.write_atlas(scheme, part.compose(scheme))
+            colors = part.compose(scheme)
+            coverage = None
+            if scheme == COLOR_SCHEME:
+                # доля краски: на сколько меняется цвет точки на единицу цвета краски
+                unpainted = part.compose(scheme, 0.0)
+                coverage = ((colors - unpainted) / TINT_NEUTRAL).mean(axis=1)
+                print(f'  {part.name}: paint coverage max {coverage.max():.2f}, '
+                      f'painted share {np.mean(coverage > 0.05):.2f}')
+            part.write_atlas(scheme, colors, coverage)
         part.write_wear()
         part.write_bump()
     used = set()

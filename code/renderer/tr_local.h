@@ -434,6 +434,9 @@ typedef struct shader_s {
 	// (bake_walker.py), range = Quake units a texel of the map's full value
 	image_t		*materialBump;
 	float		materialBumpRange;
+	// WALKER 01.12.2026, "materialTint": the paint in the colour of the entity (shaderRGBA),
+	// its share in each pixel in the alpha of the atlas (bake_walker.py, paint "color")
+	qboolean	materialTint;
 
   int shaderStates[MAX_STATES_PER_SHADER];          // index to valid shader states
 
@@ -1503,7 +1506,7 @@ int			R_VBOMeshMemory( void );
 // WALKER: tr_glsl.c, the program of models in video memory
 qboolean	GLSL_MeshAvailable( void );
 qboolean	GLSL_MaterialAvailable( void );		// WALKER: material classes of a part in one pass
-void		GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp, float glow, qboolean fogOn, float bumpScale );
+void		GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp, float glow, qboolean fogOn, float bumpScale, const float *tint );
 qboolean	GLSL_MaterialBumpAvailable( void );
 void		GLSL_MaterialEnd( void );
 void		GLSL_MeshBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp );

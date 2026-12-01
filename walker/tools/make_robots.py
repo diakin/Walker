@@ -7,7 +7,7 @@ python3 walker/tools/make_robots.py <папка базовых данных>
 
 Роботы: в <папке>/models/players/<робот>/ пишутся lower.glb, upper.glb, head.glb (жёсткие
 узлы с анимацией; движок переводит их в MD3, renderer/tr_model_glb.c), animation.cfg (кадры
-как у K7), текстуры материалов окрасок default/red/blue, файлы .skin и значки. Единицы как у
+как у K7), текстуры материалов окраски default (окраску color делает bake_walker.py), файлы .skin и значки. Единицы как у
 K7 (1 единица glTF = 14 единиц Quake, asset.extras.q3_scale 14), поэтому потом их можно
 запечь тем же bake_walker.py (тени в углах, потёртости, грязь) и упростить make_lods.py.
 
@@ -33,7 +33,7 @@ import lamp_textures       # 30.11.2026: рисунок стёкол фар
 OUT = sys.argv[1] if __name__ == '__main__' else None   # при импорте задаёт вызывающий
 GROUND = -24.0
 STRIDE_SPEED = 110.0          # cg_strideSpeed: при этой скорости анимация идёт в своём темпе
-SCHEMES = ('default', 'red', 'blue')
+SCHEMES = ('default',)       # 01.12.2026: окраски команд убраны, цвет выбирает игрок (bake_walker.py, color)
 ROBOT_SCALE = 14.0            # единиц Quake в единице glTF у роботов (как у K7)
 
 DEATHS = [('BOTH_DEATH1', 15), ('BOTH_DEAD1', 1), ('BOTH_DEATH2', 15), ('BOTH_DEAD2', 1),
@@ -1461,9 +1461,7 @@ def strizh():
     if STRIZH_DETAILS:
         Node('detail_head', (0, 0, 0), detail_parts['head'], head_node)
     Node('tag_head', (0, 0, 0), None, head_root)
-    palette = {'default': ((72, 74, 76), (236, 118, 30)),      # тёмно-серый с 29.11.2026 (был светло-серый)
-               'red': ((196, 48, 38), (238, 206, 86)),
-               'blue': ((44, 94, 198), (238, 206, 86))}
+    palette = {'default': ((72, 74, 76), (236, 118, 30))}      # тёмно-серый с 29.11.2026 (был светло-серый)
     return 'strizh', spec, upper_root, body_node, head_root, palette
 
 
@@ -1848,9 +1846,7 @@ def molot():
     if MOLOT_DETAILS:
         spec['thigh_detail'], spec['shin_detail'], spec['foot_detail'] = molot_leg_details()
         spec['joint_actuators'] = molot_actuators(spec)
-    palette = {'default': ((96, 104, 74), (214, 172, 58)),
-               'red': ((178, 46, 36), (232, 200, 92)),
-               'blue': ((40, 82, 172), (232, 200, 92))}
+    palette = {'default': ((96, 104, 74), (214, 172, 58))}
     return 'molot', spec, upper_root, body_node, head_root, palette
 
 

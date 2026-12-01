@@ -100,12 +100,36 @@ static void Account_FillRobot( account_t *account, accountRobot_t *robot, int ty
 	memset( robot, 0, sizeof( *robot ) );
 	robot->type = type;
 	robot->level = level < 1 ? 1 : ( level > ROBOT_LEVELS ? ROBOT_LEVELS : level );
+	robot->color = BG_RobotDefaultColor( type );
 	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 		robot->slots[slot] = -1;
 		if ( slot < bg_robots[type].numSlots ) {
 			robot->slots[slot] = Account_AddWeapon( account, bg_robots[type].defaultWeapon[slot], weaponLevel );
 		}
 	}
+}
+
+/*
+=================
+Account_ReadPaint, Account_PaintText
+
+WALKER 01.12.2026: the paint and the colour of the COLOR paint at the end of a robot line
+("color ff8020"); without them - the base paint and the robot's first colour
+=================
+*/
+static void Account_ReadPaint( accountRobot_t *robot, char **cursor ) {
+	int		color;
+
+	robot->paint = BG_RobotPaintByName( COM_ParseExt( cursor, qfalse ) );
+	color = BG_ParseColor( COM_ParseExt( cursor, qfalse ) );
+	robot->color = color >= 0 ? color : BG_RobotDefaultColor( robot->type );
+}
+
+static const char *Account_PaintText( const accountRobot_t *robot ) {
+	char	color[8];
+
+	BG_ColorString( robot->color, color );
+	return va( "%s %s", bg_robotPaints[robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0], color );
 }
 
 static accountRobot_t *Account_AddRobot( account_t *account, int type, int level, int weaponLevel ) {
@@ -161,6 +185,7 @@ static qboolean Account_EnsureRobot( account_t *account, int type ) {
 	memset( robot, 0, sizeof( *robot ) );
 	robot->type = type;
 	robot->level = 1;
+	robot->color = BG_RobotDefaultColor( type );
 	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 		robot->slots[slot] = -1;
 		if ( slot < bg_robots[type].numSlots ) {
@@ -317,7 +342,7 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 				robot->slots[slot] = values[2 + slot];
 			}
-			robot->paint = BG_RobotPaintByName( COM_ParseExt( &cursor, qfalse ) );	// 01.12.2026, may be missing
+			Account_ReadPaint( robot, &cursor );		// 01.12.2026, may be missing
 		} else if ( !Q_stricmp( token, "robot" ) ) {
 			int				type = BG_RobotByName( COM_Parse( &cursor ) );
 			int				level = atoi( COM_Parse( &cursor ) );
@@ -339,8 +364,9 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 				}
 				continue;
 			}
-			// version 2: robot <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3> [<paint>]
-			// (the paint since 01.12.2026, bg_robotPaints; older files have none - the base paint)
+			// version 2: robot <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3> [<paint> [<colour>]]
+			// (the paint since 01.12.2026, bg_robotPaints; older files have none - the base paint;
+			// the colour of the COLOR paint, "ff8020", kept whatever paint is chosen)
 			for ( count = 0; count < 5; count++ ) {
 				values[count] = atoi( COM_Parse( &cursor ) );
 			}
@@ -356,7 +382,7 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 				robot->slots[slot] = values[2 + slot];
 			}
-			robot->paint = BG_RobotPaintByName( COM_ParseExt( &cursor, qfalse ) );	// 01.12.2026, may be missing
+			Account_ReadPaint( robot, &cursor );		// 01.12.2026, may be missing
 		}
 	}
 	if ( !account->nick[0] ) {
@@ -403,13 +429,13 @@ static void Account_Write( const account_t *account ) {
 		const accountRobot_t	*robot = &account->robots[index];
 		Q_strcat( text, sizeof( text ), va( "robot %s %i %i %i %i %i %i %s\n", bg_robots[robot->type].id,
 			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2],
-			bg_robotPaints[robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0] ) );
+			Account_PaintText( robot ) ) );
 	}
 	for ( index = 0; index < account->numStored; index++ ) {
 		const accountRobot_t	*robot = &account->stored[index];
 		Q_strcat( text, sizeof( text ), va( "stored %s %i %i %i %i %i %i %s\n", bg_robots[robot->type].id,
 			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2],
-			bg_robotPaints[robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0] ) );
+			Account_PaintText( robot ) ) );
 	}
 	if ( trap_FS_FOpenFile( path, &file, FS_WRITE ) < 0 || !file ) {
 		Com_Printf( "^1Could not save the account %s\n", path );
@@ -734,7 +760,12 @@ void UI_AccountUpdate( void ) {
 			continue;
 		}
 		Q_strcat( robots, sizeof( robots ), va( "%s%s.%i", robots[0] ? "," : "", bg_robots[robot->type].id, robot->level ) );
-		if ( robot->paint > 0 && robot->paint < ROBOT_PAINTS ) {
+		if ( robot->paint == ROBOT_PAINT_COLOR ) {
+			char	color[8];
+
+			BG_ColorString( robot->color, color );
+			Q_strcat( robots, sizeof( robots ), va( "/%s", color ) );		// any colour: "k7.3/ff8020"
+		} else if ( robot->paint > 0 && robot->paint < ROBOT_PAINTS ) {
 			Q_strcat( robots, sizeof( robots ), va( "/%s", bg_robotPaints[robot->paint] ) );	// 01.12.2026
 		}
 		for ( slot = 0; slot < bg_robots[robot->type].numSlots; slot++ ) {

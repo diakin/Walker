@@ -901,6 +901,13 @@ void ClientUserinfoChanged( int clientNum ) {
 		Q_strncpyz( info, s, sizeof( info ) );
 		Q_strcat( info, sizeof( info ), "\\rw\\" );
 		Q_strcat( info, sizeof( info ), G_RobotWeaponList( client ) );
+		// WALKER 01.12.2026: the colour of the COLOR paint (cgame tints the robot with it)
+		if ( G_RobotCurrent( client )->paint == ROBOT_PAINT_COLOR ) {
+			char	color[8];
+
+			BG_ColorString( G_RobotCurrent( client )->color, color );
+			Q_strcat( info, sizeof( info ), va( "\\pc\\%s", color ) );
+		}
 		s = info;
 	}
 

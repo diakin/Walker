@@ -2139,7 +2139,7 @@ One 4x4 block into RGBA pixels (stride - bytes between rows); x and y limit
 the block at the edge of a small image.
 ================
 */
-static void R_DecodeBC1Block( const byte *src, byte *dst, int stride, int maxX, int maxY ) {
+static void R_DecodeBC1Block( const byte *src, byte *dst, int stride, int maxX, int maxY, qboolean fourColours ) {
 	byte		palette[4][4];
 	int			value0, value1, channel, x, y, index;
 	unsigned	bits;
@@ -2149,7 +2149,7 @@ static void R_DecodeBC1Block( const byte *src, byte *dst, int stride, int maxX, 
 	R_BC1Colour( value0, palette[0] );
 	R_BC1Colour( value1, palette[1] );
 	for ( channel = 0 ; channel < 3 ; channel++ ) {
-		if ( value0 > value1 ) {
+		if ( value0 > value1 || fourColours ) {		// the colour block of DXT5 always has four
 			palette[2][channel] = ( 2 * palette[0][channel] + palette[1][channel] ) / 3;
 			palette[3][channel] = ( palette[0][channel] + 2 * palette[1][channel] ) / 3;
 		} else {
@@ -2214,6 +2214,7 @@ R_DecodeDDS
 
 The top level into RGBA, for video cards without the compressed format.
 BC5 gives red and green; blue 0 (the shader reads only .rg of a relief map).
+DXT5 (01.12.2026): colour and alpha.
 ================
 */
 static byte *R_DecodeDDS( const ddsImage_t *dds ) {
@@ -2235,7 +2236,11 @@ static byte *R_DecodeDDS( const ddsImage_t *dds ) {
 			int		y;
 
 			if ( dds->blockBytes == 8 ) {
-				R_DecodeBC1Block( src, dst, stride, maxX, maxY );
+				R_DecodeBC1Block( src, dst, stride, maxX, maxY, qfalse );
+			} else if ( dds->glFormat == GL_COMPRESSED_RGBA_S3TC_DXT5_EXT ) {
+				// WALKER 01.12.2026: alpha (BC4) then colour (BC1); the colour sets alpha 255 first
+				R_DecodeBC1Block( src + 8, dst, stride, maxX, maxY, qtrue );
+				R_DecodeBC4Block( src, dst + 3, stride, maxX, maxY );
 			} else {
 				R_DecodeBC4Block( src, dst, stride, maxX, maxY );
 				R_DecodeBC4Block( src + 8, dst + 1, stride, maxX, maxY );
@@ -2289,12 +2294,18 @@ static image_t *R_LoadDDSImage( const char *name, qboolean mipmap, qboolean allo
 		dds.blockBytes = 8;
 		dds.glFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
 		upload = tr_compressDXT1;
+	} else if ( !memcmp( buffer + 84, "DXT5", 4 ) ) {
+		// WALKER 01.12.2026: colour with alpha - the atlas of the paint "color", the share
+		// of the paint in the alpha (bake_walker.py)
+		dds.blockBytes = 16;
+		dds.glFormat = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
+		upload = tr_compressDXT1;
 	} else if ( !memcmp( buffer + 84, "ATI2", 4 ) || !memcmp( buffer + 84, "BC5U", 4 ) ) {
 		dds.blockBytes = 16;
 		dds.glFormat = GL_COMPRESSED_RG_RGTC2;
 		upload = tr_compressRGTC;
 	} else {
-		ri.Printf( PRINT_WARNING, "WARNING: %s: only DXT1 and ATI2 (BC5) are read\n", ddsName );
+		ri.Printf( PRINT_WARNING, "WARNING: %s: only DXT1, DXT5 and ATI2 (BC5) are read\n", ddsName );
 		ri.FS_FreeFile( buffer );
 		return NULL;
 	}

@@ -125,8 +125,63 @@ static void BG_ParseBattleWeapon( battleWeapon_t *weapon, const char *text ) {
 	}
 }
 
-const char *bg_robotPaints[ROBOT_PAINTS] = { "default", "red", "blue", "desert", "urban" };
-const char *bg_robotPaintTitles[ROBOT_PAINTS] = { "BASE", "RED", "BLUE", "DESERT", "URBAN" };
+const char *bg_robotPaints[ROBOT_PAINTS] = { "default", "color", "desert", "urban" };
+const char *bg_robotPaintTitles[ROBOT_PAINTS] = { "BASE", "COLOR", "DESERT", "URBAN" };
+
+// the first colour of the COLOR paint: near the robot's base paint
+int BG_RobotDefaultColor( int type ) {
+	switch ( type ) {
+	case ROBOT_STRIZH:
+		return 0x5a5e62;
+	case ROBOT_MOLOT:
+		return 0x6e7650;
+	default:
+		return 0x5f6b3c;
+	}
+}
+
+int BG_ParseColor( const char *text ) {
+	int		value = 0, index;
+
+	for ( index = 0; index < 6; index++ ) {
+		char	digit = text[index];
+
+		value <<= 4;
+		if ( digit >= '0' && digit <= '9' ) {
+			value |= digit - '0';
+		} else if ( digit >= 'a' && digit <= 'f' ) {
+			value |= digit - 'a' + 10;
+		} else if ( digit >= 'A' && digit <= 'F' ) {
+			value |= digit - 'A' + 10;
+		} else {
+			return -1;
+		}
+	}
+	return text[6] ? -1 : value;
+}
+
+void BG_ColorString( int color, char *text ) {
+	static const char	digits[] = "0123456789abcdef";
+	int					index;
+
+	for ( index = 0; index < 6; index++ ) {
+		text[index] = digits[( color >> ( 20 - 4 * index ) ) & 15];
+	}
+	text[6] = 0;
+}
+
+// a paint name ("desert") or a colour ("ff8020" - the COLOR paint)
+void BG_RobotParsePaint( const char *token, int type, int *paint, int *color ) {
+	int		value = BG_ParseColor( token );
+
+	*color = BG_RobotDefaultColor( type );
+	if ( value >= 0 ) {
+		*paint = ROBOT_PAINT_COLOR;
+		*color = value;
+		return;
+	}
+	*paint = BG_RobotPaintByName( token );
+}
 
 int BG_RobotPaintByName( const char *name ) {
 	int		index;
@@ -170,10 +225,15 @@ int BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots ) 
 		}
 		robot->type = type;
 		robot->level = atoi( dot + 1 );
-		// the paint after the level (01.12.2026): "k7.3/desert"
+		// the paint after the level (01.12.2026): "k7.3/desert", any colour "k7.3/ff8020"
 		{
 			char	*slash = strchr( dot + 1, '/' );
-			robot->paint = slash ? BG_RobotPaintByName( slash + 1 ) : 0;
+
+			robot->paint = 0;
+			robot->color = BG_RobotDefaultColor( type );
+			if ( slash ) {
+				BG_RobotParsePaint( slash + 1, type, &robot->paint, &robot->color );
+			}
 		}
 		if ( robot->level < 1 || robot->level > ROBOT_LEVELS ) {
 			robot->level = 1;

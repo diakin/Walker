@@ -527,7 +527,9 @@ typedef struct {
 
 	qhandle_t		slotModels[ROBOT_MAX_SLOTS];	// WALKER: weapons in the robot slots (tag_weapon1..3)
 	qhandle_t		slotBarrels[ROBOT_MAX_SLOTS];	// WALKER 29.11.2026: their barrel blocks on tag_barrel (OSA), 0 none
+	byte			paintColor[4];		// WALKER 01.12.2026: the COLOR paint (shaderRGBA of the parts), alpha 0 - none
 } playerInfo_t;
+void UI_PlayerInfo_SetPaintColor( playerInfo_t *pi, int paint, int color );	// WALKER 01.12.2026
 
 void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int time );
 void UI_DrawRobotWeapon( float x, float y, float w, float h, qhandle_t gunModel, qhandle_t barrelModel, const vec3_t angles, float zoom, int time );	// WALKER 30.11.2026
@@ -754,6 +756,7 @@ typedef struct {
 	int			upgradeEnd;
 	int			slots[ROBOT_MAX_SLOTS];	// index into weapons[], -1 empty
 	int			paint;			// 01.12.2026: bg_robotPaints (0 - the base paint)
+	int			color;			// 0xRRGGBB of the COLOR paint (kept when another paint is chosen)
 } accountRobot_t;
 
 typedef struct {

@@ -21,6 +21,7 @@ models/robotweapons/weapons.jpg (клетки по материалу), UV ор�
 Если bake_walker.py записал карту износа <часть>_wear.tga (у K7), маска учитывает и её:
 голый металл сколов блестит как металл, грязь и пыль матовые, масло мокрое.
 Карта рельефа <часть>_bump.tga (у K7) попадает в шейдер части ключом materialBump.
+У окраски color (bake_walker.py, 01.12.2026) ещё ключ materialTint: цвет краски - от игрока.
 Дюзы (материалы EMBER) светятся как остальное свечение, но в маске у них g = 1: в
 светящемся пикселе каналы r, g, b не нужны (цвет там целиком от свечения), и шейдер
 (tr_glsl.c) рисует по этой пометке мерцание раскалённого металла вместо ровного свечения.
@@ -272,10 +273,14 @@ def robot(name, shader_file):
             os.remove(range_path)       # в данные игры не идёт
         for scheme in schemes:
             pass_name = f'{prefix}/{part}_{scheme}_pass'
+            # окраска color (bake_walker.py): цвет краски даёт сущность (shaderRGBA), доля краски -
+            # альфа атласа <часть>_color.tga
+            tint_line = '\tmaterialTint\n' if scheme == 'color' else ''
+            atlas_ext = 'tga' if scheme == 'color' else 'jpg'     # доля краски - в альфе атласа
             if pass_name not in shaders:
                 text += (f'{pass_name}\n{{\n\tmaterialImages {mask_name} {env or ENV_DEFAULT} '
-                         f'{glow[0]:g} {glow[1]:g} {glow[2]:g} {glow[3]:g}\n' + bump_line +
-                         f'\t{{\n\t\tmap {prefix}/{part}_{scheme}.jpg\n\t\trgbGen lightingDiffuse\n\t}}\n}}\n')
+                         f'{glow[0]:g} {glow[1]:g} {glow[2]:g} {glow[3]:g}\n' + bump_line + tint_line +
+                         f'\t{{\n\t\tmap {prefix}/{part}_{scheme}.{atlas_ext}\n\t\trgbGen lightingDiffuse\n\t}}\n}}\n')
             classes = [n for n in parse_shaders(text) if re.match(rf'{prefix}/{part}_(paint|metal|glass|glow)_{scheme}$', n)]
             text = add_material_pass(text, classes, pass_name)
         print(f'{name} {part}: mask {size}x{size}, classes {sorted(numbers)}')

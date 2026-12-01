@@ -208,14 +208,22 @@ typedef struct {
 	int			level;
 	battleWeapon_t weapons[ROBOT_MAX_SLOTS];	// by slot
 	int			paint;			// 01.12.2026: bg_robotPaints, "k7.3/desert:..." (0 - the base paint)
+	int			color;			// with ROBOT_PAINT_COLOR: 0xRRGGBB, "k7.3/ff8020:..."
 } battleRobot_t;
 
 // WALKER (01.12.2026): paints of a robot the pilot chooses in the hangar - the skins
 // models/players/<model>/<part>_<paint>.skin; a robot has those of them that exist
-#define ROBOT_PAINTS	5
+// 01.12.2026: "color" - the paint in any colour the pilot picks (the atlas with grey paint,
+// the renderer tints it by the entity's shaderRGBA, bake_walker.py); red and blue removed
+#define ROBOT_PAINTS		4
+#define ROBOT_PAINT_COLOR	1
 extern const char	*bg_robotPaints[ROBOT_PAINTS];			// skin names
 extern const char	*bg_robotPaintTitles[ROBOT_PAINTS];		// for the hangar
 int		BG_RobotPaintByName( const char *name );			// 0 for an unknown one
+int		BG_RobotDefaultColor( int type );					// 0xRRGGBB, the first colour offered
+int		BG_ParseColor( const char *text );					// "ff8020" -> 0xff8020, -1 if not six hex digits
+void	BG_ColorString( int color, char *text );			// 0xff8020 -> "ff8020" (7 chars; no %x in the QVM printf)
+void	BG_RobotParsePaint( const char *token, int type, int *paint, int *color );	// name or colour
 
 int		BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots );	// count
 

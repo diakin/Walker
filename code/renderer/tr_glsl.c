@@ -78,6 +78,7 @@ typedef struct {
 	GLint	backLerp, lightDir, ambient, directed, viewOrigin, specularOrigin;
 	GLint	glow, fogOn, baseMap, envMap, maskMap, bumpMap, bumpScale, shaderTime;
 	GLint	worldAxis[3], specularScale, reflectionScale;	// WALKER 29.11.2026
+	GLint	tint;											// WALKER 01.12.2026
 	GLint	bones;
 } materialProgram_t;
 static materialProgram_t	materialPlain, materialBump, materialPlainRigid, materialBumpRigid;
@@ -437,6 +438,7 @@ weaker flares) and the colour at 0.6.
 	"uniform sampler2D baseMap;\n" \
 	"uniform sampler2D envMap;\n" \
 	"uniform sampler2D maskMap;\n" \
+	"uniform vec4 tint;\n" \
 	"uniform float glow;\n" \
 	"uniform float fogOn;\n" \
 	"uniform vec3 lightDir;\n" \
@@ -466,7 +468,11 @@ weaker flares) and the colour at 0.6.
 	"	return texture2D( envMap, vec2( azimuth, polar ), blur ).rgb;\n" \
 	"}\n" \
 	"vec3 shade( vec3 normal, vec3 surfaceNormal ) {\n" \
-	"	vec3 base = texture2D( baseMap, tc ).rgb;\n" \
+	"	vec4 baseTexel = texture2D( baseMap, tc );\n" \
+	"	vec3 base = baseTexel.rgb;\n" \
+	"	if ( tint.a > 0.5 ) {\n" \
+	"		base = clamp( base + baseTexel.a * 2.0 * ( tint.rgb - vec3( 0.50196 ) ), 0.0, 1.0 );\n" \
+	"	}\n" \
 	"	vec4 mask = texture2D( maskMap, tc );\n" \
 	"	float metal = clamp( mask.r * 1.82, 0.0, 1.0 );\n" \
 	"	float gloss = clamp( mask.b * 1.45, 0.0, 1.0 );\n" \
@@ -636,6 +642,7 @@ static void GLSL_MaterialProgram( materialProgram_t *target, const char *vertexS
 	target->envMap = qglGetUniformLocation( program, "envMap" );
 	target->maskMap = qglGetUniformLocation( program, "maskMap" );
 	target->bumpMap = qglGetUniformLocation( program, "bumpMap" );		// -1 in the plain one
+	target->tint = qglGetUniformLocation( program, "tint" );
 	target->bumpScale = qglGetUniformLocation( program, "bumpScale" );
 	target->shaderTime = qglGetUniformLocation( program, "shaderTime" );
 	target->worldAxis[0] = qglGetUniformLocation( program, "worldAxis0" );
@@ -922,7 +929,9 @@ qboolean GLSL_MaterialBumpAvailable( void ) {
 
 // bumpScale: 0 - the plain program, else the slope of the relief map's full range in
 // Quake units per atlas unit (its map bound to unit 3 by the caller)
-void GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp, float glow, qboolean fogOn, float bumpScale ) {
+// tint (WALKER 01.12.2026): NULL, or the colour of the paint 0..1; its share in every
+// pixel is the alpha of the atlas (bake_walker.py, paint "color")
+void GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, float backLerp, float glow, qboolean fogOn, float bumpScale, const float *tint ) {
 	trRefEntity_t		*ent = backEnd.currentEntity;
 	materialProgram_t	*used = bumpScale > 0 && GLSL_MaterialBumpAvailable() ? &materialBump : &materialPlain;
 
@@ -950,6 +959,11 @@ void GLSL_MaterialBegin( const meshModelVBO_t *model, int frame, int oldFrame, f
 	if ( used == &materialBump || used == &materialBumpRigid ) {
 		qglUniform1i( used->bumpMap, 3 );
 		qglUniform1f( used->bumpScale, bumpScale );
+	}
+	if ( tint ) {
+		qglUniform4f( used->tint, tint[0], tint[1], tint[2], 1.0f );
+	} else {
+		qglUniform4f( used->tint, 0.0f, 0.0f, 0.0f, 0.0f );
 	}
 	GLSL_MeshArrays( model, frame, oldFrame, backLerp, used->backLerp, used->bones );
 }

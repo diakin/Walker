@@ -824,7 +824,9 @@ nextInstruction2:
 			opStack--;
 			goto nextInstruction;
 		case OP_BCOM:
-			opStack[-1] = ~ ((unsigned)r0);
+			// WALKER 01.12.2026: the result in the top of the stack (id wrote it one slot
+			// lower: "x & ~mask" with a variable mask lost x - found by the hangar colour)
+			*opStack = ~ ((unsigned)r0);
 			goto nextInstruction;
 
 		case OP_LSH:

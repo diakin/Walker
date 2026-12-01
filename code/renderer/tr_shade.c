@@ -934,6 +934,7 @@ static void RB_DrawMeshVBO( void ) {
 		float	*wave = shader->materialGlow;
 		float	bumpScale = 0;
 		float	glow = wave[0] + wave[1] * sin( ( wave[2] + wave[3] * tess.shaderTime ) * 2.0 * M_PI );
+		float	tint[3], *tinted = NULL;
 
 		RB_HardwareFogBegin();
 		RB_HardwareFogStage( tess.xstages[0]->stateBits );
@@ -949,9 +950,17 @@ static void RB_DrawMeshVBO( void ) {
 			qglActiveTextureARB( GL_TEXTURE0_ARB + 3 );
 			qglBindTexture( GL_TEXTURE_2D, shader->materialBump->texnum );
 		}
+		// WALKER 01.12.2026: the paint in the player's colour; its share is in the alpha
+		// of the atlas. An entity without a colour (alpha 0) keeps the grey of the atlas
+		if ( shader->materialTint && ent->e.shaderRGBA[3] ) {
+			tint[0] = ent->e.shaderRGBA[0] / 255.0f;
+			tint[1] = ent->e.shaderRGBA[1] / 255.0f;
+			tint[2] = ent->e.shaderRGBA[2] / 255.0f;
+			tinted = tint;
+		}
 		qglActiveTextureARB( GL_TEXTURE0_ARB );
 		R_BindAnimatedImage( &tess.xstages[0]->bundle[0] );
-		GLSL_MaterialBegin( model, frame, oldFrame, backLerp, glow, RB_HardwareFogOn(), bumpScale );
+		GLSL_MaterialBegin( model, frame, oldFrame, backLerp, glow, RB_HardwareFogOn(), bumpScale, tinted );
 		R_VBODrawRanges( tess.numVboRanges, tess.vboCounts, tess.vboOffsets );
 		RB_HardwareFogEnd();
 		GLSL_MaterialEnd();

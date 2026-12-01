@@ -224,6 +224,8 @@ typedef struct {
 	float			lightYaw;
 	float			lightPitch;
 	int				lightControl;	// LIGHT_KEY, LIGHT_AMBIENT, LIGHT_DIAL: dragging it
+	int				pickerControl;	// WALKER 01.12.2026: PICKER_RED.. - dragging that slider of the colour
+	qboolean		pickerChanged;	// the colour moved: the account is saved when the button is let go
 	float			dragLastX;
 	float			dragLastY;
 	qhandle_t		backgroundShader;
@@ -317,7 +319,7 @@ static void Hangar_FaceYaw( playerInfo_t *player, float yaw ) {
 Hangar_SetPlayer
 =================
 */
-static void Hangar_SetPlayer( playerInfo_t *player, int type, int paint ) {
+static void Hangar_SetPlayer( playerInfo_t *player, int type, int paint, int color ) {
 	vec3_t	angles;
 
 	VectorClear( angles );
@@ -326,6 +328,7 @@ static void Hangar_SetPlayer( playerInfo_t *player, int type, int paint ) {
 	// 01.12.2026: with the paint chosen for the robot ("walker/desert")
 	UI_PlayerInfo_SetModel( player, va( "%s/%s", bg_robots[type].model,
 		bg_robotPaints[paint > 0 && paint < ROBOT_PAINTS ? paint : 0] ) );
+	UI_PlayerInfo_SetPaintColor( player, paint, color );
 	UI_PlayerInfo_SetInfo( player, LEGS_IDLE, TORSO_STAND, angles, angles, WP_NONE, qfalse );
 }
 
@@ -411,20 +414,22 @@ static void Hangar_SyncModels( void ) {
 		type = index < uiAccount.numRobots ? uiAccount.robots[index].type : -1;
 		key = type >= 0 ? type * ROBOT_PAINTS + uiAccount.robots[index].paint : -1;
 		if ( type >= 0 && hangarMenuInfo.loadedType[index] != key ) {
-			Hangar_SetPlayer( &hangarMenuInfo.players[index], type, uiAccount.robots[index].paint );
+			Hangar_SetPlayer( &hangarMenuInfo.players[index], type, uiAccount.robots[index].paint, uiAccount.robots[index].color );
 			hangarMenuInfo.loadedType[index] = key;
 		}
 		if ( type < 0 ) {
 			hangarMenuInfo.loadedType[index] = -1;
 			continue;
 		}
+		// the colour of the COLOR paint changes without a new model (the picker)
+		UI_PlayerInfo_SetPaintColor( &hangarMenuInfo.players[index], uiAccount.robots[index].paint, uiAccount.robots[index].color );
 		Hangar_ArmPlayer( &hangarMenuInfo.players[index], &uiAccount.robots[index] );
 	}
 	for ( index = 0; index < ROBOT_STORAGE_SIZE; index++ ) {
 		type = index < uiAccount.numStored ? uiAccount.stored[index].type : -1;
 		key = type >= 0 ? type * ROBOT_PAINTS + uiAccount.stored[index].paint : -1;
 		if ( type >= 0 && hangarMenuInfo.storedLoaded[index] != key ) {
-			Hangar_SetPlayer( &hangarMenuInfo.storedPlayers[index], type, uiAccount.stored[index].paint );
+			Hangar_SetPlayer( &hangarMenuInfo.storedPlayers[index], type, uiAccount.stored[index].paint, uiAccount.stored[index].color );
 			hangarMenuInfo.storedLoaded[index] = key;
 		}
 		if ( type < 0 ) {
@@ -435,13 +440,13 @@ static void Hangar_SyncModels( void ) {
 	}
 	if ( !hangarMenuInfo.shopPlayersLoaded ) {
 		for ( type = 0; type < ROBOT_COUNT; type++ ) {
-			Hangar_SetPlayer( &hangarMenuInfo.shopPlayers[type], type, 0 );
+			Hangar_SetPlayer( &hangarMenuInfo.shopPlayers[type], type, 0, 0 );
 			Hangar_ArmDefault( &hangarMenuInfo.shopPlayers[type], type );
 		}
 		hangarMenuInfo.shopPlayersLoaded = qtrue;
 	}
 	if ( hangarMenuInfo.shopLoaded != hangarMenuInfo.shopType ) {
-		Hangar_SetPlayer( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType, 0 );
+		Hangar_SetPlayer( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType, 0, 0 );
 		hangarMenuInfo.shopLoaded = hangarMenuInfo.shopType;
 		Hangar_ArmDefault( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType );
 	}
@@ -1354,6 +1359,164 @@ static void Hangar_UpdateLightControl( void ) {
 
 /*
 =================
+Colour of the COLOR paint
+
+WALKER 01.12.2026: in the top right corner of the preview while the selected robot has the
+COLOR paint: 24 ready colours and the R, G, B sliders. The robot takes the colour at once
+(the renderer tints the grey paint of its "color" atlas, materialTint); the account is
+saved on a swatch, and for a slider when the button is let go
+=================
+*/
+#define PICKER_COLUMNS		6
+#define PICKER_ROWS			4
+#define PICKER_CELL			14
+#define PICKER_GAP			3
+#define PICKER_W			( PICKER_COLUMNS * ( PICKER_CELL + PICKER_GAP ) - PICKER_GAP )
+#define PICKER_X			( PREVIEW_X + PREVIEW_W - PICKER_W - 12 )
+#define PICKER_Y			( PREVIEW_Y + 52 )		// the swatches; the title above them, under the hints
+#define PICKER_SLIDER_Y		( PICKER_Y + PICKER_ROWS * ( PICKER_CELL + PICKER_GAP ) + 6 )
+#define PICKER_SLIDER_STEP	13
+#define PICKER_SLIDER_X		( PICKER_X + 10 )
+#define PICKER_SLIDER_W		( PICKER_W - 10 - 22 )
+#define PICKER_NONE			0
+#define PICKER_RED			1		// the sliders: PICKER_RED + channel
+#define PICKER_BOTTOM		( PICKER_SLIDER_Y + 2 * PICKER_SLIDER_STEP + SLIDER_H + 6 )
+
+// military tones first, then bright ones, greys last
+static const int hangarPalette[PICKER_COLUMNS * PICKER_ROWS] = {
+	0x5f6b3c, 0x3e4a2c, 0x2f5a32, 0x9c8b5e, 0xc2a878, 0x6b4a2e,
+	0x8a3b1e, 0xb02a22, 0xd0661c, 0xd8b224, 0x8aa832, 0x2e7a72,
+	0x3a9cc0, 0x2f5fae, 0x26385e, 0x4e6478, 0x5e3a7e, 0xb0507a,
+	0xe0d4b0, 0xd8d8d2, 0xa4a6a8, 0x6e7174, 0x46484a, 0x222224
+};
+
+static qboolean Hangar_PickerShown( void ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+
+	return robot && robot->paint == ROBOT_PAINT_COLOR && !hangarMenuInfo.weaponView;
+}
+
+static void Hangar_ColorToVec( int color, vec4_t vec ) {
+	vec[0] = ( ( color >> 16 ) & 255 ) / 255.0f;
+	vec[1] = ( ( color >> 8 ) & 255 ) / 255.0f;
+	vec[2] = ( color & 255 ) / 255.0f;
+	vec[3] = 1.0f;
+}
+
+static void Hangar_DrawColorPicker( void ) {
+	static const char	*channelNames[3] = { "R", "G", "B" };
+	accountRobot_t		*robot = Hangar_SelectedRobot();
+	vec4_t				swatch;
+	int					index, channel;
+
+	if ( !Hangar_PickerShown() ) {
+		return;
+	}
+	UI_FillRect( PICKER_X - 6, PICKER_Y - 17, PICKER_W + 12, PICKER_BOTTOM - ( PICKER_Y - 17 ), hangarPanelColor );
+	Hangar_Text( PICKER_X, PICKER_Y - 14, "COLOR", UI_LEFT, hangarTextColor );
+	Hangar_ColorToVec( robot->color, swatch );
+	UI_FillRect( PICKER_X + PICKER_W - 26, PICKER_Y - 14, 26, 9, swatch );
+	UI_DrawRect( PICKER_X + PICKER_W - 26, PICKER_Y - 14, 26, 9, hangarBorderColor );
+	for ( index = 0 ; index < PICKER_COLUMNS * PICKER_ROWS ; index++ ) {
+		int		x = PICKER_X + ( index % PICKER_COLUMNS ) * ( PICKER_CELL + PICKER_GAP );
+		int		y = PICKER_Y + ( index / PICKER_COLUMNS ) * ( PICKER_CELL + PICKER_GAP );
+
+		Hangar_ColorToVec( hangarPalette[index], swatch );
+		UI_FillRect( x, y, PICKER_CELL, PICKER_CELL, swatch );
+		if ( hangarPalette[index] == robot->color ) {
+			UI_DrawRect( x - 1, y - 1, PICKER_CELL + 2, PICKER_CELL + 2, colorWhite );
+		} else {
+			UI_DrawRect( x, y, PICKER_CELL, PICKER_CELL, hangarBorderColor );
+		}
+	}
+	for ( channel = 0 ; channel < 3 ; channel++ ) {
+		int		y = PICKER_SLIDER_Y + channel * PICKER_SLIDER_STEP;
+		int		value = ( robot->color >> ( 16 - 8 * channel ) ) & 255;
+		float	share = value / 255.0f;
+		vec4_t	fill = { 0.25f, 0.25f, 0.25f, 1.0f };
+
+		fill[channel] = 0.95f;
+		Hangar_Text( PICKER_X, y - 3, channelNames[channel], UI_LEFT, hangarDimColor );
+		UI_FillRect( PICKER_SLIDER_X, y, PICKER_SLIDER_W, SLIDER_H, hangarBarColor );
+		UI_FillRect( PICKER_SLIDER_X, y, PICKER_SLIDER_W * share, SLIDER_H,
+			hangarMenuInfo.pickerControl == PICKER_RED + channel ? colorWhite : fill );
+		UI_DrawRect( PICKER_SLIDER_X, y, PICKER_SLIDER_W, SLIDER_H, hangarBorderColor );
+		UI_FillRect( PICKER_SLIDER_X + PICKER_SLIDER_W * share - 1.5f, y - 2, 3, SLIDER_H + 4, colorWhite );
+		Hangar_Text( PICKER_X + PICKER_W, y - 3, va( "%i", value ), UI_RIGHT, hangarDimColor );
+	}
+}
+
+static void Hangar_SaveColor( void ) {
+	UI_AccountSave();
+	UI_AccountUpdate();		// walker_robots with the new colour
+}
+
+static void Hangar_UpdatePicker( void ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+	int				channel, value, shift;
+	float			share;
+
+	if ( hangarMenuInfo.pickerControl == PICKER_NONE ) {
+		return;
+	}
+	if ( !trap_Key_IsDown( K_MOUSE1 ) || !robot ) {
+		hangarMenuInfo.pickerControl = PICKER_NONE;
+		if ( hangarMenuInfo.pickerChanged ) {
+			hangarMenuInfo.pickerChanged = qfalse;
+			Hangar_SaveColor();
+		}
+		return;
+	}
+	channel = hangarMenuInfo.pickerControl - PICKER_RED;
+	share = Com_Clamp( 0, 1, ( uis.cursorx - PICKER_SLIDER_X ) / (float)PICKER_SLIDER_W );
+	value = (int)( share * 255 + 0.5f );
+	shift = 16 - 8 * channel;
+	if ( ( ( robot->color >> shift ) & 255 ) != value ) {
+		// without "~": the original interpreter of the QVM complements into the wrong slot
+		robot->color += ( value - ( ( robot->color >> shift ) & 255 ) ) << shift;
+		hangarMenuInfo.pickerChanged = qtrue;
+	}
+}
+
+/*
+a click on the colour picker: qtrue - taken (no turning of the robot)
+*/
+static qboolean Hangar_PickerClick( void ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+	int				column, row, channel;
+
+	if ( !Hangar_PickerShown() ) {
+		return qfalse;
+	}
+	if ( uis.cursorx < PICKER_X - 6 || uis.cursorx > PICKER_X + PICKER_W + 6 ||
+		uis.cursory < PICKER_Y - 17 || uis.cursory > PICKER_BOTTOM ) {
+		return qfalse;
+	}
+	column = ( uis.cursorx - PICKER_X ) / ( PICKER_CELL + PICKER_GAP );
+	row = ( uis.cursory - PICKER_Y ) / ( PICKER_CELL + PICKER_GAP );
+	if ( uis.cursorx >= PICKER_X && uis.cursory >= PICKER_Y && column < PICKER_COLUMNS && row < PICKER_ROWS ) {
+		if ( robot->color != hangarPalette[row * PICKER_COLUMNS + column] ) {
+			robot->color = hangarPalette[row * PICKER_COLUMNS + column];
+			Hangar_SaveColor();
+		}
+		return qtrue;
+	}
+	for ( channel = 0 ; channel < 3 ; channel++ ) {
+		int		y = PICKER_SLIDER_Y + channel * PICKER_SLIDER_STEP;
+
+		if ( uis.cursory >= y - 5 && uis.cursory <= y + SLIDER_H + 5 &&
+			uis.cursorx >= PICKER_SLIDER_X - 4 && uis.cursorx <= PICKER_SLIDER_X + PICKER_SLIDER_W + 4 ) {
+			hangarMenuInfo.pickerControl = PICKER_RED + channel;
+			Hangar_UpdatePicker();
+			return qtrue;
+		}
+	}
+	return qtrue;		// the panel itself
+}
+
+
+/*
+=================
 Hangar_Pan
 
 WALKER 30.11.2026: shifts the preview by the given part of its half width on the screen;
@@ -1437,6 +1600,7 @@ static void Hangar_DrawPreview( void *self ) {
 	uiPlayerOrbitPanX = uiPlayerOrbitPanY = 0;
 	uiPlayerStudioLight = qfalse;
 	Hangar_DrawLightControls();
+	Hangar_DrawColorPicker();
 	if ( hangarMenuInfo.message[0] ) {
 		Hangar_TextTiny( PREVIEW_X + PREVIEW_W / 2, PREVIEW_Y + 32, hangarMenuInfo.message, UI_CENTER, color_yellow );
 	}
@@ -1515,6 +1679,7 @@ static void Hangar_Draw( void ) {
 		hangarMenuInfo.lighting = qfalse;
 	}
 	Hangar_UpdateLightControl();
+	Hangar_UpdatePicker();
 	if ( hangarMenuInfo.lighting ) {
 		// the light goes the way the mouse does; not lower than 25 degrees (the
 		// shadow volumes must reach the floor) and not past the top
@@ -1585,6 +1750,9 @@ static sfxHandle_t Hangar_Key( int key ) {
 		if ( uis.cursorx >= PREVIEW_X && uis.cursorx <= PREVIEW_X + PREVIEW_W &&
 			uis.cursory >= PREVIEW_Y && uis.cursory < CONTROLS_Y - 2 &&
 			!( hangarMenuInfo.strip != STRIP_NONE && uis.cursory >= STRIP_Y ) ) {
+			if ( key == K_MOUSE1 && Hangar_PickerClick() ) {
+				return 0;
+			}
 			if ( key == K_MOUSE1 && Hangar_LightControlClick() ) {
 				Hangar_UpdateLightControl();
 				return 0;

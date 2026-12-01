@@ -88,7 +88,8 @@ static qboolean RobotChoice_Lost( int index ) {
 =================
 RobotChoice_SyncRobots
 
-the robots of the userinfo, their models in the paint of the team, weapons in the slots
+the robots of the userinfo, their models in the paint chosen in the hangar (01.12.2026:
+no team paints; COLOR - the colour on the parts), weapons in the slots
 =================
 */
 static void RobotChoice_SyncRobots( void ) {
@@ -105,8 +106,8 @@ static void RobotChoice_SyncRobots( void ) {
 		char			model[MAX_QPATH];
 		vec3_t			angles;
 
-		Com_sprintf( model, sizeof( model ), "%s%s", bg_robots[robot->type].model,
-			choiceInfo.team == TEAM_RED ? "/red" : ( choiceInfo.team == TEAM_BLUE ? "/blue" : "" ) );
+		Com_sprintf( model, sizeof( model ), "%s/%s", bg_robots[robot->type].model,
+			bg_robotPaints[robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0] );
 		if ( strcmp( model, choiceInfo.loadedModel[index] ) ) {
 			Q_strncpyz( choiceInfo.loadedModel[index], model, sizeof( choiceInfo.loadedModel[index] ) );
 			VectorClear( angles );
@@ -115,6 +116,7 @@ static void RobotChoice_SyncRobots( void ) {
 			UI_PlayerInfo_SetModel( &choiceInfo.players[index], model );
 			UI_PlayerInfo_SetInfo( &choiceInfo.players[index], LEGS_IDLE, TORSO_STAND, angles, angles, WP_NONE, qfalse );
 		}
+		UI_PlayerInfo_SetPaintColor( &choiceInfo.players[index], robot->paint, robot->color );
 		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 			int		weapon = robot->weapons[slot].type;
 			choiceInfo.players[index].slotModels[slot] = ( slot < bg_robots[robot->type].numSlots && weapon >= 0 && weapon < RWEAPON_COUNT )

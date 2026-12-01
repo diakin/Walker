@@ -979,6 +979,17 @@ void CG_NewClientInfo( int clientNum ) {
 	v = Info_ValueForKey( configstring, "hc" );
 	newInfo.handicap = atoi( v );
 
+	// WALKER 01.12.2026: the colour of the COLOR paint, "pc\ff8020" (the renderer tints the
+	// grey paint of the "color" atlas by the entity colour, materialTint)
+	{
+		int		color = BG_ParseColor( Info_ValueForKey( configstring, "pc" ) );
+
+		newInfo.paintColor[0] = color >= 0 ? ( color >> 16 ) & 255 : 0;
+		newInfo.paintColor[1] = color >= 0 ? ( color >> 8 ) & 255 : 0;
+		newInfo.paintColor[2] = color >= 0 ? color & 255 : 0;
+		newInfo.paintColor[3] = color >= 0 ? 255 : 0;
+	}
+
 	// WALKER: weapons in the slots of the robot with their levels, "osa.2,osa.1"
 	{
 		char	list[64];
@@ -2720,6 +2731,7 @@ void CG_Player( centity_t *cent ) {
 	legs.shadowPlane = shadowPlane;
 	legs.renderfx = renderfx;
 	VectorCopy (legs.origin, legs.oldorigin);	// don't positionally lerp at all
+	Vector4Copy( ci->paintColor, legs.shaderRGBA );		// WALKER 01.12.2026: the COLOR paint
 
 	CG_AddRefEntityWithPowerups( &legs, &cent->currentState, ci->team );
 
@@ -2745,6 +2757,7 @@ void CG_Player( centity_t *cent ) {
 	torso.shadowPlane = shadowPlane;
 	torso.renderfx = renderfx;
 
+	Vector4Copy( ci->paintColor, torso.shaderRGBA );
 	CG_AddRefEntityWithPowerups( &torso, &cent->currentState, ci->team );
 
 #ifdef MISSIONPACK
@@ -2966,6 +2979,7 @@ void CG_Player( centity_t *cent ) {
 
 	head.shadowPlane = shadowPlane;
 	head.renderfx = renderfx;
+	Vector4Copy( ci->paintColor, head.shaderRGBA );
 
 	CG_AddRefEntityWithPowerups( &head, &cent->currentState, ci->team );
 

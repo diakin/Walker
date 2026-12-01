@@ -8,12 +8,14 @@ levels to the video card as they are: no JPG decoding, no mipmaps on the process
 no compression by the driver. The shaders keep the old names.
 
     make_dds.py <data folder>                 convert the atlases in place (build_all.sh)
-    make_dds.py --file <in> <out.dds> bc1|bc5 one file
-    make_dds.py --check <in> bc1|bc5          quality: PSNR of the top level
+    make_dds.py --file <in> <out.dds> bc1|bc3|bc5 one file
+    make_dds.py --check <in> bc1|bc3|bc5          quality: PSNR of the top level
 
 Which files (under models/players/*/ and models/robotweapons/):
     *_bump.tga               -> BC5 (two channels, the slopes; the shader reads .rg)
     *.jpg, both sides >= 256 -> BC1 (DXT1, colour without alpha)
+    *_color.tga (not icon_)  -> BC3 (DXT5): the atlas of the paint "color" (bake_walker.py,
+                                01.12.2026), the share of the paint in the alpha
 The originals are removed, so the paks hold one copy. Material masks (*_mask.tga,
 four channels) stay as they are: step 3 of the plan.
 
@@ -220,6 +222,24 @@ def decode_bc4(raw):
     return np.take_along_axis(palette, index, axis=1)
 
 
+def encode_bc3(pixels):
+    """DXT5: alpha as a BC4 block, then a BC1 colour block (encode_bc1 always gives
+    colour0 > colour1 or equal ends with index 0, so the four-colour reading of DXT5 holds)."""
+    blocks, rows, cols = to_blocks(pixels[..., 3:4])
+    alpha = encode_bc4(blocks[:, :, 0])
+    colour = np.frombuffer(encode_bc1(pixels[..., :3]), dtype=np.uint8).reshape(-1, 8)
+    return np.concatenate([alpha, colour], axis=1).tobytes()
+
+
+def decode_bc3(data, height, width):
+    rows = max(1, (height + 3) // 4)
+    cols = max(1, (width + 3) // 4)
+    raw = np.frombuffer(data, dtype=np.uint8, count=rows * cols * 16).reshape(-1, 16)
+    alpha = decode_bc4(raw[:, :8])
+    colour = decode_bc1(raw[:, 8:].tobytes(), height, width)
+    return np.concatenate([colour, from_blocks(alpha[:, :, None], rows, cols, height, width)], axis=2)
+
+
 def decode_bc5(data, height, width):
     rows = max(1, (height + 3) // 4)
     cols = max(1, (width + 3) // 4)
@@ -232,7 +252,7 @@ def decode_bc5(data, height, width):
 
 # ---------------------------------------------------------------- DDS file
 
-FORMATS = {'bc1': (b'DXT1', encode_bc1, 3), 'bc5': (b'ATI2', encode_bc5, 2)}
+FORMATS = {'bc1': (b'DXT1', encode_bc1, 3), 'bc3': (b'DXT5', encode_bc3, 4), 'bc5': (b'ATI2', encode_bc5, 2)}
 
 
 def dds_header(width, height, levels, fourcc, top_size):
@@ -246,7 +266,7 @@ def dds_header(width, height, levels, fourcc, top_size):
 
 def load_pixels(path, kind):
     image = Image.open(path)
-    image = image.convert('RGB')
+    image = image.convert('RGBA' if kind == 'bc3' else 'RGB')
     return np.asarray(image, dtype=np.uint8)
 
 
@@ -273,6 +293,10 @@ def check(source, kind):
     if kind == 'bc1':
         decoded = decode_bc1(encode_bc1(pixels), height, width)
         print(f'{source}: BC1 {width}x{height}, PSNR {psnr(pixels, decoded):.2f} dB')
+    elif kind == 'bc3':
+        decoded = decode_bc3(encode_bc3(pixels), height, width)
+        print(f'{source}: BC3 {width}x{height}, PSNR colour {psnr(pixels[..., :3], decoded[..., :3]):.2f} dB, '
+              f'alpha {psnr(pixels[..., 3], decoded[..., 3]):.2f} dB')
     else:
         decoded = decode_bc5(encode_bc5(pixels), height, width)
         print(f'{source}: BC5 {width}x{height}, PSNR R+G {psnr(pixels[..., :2], decoded):.2f} dB')
@@ -284,6 +308,8 @@ def kind_of(path):
     name = os.path.basename(path).lower()
     if name.endswith('_bump.tga'):
         return 'bc5'
+    if name.endswith('_color.tga') and not name.startswith('icon_'):    # the icon is a 2D image without mipmaps
+        return 'bc3'
     if name.endswith('.jpg'):
         with Image.open(path) as image:
             if min(image.size) >= MIN_COLOUR_SIDE:

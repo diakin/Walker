@@ -398,6 +398,7 @@ typedef struct {
 	sfxHandle_t		sounds[MAX_CUSTOM_SOUNDS];
 
 	int				slotWeapons[ROBOT_MAX_SLOTS];	// WALKER: robotWeapon_t by slot, -1 empty ("rw")
+	byte			paintColor[4];		// WALKER 01.12.2026: the COLOR paint ("pc"), alpha 0 - none
 	int				slotLevels[ROBOT_MAX_SLOTS];
 } clientInfo_t;
 

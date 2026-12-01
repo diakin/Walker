@@ -1040,6 +1040,7 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 	VectorCopy( origin, legs.lightingOrigin );
 	legs.renderfx = renderfx;
 	VectorCopy (legs.origin, legs.oldorigin);
+	Vector4Copy( pi->paintColor, legs.shaderRGBA );		// WALKER 01.12.2026: the COLOR paint
 
 	trap_R_AddRefEntityToScene( &legs );
 
@@ -1062,6 +1063,7 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 	UI_PositionRotatedEntityOnTag( &torso, &legs, pi->legsModel, "tag_torso");
 
 	torso.renderfx = renderfx;
+	Vector4Copy( pi->paintColor, torso.shaderRGBA );
 
 	trap_R_AddRefEntityToScene( &torso );
 
@@ -1079,6 +1081,7 @@ void UI_DrawPlayer( float x, float y, float w, float h, playerInfo_t *pi, int ti
 	UI_PositionRotatedEntityOnTag( &head, &torso, pi->torsoModel, "tag_head");
 
 	head.renderfx = renderfx;
+	Vector4Copy( pi->paintColor, head.shaderRGBA );
 
 	trap_R_AddRefEntityToScene( &head );
 
@@ -1410,6 +1413,23 @@ qboolean UI_RegisterClientModelname( playerInfo_t *pi, const char *modelSkinName
 	}
 
 	return qtrue;
+}
+
+
+/*
+=================
+UI_PlayerInfo_SetPaintColor
+
+WALKER 01.12.2026: the colour of the COLOR paint for the parts of the robot (the renderer
+tints the grey paint of the "color" atlas by it); other paints - no colour. After
+UI_PlayerInfo_SetModel (it clears the player)
+=================
+*/
+void UI_PlayerInfo_SetPaintColor( playerInfo_t *pi, int paint, int color ) {
+	pi->paintColor[0] = ( color >> 16 ) & 255;
+	pi->paintColor[1] = ( color >> 8 ) & 255;
+	pi->paintColor[2] = color & 255;
+	pi->paintColor[3] = paint == ROBOT_PAINT_COLOR ? 255 : 0;
 }
 
 
