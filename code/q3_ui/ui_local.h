@@ -575,6 +575,7 @@ typedef struct {
 	qhandle_t			rb_off;
 	float				scale;
 	float				bias;
+	float				yBias;		// WALKER: screens narrower than 4:3 (5:4) centre the menus vertically
 	qboolean			demoversion;
 	qboolean			firstdraw;
 } uiStatic_t;

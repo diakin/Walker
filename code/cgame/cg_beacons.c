@@ -21,6 +21,10 @@ This file is part of WALKER, based on the Quake III Arena source code
 
 static const vec3_t	colorAlly = { 0.25f, 0.55f, 1.0f };
 static const vec3_t	colorEnemy = { 1.0f, 0.22f, 0.16f };
+// WALKER (01.12.2026): robot icons in the HUD are drawn over the sky; the light team blue
+// was lost on it. A deep saturated blue and a dark shadow under every icon.
+static const vec3_t	colorAllyIcon = { 0.05f, 0.24f, 1.0f };
+static const vec3_t	colorShadow = { 0.0f, 0.0f, 0.0f };
 static const vec3_t	colorFree = { 1.0f, 1.0f, 1.0f };
 static const vec3_t	beamAlly = { 0.0f, 0.22f, 1.0f };	// 29.11.2026: the blue beam deeper than the HUD blue (additive, over the sky it went white)
 
@@ -338,6 +342,19 @@ static void CG_DrawTinted( float x, float y, float width, float height, qhandle_
 	trap_R_SetColor( NULL );
 }
 
+/*
+================
+CG_DrawRobotIcon
+
+WALKER (01.12.2026): a robot icon with a dark shadow one unit down and right, so that
+it reads on the sky as well as on the ground.
+================
+*/
+static void CG_DrawRobotIcon( float x, float y, float size, const float *rgb, float alpha ) {
+	CG_DrawTinted( x + 1, y + 1, size, size, cgs.media.hudRobot, colorShadow, 0.75f * alpha );
+	CG_DrawTinted( x, y, size, size, cgs.media.hudRobot, rgb, alpha );
+}
+
 static float CG_Clamp01( float value ) {
 	if ( value < 0 ) {
 		return 0;
@@ -381,10 +398,10 @@ static void CG_DrawBeaconTop( const entityState_t **states, int count ) {
 		}
 		if ( info->team == allyTeam ) {
 			x = 320 - 44 - ( ++allies ) * ( TOP_ICON + 3 );
-			CG_DrawTinted( x, y + 3, TOP_ICON, TOP_ICON, cgs.media.hudRobot, colorAlly, 1 );
+			CG_DrawRobotIcon( x, y + 3, TOP_ICON, colorAllyIcon, 1 );
 		} else {
 			x = 320 + 44 + ( enemies++ ) * ( TOP_ICON + 3 );
-			CG_DrawTinted( x, y + 3, TOP_ICON, TOP_ICON, cgs.media.hudRobot, colorEnemy, 1 );
+			CG_DrawRobotIcon( x, y + 3, TOP_ICON, colorEnemy, 1 );
 		}
 	}
 
@@ -477,7 +494,7 @@ void CG_DrawRobotStatus( void ) {
 	}
 	if ( cgs.gametype == GT_BEACONS ) {
 		for ( index = 0 ; index < ps->stats[STAT_ROBOTS] ; index++ ) {
-			CG_DrawTinted( x + index * 15, y + 1, 13, 13, cgs.media.hudRobot, index == 0 ? colorWhite : colorAlly, index == 0 ? 1.0f : 0.8f );
+			CG_DrawRobotIcon( x + index * 15, y + 1, 13, index == 0 ? colorWhite : colorAllyIcon, 1.0f );
 		}
 	}
 }

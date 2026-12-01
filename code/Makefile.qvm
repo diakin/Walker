@@ -6,7 +6,7 @@
 # Windows (from the "code" directory, MinGW gcc and mingw32-make in PATH):
 #   mingw32-make -f Makefile.qvm
 # Linux:
-#   make -f Makefile.qvm
+#   make -f Makefile.qvm            (64-bit: make -f Makefile.qvm HOSTCC="gcc -m32", lcc crashes in 64 bits)
 #
 # Result: ../walker/dist/basewalker/vm/qagame.qvm, cgame.qvm, ui.qvm
 # The tools run on the build machine, so they are compiled with HOSTCC (default gcc),

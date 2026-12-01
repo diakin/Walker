@@ -359,7 +359,7 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 	trap_R_SetColor( color );
 	
 	ax = x * uis.scale + uis.bias;
-	ay = y * uis.scale;
+	ay = y * uis.scale + uis.yBias;
 
 	s = str;
 	while ( *s )
@@ -469,7 +469,7 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 	trap_R_SetColor( color );
 	
 	ax = x * uis.scale + uis.bias;
-	ay = y * uis.scale;
+	ay = y * uis.scale + uis.yBias;
 
 	s = str;
 	while ( *s )
@@ -660,7 +660,7 @@ static void UI_DrawString2( int x, int y, const char* str, vec4_t color, int cha
 	trap_R_SetColor( color );
 	
 	ax = x * uis.scale + uis.bias;
-	ay = y * uis.scale;
+	ay = y * uis.scale + uis.yBias;
 	aw = charw * uis.scale;
 	ah = charh * uis.scale;
 
@@ -1132,13 +1132,17 @@ void UI_Init( void ) {
 
 	// for 640x480 virtualized screen
 	uis.scale = uis.glconfig.vidHeight * (1.0/480.0);
+	uis.yBias = 0;
 	if ( uis.glconfig.vidWidth * 480 > uis.glconfig.vidHeight * 640 ) {
 		// wide screen
 		uis.bias = 0.5 * ( uis.glconfig.vidWidth - ( uis.glconfig.vidHeight * (640.0/480.0) ) );
 	}
 	else {
-		// no wide screen
+		// WALKER (01.12.2026): narrower than 4:3 (1280x1024 is 5:4) - the menu scaled by the
+		// height went past the right edge (ACCEPT cut off); scale by the width, centre vertically
+		uis.scale = uis.glconfig.vidWidth * (1.0/640.0);
 		uis.bias = 0;
+		uis.yBias = 0.5 * ( uis.glconfig.vidHeight - 480.0 * uis.scale );
 	}
 
 	// initialize the menu system
@@ -1169,7 +1173,7 @@ Adjusted for resolution and screen aspect ratio
 void UI_AdjustFrom640( float *x, float *y, float *w, float *h ) {
 	// expect valid pointers
 	*x = *x * uis.scale + uis.bias;
-	*y *= uis.scale;
+	*y = *y * uis.scale + uis.yBias;
 	*w *= uis.scale;
 	*h *= uis.scale;
 }
