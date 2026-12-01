@@ -56,7 +56,8 @@ typedef enum {
 	WFIRE_BULLET,			// hitscan, tracer
 	WFIRE_SHELL,			// projectile with an explosion
 	WFIRE_PLASMA,			// projectile, plasma ball
-	WFIRE_RAIL				// hitscan through the line of sight, beam
+	WFIRE_RAIL,				// hitscan through the line of sight, beam
+	WFIRE_SALVO				// 01.12.2026: a salvo of unguided rockets (SALVO_ROCKETS, damage per salvo)
 } weaponFire_t;
 
 typedef enum {
@@ -151,7 +152,7 @@ int		BG_PlayerLevelXP( int level );					// experience from level to level + 1
 // the stock ones. Game, cgame and ui read them (CVAR_SYSTEMINFO from the server); the ui
 // balance menu (ui_balance.c) writes them.
 #define ARMOR_MIN_PASS		5		// the armor stops at most 4/5 of a hit
-#define BALANCE_VERSION		"v2"	// first word of a balance cvar; older ones are dropped
+#define BALANCE_VERSION		"v3"	// first word of a balance cvar; older ones are dropped
 
 typedef enum {
 	RPARAM_STRUCTURE,

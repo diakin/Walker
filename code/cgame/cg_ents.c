@@ -450,6 +450,12 @@ static void CG_Missile( centity_t *cent ) {
 	}
 	weapon = &cg_weapons[s1->weapon];
 
+	// WALKER (01.12.2026): a rocket of a salvo still in its tube (TR_ROCKET before its
+	// launch time): nothing to draw, no trail yet
+	if ( s1->pos.trType == TR_ROCKET && cg.time < s1->pos.trTime ) {
+		return;
+	}
+
 	// calculate the axis
 	VectorCopy( s1->angles, cent->lerpAngles);
 

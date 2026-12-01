@@ -1266,7 +1266,9 @@ typedef enum {
 	TR_LINEAR,
 	TR_LINEAR_STOP,
 	TR_SINE,					// value = base + sin( time / duration ) * delta
-	TR_GRAVITY
+	TR_GRAVITY,
+	TR_ROCKET					// WALKER (01.12.2026): salvo rocket - waits until trTime, then linear
+								// with a sideways sway; trDuration is the sway seed (bg_misc.c)
 } trType_t;
 
 typedef struct {

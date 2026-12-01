@@ -1037,6 +1037,65 @@ static void Robot_Rail( gentity_t *ent, int damage, float range, int weapon ) {
 
 /*
 ===============
+Robot_RocketSalvo
+
+WALKER (01.12.2026): SHMEL, a salvo of SALVO_ROCKETS unguided rockets. Each from its tube
+(the 3 x 2 tubes of the model, make_robots.py weapon_shmel; right and up of the muzzle),
+SALVO_STAGGER msec after the one before (the rocket waits in its tube, TR_ROCKET), in its
+own direction within SALVO_SPREAD of the aim, swaying on the way (bg_misc.c). The damage of
+the salvo is shared out between the rockets.
+===============
+*/
+#define SALVO_ROCKETS	6
+#define SALVO_STAGGER	50			// msec between two rockets
+#define SALVO_SPREAD	0.025f		// radians at most from the aim, up and sideways
+#define SALVO_PRESTEP	50			// as MISSILE_PRESTEP_TIME of g_missile.c
+
+static const float salvoTubes[SALVO_ROCKETS][2] = {		// units right and up of the muzzle
+	{ -2.0f, 1.1f }, { 2.0f, -1.1f }, { 0.0f, 1.1f }, { -2.0f, -1.1f }, { 2.0f, 1.1f }, { 0.0f, -1.1f }
+};
+
+static void Robot_RocketSalvo( gentity_t *ent, int weapon, int damage ) {
+	const robotWeaponInfo_t	*info = &bg_robotWeapons[weapon];
+	float		speed = info->projectileSpeed * ROBOT_UNITS_PER_METRE;
+	int			flight = info->range * 1000 / ( info->projectileSpeed > 0 ? info->projectileSpeed : 1 );
+	int			each = damage / SALVO_ROCKETS;
+	int			index;
+
+	if ( each < 1 ) {
+		each = 1;
+	}
+	for ( index = 0; index < SALVO_ROCKETS; index++ ) {
+		vec3_t		start, direction;
+		trace_t		trace;
+		gentity_t	*missile;
+		int			delay = index * SALVO_STAGGER;
+
+		VectorMA( muzzle, salvoTubes[index][0], right, start );
+		VectorMA( start, salvoTubes[index][1], up, start );
+		trap_Trace( &trace, muzzle, NULL, NULL, start, ent->s.number, MASK_SHOT );
+		VectorCopy( trace.endpos, start );
+		SnapVector( start );
+		VectorCopy( forward, direction );
+		VectorMA( direction, crandom() * SALVO_SPREAD, right, direction );
+		VectorMA( direction, crandom() * SALVO_SPREAD, up, direction );
+		VectorNormalize( direction );
+		missile = fire_rocket( ent, start, direction );
+		missile->damage = each;
+		missile->splashDamage = each / 2;
+		missile->splashRadius = info->splashRadius;
+		missile->s.generic1 = weapon + 1;		// cgame: how to draw it (cg_ents.c)
+		missile->s.pos.trType = TR_ROCKET;
+		missile->s.pos.trTime = level.time - SALVO_PRESTEP + delay;
+		missile->s.pos.trDuration = rand() & 1023;		// the sway seed
+		VectorScale( direction, speed, missile->s.pos.trDelta );
+		SnapVector( missile->s.pos.trDelta );
+		missile->nextthink = level.time + delay + flight;	// bursts at its range
+	}
+}
+
+/*
+===============
 G_RobotFireWeapon
 
 WALKER: one shot of the weapon in a slot of the robot (g_robots.c, G_RobotFire).
@@ -1114,6 +1173,9 @@ void G_RobotFireWeapon( gentity_t *ent, int slot, int weapon, int weaponLevel, i
 		break;
 	case WFIRE_RAIL:
 		Robot_Rail( ent, damage, range, weapon );
+		break;
+	case WFIRE_SALVO:
+		Robot_RocketSalvo( ent, weapon, damage );
 		break;
 	}
 }

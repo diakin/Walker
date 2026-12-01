@@ -52,7 +52,11 @@ robotInfo_t bg_robots[ROBOT_COUNT] = {
 // reload of an empty one (msec)
 robotWeaponInfo_t bg_robotWeapons[RWEAPON_COUNT] = {
 	{ "osa",	"OSA",		"Rotary machine gun, light weapon",	WCLASS_LIGHT,	WFIRE_BULLET,	290,	125,	450,	0,	0,		300,	1200,	16,	60,	3000 },
-	{ "shmel",	"SHMEL",	"Rocket pod, light weapon",			WCLASS_LIGHT,	WFIRE_SHELL,	2600,	1000,	500,	60,	1400,	0,		1800,	10,	4,	4000 },
+	// 01.12.2026: SHMEL fires a salvo of 6 rockets (WFIRE_SALVO): the damage is per salvo, the
+	// magazine is one salvo; 5600 per 300 + 4000 msec keeps the damage per second of the old
+	// 4 shells of 2600 (1300 in the balance screen); the rockets fly at 500 m/s (were 1400):
+	// the flight over the whole range takes a second, it can be seen
+	{ "shmel",	"SHMEL",	"Rocket pod, light weapon",			WCLASS_LIGHT,	WFIRE_SALVO,	5600,	300,	500,	60,	500,	0,		1800,	10,	1,	4000 },
 	{ "topor",	"TOPOR",	"Autocannon, medium weapon",		WCLASS_MEDIUM,	WFIRE_BULLET,	500,	333,	700,	0,	0,		150,	2500,	22,	24,	4000 },
 	{ "iskra",	"ISKRA",	"Plasma gun, medium weapon",		WCLASS_MEDIUM,	WFIRE_PLASMA,	700,	400,	600,	50,	1800,	0,		3000,	20,	15,	4000 },
 	{ "taran",	"TARAN",	"Cannon, heavy weapon",				WCLASS_HEAVY,	WFIRE_SHELL,	9000,	2000,	750,	90,	2400,	0,		4500,	33,	4,	6000 },
@@ -437,7 +441,7 @@ qboolean BG_WeaponHasParam( int weapon, int param ) {
 	switch ( param ) {
 	case WPARAM_SPLASH:
 	case WPARAM_PROJECTILE_SPEED:
-		return fire == WFIRE_SHELL || fire == WFIRE_PLASMA;
+		return fire == WFIRE_SHELL || fire == WFIRE_PLASMA || fire == WFIRE_SALVO;
 	case WPARAM_SPREAD:
 		return fire == WFIRE_BULLET;
 	default:

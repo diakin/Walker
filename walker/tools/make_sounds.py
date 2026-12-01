@@ -202,12 +202,61 @@ def heavy_cannon_shot():
     return taran_variants.variant_d(np.random.default_rng(304))
 
 
-def rocket_pod_shot():
-    """SHMEL: короткий пуск лёгкой ракеты."""
+def rocket_launch_unit(generator, scale=1.0):
+    """один пуск лёгкой ракеты (01.12.2026, по образцу пользователя
+    launching-a-projectile-from-a-rocket-launcher.wav, сам образец в проект не кладётся).
+    Замер образца: первые ~0,15 с - шипящий свист с серединой 1,5-2 кГц (полосы 400-600 Гц и
+    выше), затем рёв 80-300 Гц, к 0,6 с втрое тише, хвост до ~1,5 с. Здесь то же, сжатое:
+    хлопок 1-5 кГц 8 мс, свист 400-2500 Гц до 0,12 с, рёв 60-320 Гц (подъём 0,03 с, спад 0,14 с,
+    мягкий перегруз) и гул 40-140 Гц, слабое шипение 2-7 кГц; 0,45 с. scale - сдвиг полос (разные ракеты)."""
+    seconds = 0.45
+    size = int(seconds * RATE)
+
+    def colored(low, high):
+        return band(generator.normal(0, 1, size), low * scale, min(high * scale, RATE / 2 - 100))
+
+    t = time(seconds)
+    pop = colored(1000, 5000) * np.exp(-t / 0.008) * 0.45
+    whoosh = colored(400, 2500) * np.clip(t / 0.04, 0, 1) * np.exp(-np.maximum(t - 0.04, 0) / 0.06) * 0.8
+    shape = np.clip((t - 0.01) / 0.03, 0, 1) * np.exp(-np.maximum(t - 0.06, 0) / 0.14)
+    roar = colored(60, 320) * shape
+    roar = np.tanh(roar * 2.2) / 2.2 * 2.6
+    rumble = colored(40, 140) * shape * 1.9
+    hiss = colored(2000, 7000) * np.exp(-t / 0.05) * 0.14
+    return pop + whoosh + roar + rumble + hiss
+
+
+def rocket_salvo(generator, launches, stagger=0.05, offset=0.0):
+    """залп SHMEL (01.12.2026): launches пусков через stagger с (как ракеты в игре:
+    g_weapon.c, SALVO_STAGGER 50 мс), громкость и полосы у каждого чуть свои; короткий
+    отзвук. Около 0,75 с."""
+    seconds = offset + stagger * (launches - 1) + 0.45 + 0.05
+    result = np.zeros(int(seconds * RATE))
+    for index in range(launches):
+        unit = rocket_launch_unit(generator, 0.9 + 0.2 * generator.random()) * (0.8 + 0.2 * generator.random())
+        start = int((offset + index * stagger + generator.uniform(-0.004, 0.004)) * RATE)
+        start = max(start, 0)
+        result[start:start + len(unit)] += unit[:len(result) - start]
+    fade = int(0.08 * RATE)
+    result[-fade:] *= np.linspace(1, 0, fade) ** 2
+    return reverb(result, 0.15, 0.2, generator)
+
+
+def rocket_pod_shot(seed=505):
+    """SHMEL: залп из 6 ракет (01.12.2026, был один короткий пуск)."""
     seconds = 0.6
-    blast = band(noise(seconds), 150, 3000) * envelope(seconds, 0.003, 0.12)
-    hiss = band(noise(seconds), 2000, 9000) * envelope(seconds, 0.02, 0.3) * 0.45
-    return reverb(mix(blast, hiss), 0.2, 0.25)
+    # прежние вызовы общего генератора (шум двух слоёв и отзвук), чтобы остальные звуки не изменились
+    noise(seconds), noise(seconds)
+    rng.normal(0, 1, int(0.2 * 2 * RATE))
+    return rocket_salvo(np.random.default_rng(seed), 6)
+
+
+def rocket_pod_pair(seed=506):
+    """два SHMEL одним залпом: 12 пусков, вторая установка на 12 мс позже"""
+    generator = np.random.default_rng(seed)
+    first = rocket_salvo(generator, 6)
+    second = rocket_salvo(generator, 6, offset=0.012)
+    return mix(first, second)
 
 
 # ---------------------------------------------------------------- робот
@@ -451,7 +500,7 @@ def main():
     def pair(first, second):
         return first / np.max(np.abs(first)) + second / np.max(np.abs(second))
     save('weapons/robot/osa_pair.wav', pair(osa_shot, cannon_shot(1)), 0.95)
-    save('weapons/robot/shmel_pair.wav', pair(rocket_pod_shot(), rocket_pod_shot()), 0.9)
+    save('weapons/robot/shmel_pair.wav', rocket_pod_pair(), 0.9)
     count = sum(len(files) for _, _, files in os.walk(os.path.join(OUT, 'sound')))
     print('sounds:', count)
 

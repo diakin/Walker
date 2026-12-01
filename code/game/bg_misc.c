@@ -1191,6 +1191,59 @@ qboolean BG_CanItemBeGrabbed( int gametype, const entityState_t *ent, const play
 
 /*
 ================
+BG_RocketPath
+
+WALKER (01.12.2026): TR_ROCKET, a rocket of a salvo (g_weapon.c, Robot_RocketSalvo). Until
+trTime it waits at trBase (in its tube; the cgame does not draw it), then flies along
+trDelta and sways sideways and up and down: amplitude ROCKET_SWAY_UNITS x 0.5..1.25,
+3..5.4 swings a second, the phase and the shape from the seed in trDuration. The sway grows
+from 0 over the first ROCKET_SWAY_RAMP seconds, so the rocket leaves its tube straight.
+================
+*/
+#define ROCKET_SWAY_UNITS	7.0f
+#define ROCKET_SWAY_RAMP	0.08f
+
+static void BG_RocketPath( const trajectory_t *tr, int atTime, vec3_t position, vec3_t velocity ) {
+	float	seconds = ( atTime - tr->trTime ) * 0.001f;
+	int		seed = tr->trDuration;
+	float	amplitude = ROCKET_SWAY_UNITS * ( 0.5f + 0.25f * ( seed & 3 ) );
+	float	frequency = 3.0f + 0.8f * ( ( seed >> 2 ) & 3 );
+	float	phase = 0.39f * ( ( seed >> 4 ) & 15 );
+	float	ramp, angle, rate, sideways, vertical;
+	vec3_t	side, lift, straight;
+	static const vec3_t	upward = { 0, 0, 1 };
+
+	if ( seconds < 0 ) {
+		seconds = 0;
+	}
+	VectorCopy( tr->trDelta, straight );
+	CrossProduct( straight, upward, side );
+	if ( VectorNormalize( side ) < 0.001f ) {
+		VectorSet( side, 0, 1, 0 );
+	}
+	CrossProduct( side, straight, lift );
+	VectorNormalize( lift );
+	ramp = seconds < ROCKET_SWAY_RAMP ? seconds / ROCKET_SWAY_RAMP : 1;
+	angle = 2 * M_PI * frequency * seconds + phase;
+	rate = 2 * M_PI * frequency;
+	if ( position ) {
+		sideways = amplitude * ramp * sin( angle );
+		vertical = amplitude * ramp * 0.6f * sin( angle * 1.37f + 1.1f );
+		VectorMA( tr->trBase, seconds, straight, position );
+		VectorMA( position, sideways, side, position );
+		VectorMA( position, vertical, lift, position );
+	}
+	if ( velocity ) {
+		sideways = amplitude * ramp * rate * cos( angle );
+		vertical = amplitude * ramp * 0.6f * rate * 1.37f * cos( angle * 1.37f + 1.1f );
+		VectorCopy( straight, velocity );
+		VectorMA( velocity, sideways, side, velocity );
+		VectorMA( velocity, vertical, lift, velocity );
+	}
+}
+
+/*
+================
 BG_EvaluateTrajectory
 
 ================
@@ -1227,6 +1280,9 @@ void BG_EvaluateTrajectory( const trajectory_t *tr, int atTime, vec3_t result ) 
 		deltaTime = ( atTime - tr->trTime ) * 0.001;	// milliseconds to seconds
 		VectorMA( tr->trBase, deltaTime, tr->trDelta, result );
 		result[2] -= 0.5 * DEFAULT_GRAVITY * deltaTime * deltaTime;		// FIXME: local gravity...
+		break;
+	case TR_ROCKET:
+		BG_RocketPath( tr, atTime, result, NULL );
 		break;
 	default:
 		Com_Error( ERR_DROP, "BG_EvaluateTrajectory: unknown trType: %i", tr->trTime );
@@ -1270,6 +1326,9 @@ void BG_EvaluateTrajectoryDelta( const trajectory_t *tr, int atTime, vec3_t resu
 		deltaTime = ( atTime - tr->trTime ) * 0.001;	// milliseconds to seconds
 		VectorCopy( tr->trDelta, result );
 		result[2] -= DEFAULT_GRAVITY * deltaTime;		// FIXME: local gravity...
+		break;
+	case TR_ROCKET:
+		BG_RocketPath( tr, atTime, NULL, result );
 		break;
 	default:
 		Com_Error( ERR_DROP, "BG_EvaluateTrajectoryDelta: unknown trType: %i", tr->trTime );
