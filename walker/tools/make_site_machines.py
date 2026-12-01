@@ -12,8 +12,14 @@ z вверх, начало - на земле под серединой маши�
 
 На карте это сущности misc_walker_model (g_misc.c): их рисует игра как модели роботов и оружия -
 с бликом, рельефом и отражением окружения; стёкла кабин прозрачные (класс glass в
-bake_weapons.py), за ними видны сиденья, приборная панель, руль, рычаги. Габариты те же, что
-у прежних простых моделей из make_map_site.py: невидимые стенки столкновений карты подходят.
+bake_weapons.py), за ними видны сиденья, приборная панель, руль, рычаги.
+
+Размер (01.12.2026): роботы ростом 65-75 единиц - около 15 м при 4,5 единицы на метр, а машины
+были построены в 6-7 раз крупнее настоящих. Геометрия и запекание остались в прежних единицах
+(износ, грязь, надписи подобраны под них), а игра уменьшает модель при загрузке:
+asset.extras.q3_scale = RENDER_SCALE машины. Бетономешалка 0,155 - 42 × 12 × 18 единиц
+(9,4 × 2,7 × 3,9 м), экскаватор 0,14 - гусеницы 21 единица (4,7 м), кабина 14 (3,1 м).
+Столкновения и тени на карте (make_map_site.py) берут те же множители.
 
 Геометрия - помощники make_robots.py (box, cylinder, lathe, outline_plate, hose, decal).
 """
@@ -26,6 +32,8 @@ import make_robots as mr
 
 OUT = sys.argv[1]
 FOLDER = 'models/sitemachines'
+# во сколько раз игра уменьшает модель (asset.extras.q3_scale), см. начало файла
+RENDER_SCALE = {'mixer': 0.155, 'excavator': 0.14}
 
 
 # ================================================================ помощники
@@ -179,7 +187,8 @@ def write(name, part, decals, ground_dirt):
     length = struct.unpack('<I', data[12:16])[0]
     document = json.loads(data[20:20 + length])
     binary = data[20 + length + 8:]
-    document['asset'].setdefault('extras', {}).update({'walker_no_muzzle': True, 'walker_ground_dirt': ground_dirt})
+    document['asset'].setdefault('extras', {}).update({'walker_no_muzzle': True, 'walker_ground_dirt': ground_dirt,
+                                                       'q3_scale': RENDER_SCALE[name]})
     text = json.dumps(document, separators=(',', ':')).encode()
     text += b' ' * ((4 - len(text) % 4) % 4)
     with open(path, 'wb') as handle:

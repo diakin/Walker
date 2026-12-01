@@ -940,6 +940,9 @@ void CM_SplitLeafs( void ) {
 	cLeaf_t		*leafs;
 	int			*leafbrushes;
 
+#ifdef BSPC
+	return;		// WALKER (01.12.2026): bspc has no cvars; the split only speeds up traces, answers are the same
+#endif
 	if ( !Cvar_Get( "cm_splitLeafs", "1", 0 )->integer || cm.numNodes < 1 ) {
 		return;
 	}
