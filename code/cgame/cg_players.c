@@ -306,6 +306,18 @@ static qboolean	CG_FileExists(const char *filename) {
 
 /*
 ==========================
+CG_TeamPaints
+
+WALKER (01.12.2026): no team paints of the robots (the red and blue skins): every robot
+has its own paint in every game type, friend or foe shows by the bar over the robot
+==========================
+*/
+static qboolean CG_TeamPaints( void ) {
+	return qfalse;
+}
+
+/*
+==========================
 CG_FindClientModelFile
 ==========================
 */
@@ -313,7 +325,9 @@ static qboolean	CG_FindClientModelFile( char *filename, int length, clientInfo_t
 	char *team, *charactersFolder;
 	int i;
 
-	if ( cgs.gametype >= GT_TEAM ) {
+	// WALKER (01.12.2026): robots keep their own paint in team games too, no red and blue
+	// paints; friend or foe shows by the colour of the bar over the robot
+	if ( CG_TeamPaints() ) {
 		switch ( ci->team ) {
 			case TEAM_BLUE: {
 				team = "blue";
@@ -342,7 +356,7 @@ static qboolean	CG_FindClientModelFile( char *filename, int length, clientInfo_t
 			if ( CG_FileExists( filename ) ) {
 				return qtrue;
 			}
-			if ( cgs.gametype >= GT_TEAM ) {
+			if ( CG_TeamPaints() ) {
 				if ( i == 0 && teamName && *teamName ) {
 					//								"models/players/characters/james/stroggs/lower_red.skin"
 					Com_sprintf( filename, length, "models/players/%s%s/%s%s_%s.%s", charactersFolder, modelName, teamName, base, team, ext );
@@ -388,7 +402,9 @@ static qboolean	CG_FindClientHeadFile( char *filename, int length, clientInfo_t 
 	char *team, *headsFolder;
 	int i;
 
-	if ( cgs.gametype >= GT_TEAM ) {
+	// WALKER (01.12.2026): robots keep their own paint in team games too, no red and blue
+	// paints; friend or foe shows by the colour of the bar over the robot
+	if ( CG_TeamPaints() ) {
 		switch ( ci->team ) {
 			case TEAM_BLUE: {
 				team = "blue";
@@ -422,7 +438,7 @@ static qboolean	CG_FindClientHeadFile( char *filename, int length, clientInfo_t 
 			if ( CG_FileExists( filename ) ) {
 				return qtrue;
 			}
-			if ( cgs.gametype >= GT_TEAM ) {
+			if ( CG_TeamPaints() ) {
 				if ( i == 0 &&  teamName && *teamName ) {
 					Com_sprintf( filename, length, "models/players/%s%s/%s%s_%s.%s", headsFolder, headModelName, teamName, base, team, ext );
 				}
@@ -900,19 +916,19 @@ qboolean CG_IsRobotModel( const char *modelName ) {
 ======================
 CG_RegisterRobotModels
 
-WALKER: loads the parts and team paints of every robot type into the renderer
+WALKER: loads the parts and the paint of every robot type into the renderer
 cache, so a player who changes the robot at respawn gets it at once
 ======================
 */
 void CG_RegisterRobotModels( void ) {
-	static const char	*skins[] = { "default", "red", "blue" };
+	static const char	*skins[] = { "default" };		// 01.12.2026: no red and blue paints (CG_TeamPaints)
 	static const char	*parts[] = { "lower", "upper", "head" };
 	int					robot, part, skin;
 
 	for ( robot = 0 ; robot < ROBOT_COUNT ; robot++ ) {
 		for ( part = 0 ; part < 3 ; part++ ) {
 			trap_R_RegisterModel( va( "models/players/%s/%s.md3", bg_robots[robot].model, parts[part] ) );
-			for ( skin = 0 ; skin < 3 ; skin++ ) {
+			for ( skin = 0 ; skin < (int)( sizeof( skins ) / sizeof( skins[0] ) ) ; skin++ ) {
 				trap_R_RegisterSkin( va( "models/players/%s/%s_%s.skin", bg_robots[robot].model, parts[part], skins[skin] ) );
 			}
 		}
