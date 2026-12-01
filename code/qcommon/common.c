@@ -2811,6 +2811,7 @@ void Com_Frame( void ) {
 		minMsec = 1;
 	}
 	do {
+		NET_FlushPacketQueue();		// WALKER 02.12.2026: the delayed packets that are due
 		com_frameTime = Com_EventLoop();
 		if ( lastTime > com_frameTime ) {
 			lastTime = com_frameTime;		// possible on first frame
