@@ -1332,6 +1332,13 @@ Esc -> END BATTLE (TEST) (или команда cmd endbattle) завершае�
   renderer/tr_image.c    анизотропная фильтрация текстур (r_ext_texture_filter_anisotropic 1,
                          r_ext_max_anisotropy 8): земля не размывается под острым углом;
                          r_picmip 0 по умолчанию — текстуры в полном размере
+  renderer/tr_image.c,   сжатие текстур драйвером при загрузке (01.12.2026, шаг 1 плана
+  tr_init.c, qgl.h       walker/docs/texture_compression_plan.md): цвет моделей - DXT1, карты
+                         рельефа - RGTC2; r_compressTextures 0 - без сжатия, 1 - модели
+                         (models/, по умолчанию), 2 - и текстуры карты (textures/). Расширения
+                         проверяются по полной строке glGetString. imagelist пишет объём каждой
+                         текстуры и итог в МБ. Под Wine на «Острове» текстуры 556 -> 221 МБ
+                         (2 - 154 МБ); загрузка дольше: сжимает процессор драйвера
   q3_ui/ui_selectbots.c  новое меню BOTS (Esc в игре): все боты списком, щелчок добавляет
                          бота в бой или убирает; заменяет ADD BOTS и REMOVE BOTS
   q3_ui/ui_players.c     превью робота в меню подгоняется под настоящие размеры модели,

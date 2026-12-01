@@ -40,6 +40,100 @@ static void LoadJPG( const char *name, byte **pic, int *width, int *height );
 
 static byte			 s_intensitytable[256];
 qboolean			tr_imageRawData;		// WALKER: the next images loaded are data (tr_shader.c, materialBump)
+
+/*
+WALKER (01.12.2026): compression of textures by the driver at upload,
+walker/docs/texture_compression_plan.md, step 1. Colour without alpha goes to
+DXT1 (0.5 byte a pixel instead of 4), relief maps to RGTC2 (1 byte; the shader
+reads only .rg). Which images: r_compressTextures 1 - models/, 2 - also
+textures/ of the map; only images with mipmaps, never lightmaps or 2D.
+*/
+qboolean			tr_compressDXT1;
+qboolean			tr_compressRGTC;
+static qboolean		imageCompress;			// the image being created may be compressed (R_CreateImage)
+
+/*
+================
+R_InitTextureCompression
+
+The full extension string: glConfig.extensions_string holds 8 KB, and the list
+of a modern NVIDIA driver is longer, the EXT_ extensions come after the ARB_ ones.
+================
+*/
+void R_InitTextureCompression( void ) {
+	const char	*extensions;
+
+	tr_compressDXT1 = qfalse;
+	tr_compressRGTC = qfalse;
+	if ( r_compressTextures->integer <= 0 ) {
+		return;
+	}
+	extensions = (const char *)qglGetString( GL_EXTENSIONS );
+	if ( !extensions ) {
+		return;
+	}
+	tr_compressDXT1 = strstr( extensions, "GL_EXT_texture_compression_s3tc" ) != NULL;
+	tr_compressRGTC = strstr( extensions, "GL_ARB_texture_compression_rgtc" ) != NULL
+		|| strstr( extensions, "GL_EXT_texture_compression_rgtc" ) != NULL;
+}
+
+/*
+================
+R_ImageMayCompress
+
+Models (robots, weapons, props), with r_compressTextures 2 also the textures
+of the map; never lightmaps, the sky box (env/) or images without mipmaps.
+================
+*/
+static qboolean R_ImageMayCompress( const char *name, qboolean mipmap ) {
+	if ( !mipmap || name[0] == '*' ) {
+		return qfalse;
+	}
+	if ( !Q_stricmpn( name, "models/", 7 ) ) {
+		return r_compressTextures->integer >= 1;
+	}
+	if ( !Q_stricmpn( name, "textures/", 9 ) ) {
+		return r_compressTextures->integer >= 2;
+	}
+	return qfalse;
+}
+
+/*
+================
+R_ImageBytes
+
+Video memory of an image by its internal format, with the mipmaps.
+================
+*/
+static int R_ImageBytes( const image_t *image ) {
+	double	bytes;
+
+	bytes = (double)image->uploadWidth * image->uploadHeight;
+	switch ( image->internalFormat ) {
+	case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+		bytes *= 0.5;
+		break;
+	case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+	case GL_COMPRESSED_RG_RGTC2:
+		break;
+	case GL_RGB5:
+	case GL_RGBA4:
+		bytes *= 2;
+		break;
+	case 1:
+		break;
+	case 2:
+		bytes *= 2;
+		break;
+	default:			// RGB8 and RGB: drivers keep them in four bytes
+		bytes *= 4;
+		break;
+	}
+	if ( image->mipmap ) {
+		bytes *= 4.0 / 3.0;
+	}
+	return (int)bytes;
+}
 static unsigned char s_gammatable[256];
 
 int		gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
@@ -204,12 +298,14 @@ void R_ImageList_f( void ) {
 	int		i;
 	image_t	*image;
 	int		texels;
+	double	totalBytes;		// WALKER: video memory by the formats, with the mipmaps
 	const char *yesno[] = {
 		"no ", "yes"
 	};
 
-	ri.Printf (PRINT_ALL, "\n      -w-- -h-- -mm- -TMU- -if-- wrap --name-------\n");
+	ri.Printf (PRINT_ALL, "\n      -w-- -h-- -mm- -TMU- -if-- wrap ---KB-- --name-------\n");
 	texels = 0;
+	totalBytes = 0;
 
 	for ( i = 0 ; i < tr.numImages ; i++ ) {
 		image = tr.images[ i ];
@@ -245,6 +341,15 @@ void R_ImageList_f( void ) {
 		case GL_RGB5:
 			ri.Printf( PRINT_ALL, "RGB5 " );
 			break;
+		case GL_COMPRESSED_RGB_S3TC_DXT1_EXT:
+			ri.Printf( PRINT_ALL, "DXT1 " );
+			break;
+		case GL_COMPRESSED_RGBA_S3TC_DXT5_EXT:
+			ri.Printf( PRINT_ALL, "DXT5 " );
+			break;
+		case GL_COMPRESSED_RG_RGTC2:
+			ri.Printf( PRINT_ALL, "RGTC2" );
+			break;
 		default:
 			ri.Printf( PRINT_ALL, "???? " );
 		}
@@ -261,10 +366,12 @@ void R_ImageList_f( void ) {
 			break;
 		}
 		
-		ri.Printf( PRINT_ALL, " %s\n", image->imgName );
+		totalBytes += R_ImageBytes( image );
+		ri.Printf( PRINT_ALL, " %7i %s\n", R_ImageBytes( image ) / 1024, image->imgName );
 	}
 	ri.Printf (PRINT_ALL, " ---------\n");
 	ri.Printf (PRINT_ALL, " %i total texels (not including mipmaps)\n", texels);
+	ri.Printf (PRINT_ALL, " %.1f MB of video memory by the formats, with mipmaps (RGB8 counted as 4 bytes)\n", totalBytes / ( 1024.0 * 1024.0 ) );
 	ri.Printf (PRINT_ALL, " %i total images\n\n", tr.numImages );
 }
 
@@ -635,9 +742,17 @@ static void Upload32( unsigned *data,
 			}
 		}
 		// select proper internal format
-		if ( samples == 3 && tr_imageRawData )
+		if ( samples == 3 && tr_imageRawData && imageCompress && tr_compressRGTC )
+		{
+			internalFormat = GL_COMPRESSED_RG_RGTC2;	// WALKER (01.12.2026): the slopes of a relief map, two channels
+		}
+		else if ( samples == 3 && tr_imageRawData )
 		{
 			internalFormat = GL_RGB8;		// WALKER: data keeps all eight bits, never compressed
+		}
+		else if ( samples == 3 && imageCompress && tr_compressDXT1 )
+		{
+			internalFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT;	// WALKER (01.12.2026): colour of models
 		}
 		else if ( samples == 3 )
 		{
@@ -816,6 +931,7 @@ image_t *R_CreateImage( const char *name, const byte *pic, int width, int height
 
 	GL_Bind(image);
 
+	imageCompress = R_ImageMayCompress( name, mipmap ) && !isLightmap;	// WALKER (01.12.2026)
 	Upload32( (unsigned *)pic, image->width, image->height, 
 								image->mipmap,
 								allowPicmip,

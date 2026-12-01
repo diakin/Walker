@@ -1132,6 +1132,7 @@ extern cvar_t	*r_displayRefresh;		// optional display refresh option
 extern cvar_t	*r_ignorehwgamma;		// overrides hardware gamma capabilities
 
 extern cvar_t	*r_allowExtensions;				// global enable/disable of OpenGL extensions
+extern cvar_t	*r_compressTextures;		// WALKER: 0 none, 1 models, 2 models and map textures
 extern cvar_t	*r_ext_compressed_textures;		// these control use of specific extensions
 extern cvar_t	*r_ext_gamma_control;
 extern cvar_t	*r_ext_texenv_op;
@@ -1317,6 +1318,9 @@ model_t		*R_AllocModel( void );
 void    	R_Init( void );
 image_t		*R_FindImageFile( const char *name, qboolean mipmap, qboolean allowPicmip, int glWrapClampMode );
 extern qboolean	tr_imageRawData;
+extern qboolean	tr_compressDXT1;		// WALKER: the driver compresses colour to DXT1 (r_compressTextures)
+extern qboolean	tr_compressRGTC;		// WALKER: the driver compresses relief maps to RGTC2
+void	R_InitTextureCompression( void );
 
 image_t		*R_CreateImage( const char *name, const byte *pic, int width, int height, qboolean mipmap
 					, qboolean allowPicmip, int wrapClampMode );
