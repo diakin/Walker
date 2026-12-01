@@ -53,6 +53,31 @@ qboolean			tr_compressRGTC;
 static qboolean		imageCompress;			// the image being created may be compressed (R_CreateImage)
 
 /*
+WALKER (01.12.2026): ready compressed textures, step 2 of the plan. walker/tools/make_dds.py
+writes <name>.dds with the whole mip chain (BC1 for colour, BC5 for relief maps);
+R_FindImageFile looks for it before <name>.jpg / .tga and the levels go to the
+video card as they are. Without the extension the top level is decoded here and
+takes the old way (Upload32: gamma, mipmaps on the processor).
+*/
+typedef void ( APIENTRY *compressedTexImage2D_t )( GLenum target, GLint level, GLenum internalformat,
+	GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid *data );
+static compressedTexImage2D_t	qglCompressedTexImage2DARB;
+
+typedef struct {
+	const byte	*data;			// the first level
+	int			width, height;
+	int			levels;
+	int			blockBytes;		// 8 BC1, 16 BC5
+	GLenum		glFormat;
+} ddsImage_t;
+
+static const ddsImage_t	*imageDDS;		// the image being created comes from a DDS file (R_CreateImage)
+
+#ifndef GL_TEXTURE_MAX_LEVEL
+#define GL_TEXTURE_MAX_LEVEL	0x813D
+#endif
+
+/*
 ================
 R_InitTextureCompression
 
@@ -65,6 +90,7 @@ void R_InitTextureCompression( void ) {
 
 	tr_compressDXT1 = qfalse;
 	tr_compressRGTC = qfalse;
+	qglCompressedTexImage2DARB = NULL;
 	if ( r_compressTextures->integer <= 0 ) {
 		return;
 	}
@@ -75,6 +101,12 @@ void R_InitTextureCompression( void ) {
 	tr_compressDXT1 = strstr( extensions, "GL_EXT_texture_compression_s3tc" ) != NULL;
 	tr_compressRGTC = strstr( extensions, "GL_ARB_texture_compression_rgtc" ) != NULL
 		|| strstr( extensions, "GL_EXT_texture_compression_rgtc" ) != NULL;
+
+	// ready DDS levels (OpenGL 1.3; opengl32.dll exports only 1.1)
+	qglCompressedTexImage2DARB = (compressedTexImage2D_t)qwglGetProcAddress( "glCompressedTexImage2DARB" );
+	if ( !qglCompressedTexImage2DARB ) {
+		qglCompressedTexImage2DARB = (compressedTexImage2D_t)qwglGetProcAddress( "glCompressedTexImage2D" );
+	}
 }
 
 /*
@@ -883,6 +915,70 @@ done:
 
 /*
 ================
+R_UploadDDS
+
+WALKER (01.12.2026): the levels of a DDS file as they are. r_picmip and the size
+limit of the video card skip the top levels, as Upload32 scales the image down.
+================
+*/
+static void R_UploadDDS( const ddsImage_t *dds, qboolean mipmap, qboolean picmip,
+						 int *format, int *pUploadWidth, int *pUploadHeight ) {
+	const byte	*data;
+	int			level, skip, width, height, size;
+
+	skip = picmip ? r_picmip->integer : 0;
+	if ( skip < 0 ) {
+		skip = 0;
+	}
+	while ( skip < dds->levels - 1 && ( ( dds->width >> skip ) > glConfig.maxTextureSize
+		|| ( dds->height >> skip ) > glConfig.maxTextureSize ) ) {
+		skip++;
+	}
+	if ( !mipmap || skip > dds->levels - 1 ) {
+		skip = mipmap ? dds->levels - 1 : 0;
+	}
+
+	data = dds->data;
+	width = dds->width;
+	height = dds->height;
+	*pUploadWidth = 0;
+	*pUploadHeight = 0;
+	for ( level = 0 ; level < dds->levels ; level++ ) {
+		size = ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * dds->blockBytes;
+		if ( level == skip ) {
+			*pUploadWidth = width;
+			*pUploadHeight = height;
+		}
+		if ( level >= skip ) {
+			qglCompressedTexImage2DARB( GL_TEXTURE_2D, level - skip, dds->glFormat, width, height, 0, size, data );
+			if ( !mipmap ) {
+				break;
+			}
+		}
+		data += size;
+		width = width > 1 ? width >> 1 : 1;
+		height = height > 1 ? height >> 1 : 1;
+	}
+	*format = dds->glFormat;
+
+	if ( mipmap ) {
+		// a chain that stops before 1x1 must not leave the texture incomplete
+		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, dds->levels - 1 - skip );
+		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, gl_filter_min );
+		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, gl_filter_max );
+		if ( R_TextureAnisotropy() > 0 ) {
+			qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, R_TextureAnisotropy() );
+		}
+	} else {
+		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
+		qglTexParameterf( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
+	}
+	GL_CheckErrors();
+}
+
+
+/*
+================
 R_CreateImage
 
 This is the only way any image_t are created
@@ -932,6 +1028,10 @@ image_t *R_CreateImage( const char *name, const byte *pic, int width, int height
 	GL_Bind(image);
 
 	imageCompress = R_ImageMayCompress( name, mipmap ) && !isLightmap;	// WALKER (01.12.2026)
+	if ( imageDDS ) {
+		R_UploadDDS( imageDDS, mipmap, allowPicmip, &image->internalFormat,
+			&image->uploadWidth, &image->uploadHeight );			// WALKER: ready levels
+	} else
 	Upload32( (unsigned *)pic, image->width, image->height, 
 								image->mipmap,
 								allowPicmip,
@@ -2013,6 +2113,227 @@ void R_LoadImage( const char *name, byte **pic, int *width, int *height ) {
 
 
 /*
+=========================================================
+
+DDS LOADING (WALKER, 01.12.2026)
+
+=========================================================
+*/
+
+static void R_BC1Colour( int value, byte *rgb ) {
+	int		red, green, blue;
+
+	red = ( value >> 11 ) & 31;
+	green = ( value >> 5 ) & 63;
+	blue = value & 31;
+	rgb[0] = ( red << 3 ) | ( red >> 2 );
+	rgb[1] = ( green << 2 ) | ( green >> 4 );
+	rgb[2] = ( blue << 3 ) | ( blue >> 2 );
+}
+
+/*
+================
+R_DecodeBC1Block / R_DecodeBC4Block
+
+One 4x4 block into RGBA pixels (stride - bytes between rows); x and y limit
+the block at the edge of a small image.
+================
+*/
+static void R_DecodeBC1Block( const byte *src, byte *dst, int stride, int maxX, int maxY ) {
+	byte		palette[4][4];
+	int			value0, value1, channel, x, y, index;
+	unsigned	bits;
+
+	value0 = src[0] | ( src[1] << 8 );
+	value1 = src[2] | ( src[3] << 8 );
+	R_BC1Colour( value0, palette[0] );
+	R_BC1Colour( value1, palette[1] );
+	for ( channel = 0 ; channel < 3 ; channel++ ) {
+		if ( value0 > value1 ) {
+			palette[2][channel] = ( 2 * palette[0][channel] + palette[1][channel] ) / 3;
+			palette[3][channel] = ( palette[0][channel] + 2 * palette[1][channel] ) / 3;
+		} else {
+			palette[2][channel] = ( palette[0][channel] + palette[1][channel] ) / 2;
+			palette[3][channel] = 0;
+		}
+	}
+	bits = src[4] | ( src[5] << 8 ) | ( src[6] << 16 ) | ( (unsigned)src[7] << 24 );
+	for ( y = 0 ; y < 4 ; y++ ) {
+		for ( x = 0 ; x < 4 ; x++ ) {
+			index = ( bits >> ( 2 * ( y * 4 + x ) ) ) & 3;
+			if ( x < maxX && y < maxY ) {
+				byte *pixel = dst + y * stride + x * 4;
+				pixel[0] = palette[index][0];
+				pixel[1] = palette[index][1];
+				pixel[2] = palette[index][2];
+				pixel[3] = 255;
+			}
+		}
+	}
+}
+
+static void R_DecodeBC4Block( const byte *src, byte *dst, int stride, int maxX, int maxY ) {
+	int			palette[8], high, low, step, x, y, index;
+	unsigned	bitsLow, bitsHigh;
+
+	high = src[0];
+	low = src[1];
+	palette[0] = high;
+	palette[1] = low;
+	if ( high > low ) {
+		for ( step = 1 ; step < 7 ; step++ ) {
+			palette[step + 1] = ( high * ( 7 - step ) + low * step ) / 7;
+		}
+	} else {
+		for ( step = 1 ; step < 5 ; step++ ) {
+			palette[step + 1] = ( high * ( 5 - step ) + low * step ) / 5;
+		}
+		palette[6] = 0;
+		palette[7] = 255;
+	}
+	bitsLow = src[2] | ( src[3] << 8 ) | ( src[4] << 16 );		// indices of pixels 0-7
+	bitsHigh = src[5] | ( src[6] << 8 ) | ( src[7] << 16 );		// pixels 8-15
+	for ( y = 0 ; y < 4 ; y++ ) {
+		for ( x = 0 ; x < 4 ; x++ ) {
+			int pixelIndex = y * 4 + x;
+			if ( pixelIndex < 8 ) {
+				index = ( bitsLow >> ( 3 * pixelIndex ) ) & 7;
+			} else {
+				index = ( bitsHigh >> ( 3 * ( pixelIndex - 8 ) ) ) & 7;
+			}
+			if ( x < maxX && y < maxY ) {
+				dst[y * stride + x * 4] = palette[index];
+			}
+		}
+	}
+}
+
+/*
+================
+R_DecodeDDS
+
+The top level into RGBA, for video cards without the compressed format.
+BC5 gives red and green; blue 0 (the shader reads only .rg of a relief map).
+================
+*/
+static byte *R_DecodeDDS( const ddsImage_t *dds ) {
+	byte	*pic;
+	int		blockX, blockY, blocksWide, blocksHigh, stride;
+	const byte *src;
+
+	pic = ri.Malloc( dds->width * dds->height * 4 );
+	Com_Memset( pic, 0, dds->width * dds->height * 4 );
+	stride = dds->width * 4;
+	blocksWide = ( dds->width + 3 ) / 4;
+	blocksHigh = ( dds->height + 3 ) / 4;
+	src = dds->data;
+	for ( blockY = 0 ; blockY < blocksHigh ; blockY++ ) {
+		for ( blockX = 0 ; blockX < blocksWide ; blockX++ ) {
+			byte	*dst = pic + blockY * 4 * stride + blockX * 16;
+			int		maxX = dds->width - blockX * 4;
+			int		maxY = dds->height - blockY * 4;
+			int		y;
+
+			if ( dds->blockBytes == 8 ) {
+				R_DecodeBC1Block( src, dst, stride, maxX, maxY );
+			} else {
+				R_DecodeBC4Block( src, dst, stride, maxX, maxY );
+				R_DecodeBC4Block( src + 8, dst + 1, stride, maxX, maxY );
+				for ( y = 0 ; y < 4 && y < maxY ; y++ ) {
+					int x;
+					for ( x = 0 ; x < 4 && x < maxX ; x++ ) {
+						dst[y * stride + x * 4 + 3] = 255;
+					}
+				}
+			}
+			src += dds->blockBytes;
+		}
+	}
+	return pic;
+}
+
+/*
+================
+R_LoadDDSImage
+
+<name>.dds for <name>.jpg / .tga. NULL - no such file or a format this loader
+does not know, then the original is loaded.
+================
+*/
+static image_t *R_LoadDDSImage( const char *name, qboolean mipmap, qboolean allowPicmip, int glWrapClampMode ) {
+	char		ddsName[MAX_QPATH];
+	byte		*buffer;
+	int			len, level, width, height, need;
+	ddsImage_t	dds;
+	image_t		*image;
+	qboolean	upload;
+
+	COM_StripExtension( name, ddsName );
+	Q_strcat( ddsName, sizeof( ddsName ), ".dds" );
+	len = ri.FS_ReadFile( ddsName, (void **)&buffer );
+	if ( !buffer ) {
+		return NULL;
+	}
+	if ( len < 128 || memcmp( buffer, "DDS ", 4 ) || LittleLong( *(int *)( buffer + 4 ) ) != 124 ) {
+		ri.Printf( PRINT_WARNING, "WARNING: %s is not a DDS file\n", ddsName );
+		ri.FS_FreeFile( buffer );
+		return NULL;
+	}
+	dds.height = LittleLong( *(int *)( buffer + 12 ) );
+	dds.width = LittleLong( *(int *)( buffer + 16 ) );
+	dds.levels = LittleLong( *(int *)( buffer + 28 ) );
+	if ( dds.levels < 1 ) {
+		dds.levels = 1;
+	}
+	if ( !memcmp( buffer + 84, "DXT1", 4 ) ) {
+		dds.blockBytes = 8;
+		dds.glFormat = GL_COMPRESSED_RGB_S3TC_DXT1_EXT;
+		upload = tr_compressDXT1;
+	} else if ( !memcmp( buffer + 84, "ATI2", 4 ) || !memcmp( buffer + 84, "BC5U", 4 ) ) {
+		dds.blockBytes = 16;
+		dds.glFormat = GL_COMPRESSED_RG_RGTC2;
+		upload = tr_compressRGTC;
+	} else {
+		ri.Printf( PRINT_WARNING, "WARNING: %s: only DXT1 and ATI2 (BC5) are read\n", ddsName );
+		ri.FS_FreeFile( buffer );
+		return NULL;
+	}
+	if ( dds.width < 1 || dds.height < 1 || dds.width > 16384 || dds.height > 16384 ) {
+		ri.Printf( PRINT_WARNING, "WARNING: %s: bad size %ix%i\n", ddsName, dds.width, dds.height );
+		ri.FS_FreeFile( buffer );
+		return NULL;
+	}
+	// the file must hold every level it promises
+	need = 128;
+	width = dds.width;
+	height = dds.height;
+	for ( level = 0 ; level < dds.levels ; level++ ) {
+		need += ( ( width + 3 ) / 4 ) * ( ( height + 3 ) / 4 ) * dds.blockBytes;
+		width = width > 1 ? width >> 1 : 1;
+		height = height > 1 ? height >> 1 : 1;
+	}
+	if ( len < need ) {
+		ri.Printf( PRINT_WARNING, "WARNING: %s is cut short (%i of %i bytes)\n", ddsName, len, need );
+		ri.FS_FreeFile( buffer );
+		return NULL;
+	}
+	dds.data = buffer + 128;
+
+	if ( upload && qglCompressedTexImage2DARB ) {
+		imageDDS = &dds;
+		image = R_CreateImage( name, NULL, dds.width, dds.height, mipmap, allowPicmip, glWrapClampMode );
+		imageDDS = NULL;
+	} else {
+		byte *pic = R_DecodeDDS( &dds );
+		image = R_CreateImage( name, pic, dds.width, dds.height, mipmap, allowPicmip, glWrapClampMode );
+		ri.Free( pic );
+	}
+	ri.FS_FreeFile( buffer );
+	return image;
+}
+
+
+/*
 ===============
 R_FindImageFile
 
@@ -2054,6 +2375,14 @@ image_t	*R_FindImageFile( const char *name, qboolean mipmap, qboolean allowPicmi
 					ri.Printf( PRINT_ALL, "WARNING: reused image %s with mixed glWrapClampMode parm\n", name );
 				}
 			}
+			return image;
+		}
+	}
+
+	// WALKER (01.12.2026): a ready compressed file next to the model texture (make_dds.py)
+	if ( mipmap && !Q_stricmpn( name, "models/", 7 ) ) {
+		image = R_LoadDDSImage( name, mipmap, allowPicmip, glWrapClampMode );
+		if ( image ) {
 			return image;
 		}
 	}

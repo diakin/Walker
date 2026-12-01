@@ -3,7 +3,7 @@
 #
 #   walker/tools/build_all.sh <dir with lcc tools: cpp rcc q3asm> <q3map binary> <bspc binary>
 #
-# Result: walker/dist/basewalker/pak0.pk3, pak1.pk3, pak2.pk3 (base data, robot models, QVMs; pack_paks.sh)
+# Result: walker/dist/basewalker/pak0.pk3, pak1.pk3, pak2.pk3... (base data, robot models, QVMs; pack_paks.sh)
 #         walker/dist/basewalker/wk_islands.pk3 (map)
 # Needs: python3 with numpy, scipy, Pillow, xatlas, embreex, meshoptimizer; zip; fonts DejaVu (and Anton, optional).
 set -e
@@ -71,6 +71,10 @@ mkdir -p "$STAGE/map/maps" "$STAGE/map/levelshots"
 cp wk_islands.bsp "$STAGE/map/maps/"
 cp "$STAGE/nav/quake3/basewalker/maps/wk_islands.aas" "$STAGE/map/maps/"
 cp "$ROOT/walker/maps/levelshots/wk_islands.jpg" "$STAGE/map/levelshots/"
+
+# ready compressed atlases: colour BC1, relief maps BC5, with mipmaps; the JPG and TGA
+# originals are removed (renderer/tr_image.c finds <name>.dds for <name>.jpg/.tga)
+python3 "$TOOLS/make_dds.py" "$STAGE/base"
 
 echo "== pk3"
 rm -f "$DIST/wk_islands.pk3"
