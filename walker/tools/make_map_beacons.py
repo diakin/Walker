@@ -33,6 +33,10 @@ HALF = 1600                     # половина всей карты (до о�
 BASE_Z = 24                     # уровень земли на поле
 BEACON_RADIUS = 150
 COVER_HEIGHT = 130              # укрытия в полный рост (робот около 90)
+BARRIER = None                  # светящаяся стена по краю поля (cgame): None - на PLAY, 0 - нет
+AMBIENT = 10                    # рассеянный свет q3map (worldspawn ambient)
+SUN_SHADOW = None               # яркость в тенях от построек и роботов (рендерер), None - 0.6
+TERRAIN_SAMPLE = None           # шаг карты освещения рельефа, None - 16 (q3map)
 
 isl.MAP_NAME = MAP
 isl.TERRAIN_SHADER = TERRAIN
@@ -159,7 +163,7 @@ def layout():
 TERRAIN_SHADER_TEXT = """textures/walker/{terrain}
 {{
 	qer_editorimage textures/walker/terrain_detail.tga
-	{{
+{sample}	{{
 		map $lightmap
 		rgbGen identity
 	}}
@@ -195,9 +199,11 @@ def write_shaders(text):
 
 def write_map(pads):
     worldspawn = {
-        'classname': 'worldspawn', 'message': TITLE, 'ambient': '10', '_color': '0.75 0.82 0.9',
-        'gridsize': '128 128 128', '_blocksize': '0 0 0', 'barrier': str(PLAY),
+        'classname': 'worldspawn', 'message': TITLE, 'ambient': str(AMBIENT), '_color': '0.75 0.82 0.9',
+        'gridsize': '128 128 128', '_blocksize': '0 0 0', 'barrier': str(PLAY if BARRIER is None else BARRIER),
     }
+    if SUN_SHADOW is not None:
+        worldspawn['sunshadow'] = f'{SUN_SHADOW:g}'
     entities = []
     # маяки игры раньше target_location: те же точки названы для ботов и сообщений
     for letter, (x, y, z) in pads.items():
@@ -263,8 +269,9 @@ def main():
     isl.save_texture('textures/walker/' + COLORMAP, isl.make_colormap(), quality=88)
     isl.save_texture('textures/walker/terrain_detail', isl.tex_detail(141))
     text = isl.SHADERS.replace('// WALKER map shaders: wk_islands', '// WALKER map shaders: ' + MAP)
+    sample = f'\tq3map_lightmapsamplesize {TERRAIN_SAMPLE}\n' if TERRAIN_SAMPLE else ''
     text += TERRAIN_SHADER_TEXT.format(terrain=TERRAIN, colormap=COLORMAP, sx=1.0 / (2 * HALF), sy=-1.0 / (2 * HALF),
-                                       detail=1.0 / isl.DETAIL_TILE)
+                                       detail=1.0 / isl.DETAIL_TILE, sample=sample)
     text += isl.lightmapped_shaders() + isl.vertex_lit_shaders()
     text = isl.mark_no_sun_shadow(text)
     counts = props.write_casters(os.path.join(isl.DATA, 'maps', MAP + '.casters'))

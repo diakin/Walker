@@ -125,6 +125,7 @@ typedef struct {
 	trace_t		*trace;
 	int			patchshadows;
 	int			sunTrace;		// WALKER: trace to the sun, q3map_nosunshadow surfaces let it through
+	int			noSunLight;		// WALKER: the surface being lit has q3map_nosunlight
 } traceWork_t;
 
 void TraceLine( const vec3_t start, const vec3_t stop, trace_t *trace,

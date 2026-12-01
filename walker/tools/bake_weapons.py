@@ -74,15 +74,17 @@ MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58
                    'chassis': (40, 40, 42), 'rubber': (30, 30, 30), 'chrome': (196, 200, 204), 'steel_bare': (128, 130, 132),
                    'interior': (56, 56, 58), 'seat': (30, 30, 32), 'grille': (26, 26, 28), 'glass_cab': (60, 80, 88),
                    'headlight': (236, 236, 228), 'tail_red': (176, 26, 22), 'lamp_amber': (228, 138, 24),
-                   'track_steel': (72, 64, 56), 'dirt': (104, 86, 64), 'drum_inside': (92, 90, 86)}
+                   'track_steel': (72, 64, 56), 'dirt': (104, 86, 64), 'drum_inside': (92, 90, 86),
+                   # 01.12.2026: бронзовая статуя «Стройки» (make_site_statue.py)
+                   'bronze': (122, 86, 52)}
 PAINTED = {'paint', 'accent', 'steel_light', 'red_paint', 'frame', 'hazard',
            'machine_yellow', 'machine_orange', 'paint_white', 'chassis', 'rubber', 'interior', 'seat', 'headlight',
            'tail_red', 'lamp_amber', 'dirt', 'drum_inside'}
-METAL = {'gunmetal', 'dark', 'brass', 'barrel', 'lens', 'chrome', 'steel_bare', 'grille', 'track_steel'}
+METAL = {'gunmetal', 'dark', 'brass', 'barrel', 'lens', 'chrome', 'steel_bare', 'grille', 'track_steel', 'bronze'}
 # 01.12.2026: износ материала техники (сколы, пятна, царапины, грязь в углах): резина, сиденья,
 # стёкла фар и грунт в ковше без сколов краски
 MATERIAL_WEAR = {'rubber': 0.0, 'interior': 0.1, 'seat': 0.0, 'dirt': 0.0, 'drum_inside': 0.0, 'headlight': 0.1,
-                 'tail_red': 0.1, 'lamp_amber': 0.1, 'chrome': 0.3, 'glass_cab': 0.0}
+                 'tail_red': 0.1, 'lamp_amber': 0.1, 'chrome': 0.3, 'glass_cab': 0.0, 'bronze': 0.0}
 MUD_COLOR = np.array([92.0, 78.0, 58.0])
 # яркие материалы изнашиваются меньше: сколы, грязь и пыль слабее, тень в углах светлее
 BRIGHT = {'steel_light', 'red_paint', 'frame', 'hazard', 'lens', 'accent'}
@@ -96,12 +98,12 @@ SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'barrel': 0.7, 'paint'
             'steel_light': 0.55, 'red_paint': 0.55, 'frame': 0.45, 'hazard': 0.45, 'lens': 1.0,
             'machine_yellow': 0.5, 'machine_orange': 0.5, 'paint_white': 0.5, 'chassis': 0.3, 'rubber': 0.12,
             'chrome': 1.0, 'steel_bare': 0.6, 'interior': 0.15, 'seat': 0.2, 'grille': 0.3, 'headlight': 0.9,
-            'tail_red': 0.8, 'lamp_amber': 0.8, 'track_steel': 0.35, 'dirt': 0.05, 'drum_inside': 0.1}
+            'tail_red': 0.8, 'lamp_amber': 0.8, 'track_steel': 0.35, 'dirt': 0.05, 'drum_inside': 0.1, 'bronze': 0.55}
 # 30.11.2026: отражение окружения (r маски) у металла, как у металла роботов: без него металл
 # оружия выглядел матовым рядом с роботом
 REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2, 'lens': 0.55, 'steel_light': 0.08, 'red_paint': 0.06,
               'chrome': 0.7, 'steel_bare': 0.25, 'headlight': 0.4, 'tail_red': 0.15, 'lamp_amber': 0.15,
-              'machine_yellow': 0.05, 'machine_orange': 0.05, 'paint_white': 0.05}
+              'machine_yellow': 0.05, 'machine_orange': 0.05, 'paint_white': 0.05, 'bronze': 0.14}
 # стволы (материал 'barrel', 30.11.2026): блик от взгляда, как у штока (rod_shader.py), но слабее -
 # ствол не полирован: края темнее (минимум, степень), мягкий блеск и узкий блик (уровень, степень)
 BARREL_EDGE = (0.45, 1.4)

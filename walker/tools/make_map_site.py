@@ -4,15 +4,18 @@ python3 walker/tools/make_map_site.py <данные игры> <папка ком
 
 Захват маяков (g_gametype 8) на поле 2000 x 2000, расстановка — как в черновике
 (make_map_site_draft.py, проволочная модель 30.11.2026): синие появляются у северного края,
-красные у южного, пять маяков — четыре у углов и один на крыше дома в центре. Дом недостроен:
-бетонный каркас в восемь этажей, кирпичные стены с окнами (вверху всё реже), на крыше площадка
-с маяком C и бетонные панели по краям, четыре лестницы (север, юг, оба торца) по 32 ступени,
-из плиты перекрытия торчит арматура. Сквозь дом проходит башенный кран: решётчатая башня,
-кабина, стрела над домом на восток, противовес на запад, на крюке висит бетонная панель. По полю
-бетонные блоки, штабели блоков, бетонные трубы на подкладках, бетономешалки и экскаваторы.
+красные у южного, пять маяков — четыре у углов и один на верхней площадке постамента в центре.
+Постамент под статую недостроен (01.12.2026: был жилой дом, но гигантские лестницы к дому были
+нелогичны): бетонный массив высотой 28 м, четыре парадные лестницы по 32 ступени, местами
+гранитная облицовка и карниз, строительные леса, на площадке анкерные болты под статую и штабели
+гранитных плит. Сама статуя - бронзовый бегун 20 м с венком (make_site_statue.py) - стоит на
+земле у северо-западной части поля и ждёт установки, над ней крюк башенного крана. По полю
+штабели бетонных блоков в рост робота, бетонные трубы, бетономешалки и экскаваторы. За
+металлическим забором - ровная земля и новостройки (башни 18-25 этажей с фасадами из текстур);
+холмов и светящейся стены по краю поля нет, роботов останавливает забор.
 
-Масштаб (01.12.2026): роботы ростом 65-75 единиц - около 15 м при 4,5 единицы на метр. Под них
-дом разделён на восемь этажей по 3,5 м, ступени 0,9 м, кран и техника - в настоящих размерах.
+Масштаб (01.12.2026): роботы ростом 65-75 единиц - около 15 м при 4,5 единицы на метр. Ступени
+0,9 м, кран, техника и новостройки - в настоящих размерах.
 
 Рельеф: утоптанная земля с колеями от колёс, щебёночные подъезды к дому, две пары отвалов
 (песок и щебень), за границей поля забор из профнастила и пологие холмы с травой.
@@ -51,42 +54,56 @@ mb.SPEAKERS = [(0, 0), (-700, 700), (700, -700)]
 isl.MAP_NAME = mb.MAP
 isl.TERRAIN_SHADER = mb.TERRAIN
 isl.HALF_X = isl.HALF_Y = mb.HALF
-isl.PLAY_X = isl.PLAY_Y = mb.PLAY
+# 01.12.2026: роботов останавливает забор (PLAY + 96), светящейся стены по краю поля нет
+isl.PLAY_X = isl.PLAY_Y = mb.PLAY + 94
+mb.BARRIER = 0
+# 01.12.2026: меньше рассеянного света - тени темнее (рассеянный 7 и небо 15 вместо 10 и 24,
+# build_site.sh). На экране тень на земле в карте освещения - (7 * 0,82 + 15) * 4 / 255 = 0,32 от
+# освещённого (r_mapOverBrightBits 2 без аппаратной гаммы, освещённое упирается в 255; было 0,5),
+# стена в тени - около 0,21; тени построек и роботов (стенсил) затемняют так же, 0,32 (было 0,6).
+# Рельеф с шагом карты освещения 8: тень постамента резче
+mb.AMBIENT = 7
+mb.SUN_SHADOW = 0.32
+mb.TERRAIN_SAMPLE = 8
+isl.NO_SUN_LIGHT.add('pipe_inside')
 isl.COARSE_CELL = 64            # отвалы радиусом 170-200: на сетке 128 их форма терялась
+# фасады новостроек далеко за забором: крупная карта освещения
+isl.LIGHTMAP_SAMPLE_SIZE.update({'facade_a': 32, 'facade_b': 32, 'facade_c': 32, 'tower_roof': 32, 'tower_wall': 32,
+                                 'granite': 8})
+# новостройки без столкновений: роботы до них не доходят (невидимые стены у забора), а сплошные
+# башни ломали bspc - «entity reached from outside» при одной из башен, хотя оболочка цела
+TOWER_SHADERS = ('facade_a', 'facade_b', 'facade_c', 'tower_roof', 'tower_wall')
+isl.SHADER_PARMS.update({name: ('surfaceparm nonsolid',) for name in TOWER_SHADERS})
 isl.CELL = 64
 
 Z0 = mb.BASE_Z                  # уровень земли на поле (24): от него всё, что в черновике стояло на 0
 PLAY, HALF = mb.PLAY, mb.HALF
-COVER = 130                     # бетонный блок в полный рост (робот около 60)
 
-# дом: ширина по x, глубина по y (как в черновике). С 01.12.2026 - восемь этажей по 16 единиц
-# (3,5 м при 4,5 единицы на метр; роботы около 15 м), крыша там же, где была (128)
+# постамент (до 01.12.2026 - дом): ширина по x, глубина по y, верхняя площадка на 128 (28 м)
 HOUSE_X = 270
 HOUSE_Y = 170
-FLOORS = 8
-FLOOR = 16
-ROOF = FLOORS * FLOOR
-SLAB = 2                        # перекрытие 0,45 м
-COLUMN = 1.2                    # половина колонны 0,5 м
-BAY = 27                        # шаг колонн около 6 м
-WINDOW_WIDTH = 6.5              # окно 1,45 × 1,55 м, два в пролёте
-WINDOW_SILL = 4
-WINDOW_TOP = 11
+ROOF = 128
+CLADDING = 52                   # высота гранитной облицовки низа
+SLAB_STACK = 48                 # штабели гранитных плит на площадке: укрытие ниже робота (около 70)
 STEP_RISE = 4                   # ступень 0,9 м (было 16 - 3,5 м); 32 ступени до крыши
 STEP_RUN = 6
 STAIR_STEPS = ROOF // STEP_RISE
 STAIR_RUN = STAIR_STEPS * STEP_RUN          # 192
 STAIR_WIDE = 128                # половина ширины лестниц с севера и юга
 STAIR_END = 100                 # половина ширины лестниц с торцов
-PANEL_HEIGHT = 96
-CRANE_X = -200
-# кран в настоящих пропорциях (01.12.2026): башня 2,2 м, высота 64 м, стрела 66 м, консоль 20 м
+# статуя ждёт установки на земле (вместо штабеля блоков у маяка A), лицом к центру поля
+STATUE = (-505, 600)
+STATUE_ANGLE = 310
+# кран в настоящих пропорциях (01.12.2026): башня 2,2 м, высота 64 м, стрела 66 м, консоль 20 м;
+# стоит у статуи, стрела на запад, крюк над статуей (поднимать на постамент)
+CRANE_X, CRANE_Y = -330, 600
+CRANE_DIRECTION = -1            # стрела в сторону -x
 CRANE_HALF = 5
 CRANE_TOP = 290
 CRANE_JIB = 300
 CRANE_COUNTER = 90
-CRANE_HOOK_X = 40
-CRANE_HOLE = CRANE_HALF + 3      # проём в перекрытиях под башню (уже робота: в шахту не провалиться)
+CRANE_HOOK = 175                # от башни до крюка: над статуей
+BLOCK = (24, 12, 12)            # бетонный блок штабеля: 5,3 × 2,7 × 2,7 м
 
 # отвалы на поле (x, y, радиус, высота, материал): каждый и его копия, повёрнутая на 180°
 HEAPS = [(-480, 340, 190, 38, 'sand'), (330, 720, 170, 30, 'gravel')]
@@ -248,6 +265,76 @@ def tex_wood(seed):
     return isl.to_image(color)
 
 
+def tex_granite(seed):
+    """полированный гранит облицовки: тёмно-красно-серая масса с зёрнами полевого шпата и
+    кварца, плиты по 128 × 64 с тонкими швами (текстура 512 = 128 единиц)."""
+    size = isl.TEX
+    local_rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(float)
+    base = np.array([96.0, 70.0, 64.0])
+    cloud = isl.normalize(isl.fft_noise(size, 1.2, seed))
+    color = base[None, None, :] * (0.82 + 0.3 * cloud[..., None])
+    grains = local_rng.random((size, size))
+    color[grains > 0.93] = [170, 150, 140]
+    color[grains < 0.06] = [36, 32, 34]
+    from scipy.ndimage import gaussian_filter
+    color = gaussian_filter(color, (0.6, 0.6, 0))
+    joint = ((y % 256) < 2) | ((x % 512) < 2)
+    color[joint] *= 0.55
+    return isl.to_image(color)
+
+
+def tex_facade(seed, style):
+    """фасад новостройки, как на фотографии издали: текстура 512 = 128 единиц по ширине и
+    высоте, 8 пролётов по 16 (3,6 м) и 8 этажей по 16. Окна с отражением неба (у каждого своя
+    яркость, кое-где шторы и тёмные комнаты), белые рамы, межэтажные полосы, у стиля 'a' -
+    оранжевые простенки, у 'b' - остеклённые лоджии через пролёт, у 'c' - сине-серые панели."""
+    size = isl.TEX
+    local_rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size].astype(float)
+    walls = {'a': (222, 214, 196), 'b': (200, 196, 188), 'c': (150, 162, 176)}
+    color = np.array(walls[style], dtype=float)[None, None, :] * (0.94 + 0.08 * isl.normalize(isl.fft_noise(size, 1.1, seed))[..., None])
+    bay = 64
+    floor = 64
+    column = (x // bay).astype(int)
+    row = (y // floor).astype(int)
+    in_x = x % bay
+    in_y = y % floor
+    if style == 'a':
+        accent = (column % 4) == 1
+        color[accent] = color[accent] * 0.35 + np.array([214, 112, 46]) * 0.65
+    if style == 'c':
+        panel = ((column + row) % 3) == 0
+        color[panel] *= 0.86
+    # межэтажная полоса
+    band = in_y > floor - 6
+    color[band] *= 0.84
+    # окна: 34 × 32 точек, низ на 16 от пола этажа
+    window = (np.abs(in_x - bay / 2) < 17) & (in_y > floor - 6 - 16 - 32) & (in_y < floor - 6 - 16)
+    if style == 'b':
+        loggia = (column % 2) == 0
+        window = window | (loggia & (np.abs(in_x - bay / 2) < 28) & (in_y > 6) & (in_y < floor - 8))
+    tones = local_rng.uniform(0.75, 1.25, (size // floor, size // bay))
+    kind = local_rng.random((size // floor, size // bay))
+    sky = 1.0 - (in_y - (floor - 54)) / 40.0
+    glass = np.stack([92 + 40 * sky, 118 + 44 * sky, 140 + 46 * sky], axis=-1) * tones[row, column][..., None]
+    dark = kind[row, column] < 0.18
+    glass[dark] *= 0.45
+    curtain = (kind[row, column] > 0.86)
+    glass[curtain] = glass[curtain] * 0.4 + np.array([196, 176, 140]) * 0.6
+    color[window] = glass[window]
+    # рамы: обвод и импост
+    frame = window & ((np.abs(np.abs(in_x - bay / 2) - 16) < 1.5) | (np.abs(in_x - bay / 2) < 1.0)
+                      | (np.abs(in_y - (floor - 22)) < 1.5) | (np.abs(in_y - (floor - 54)) < 1.5))
+    color[frame] = [236, 236, 232]
+    # тень под отливом и потёки
+    sill_shadow = (np.abs(in_x - bay / 2) < 19) & (in_y > floor - 22) & (in_y < floor - 18)
+    color[sill_shadow] *= 0.72
+    streak = isl.normalize(isl.fft_noise(size, 1.6, seed + 5)) * np.clip((in_y - (floor - 18)) / 18, 0, 1)
+    color *= (1 - 0.08 * streak[..., None])
+    return isl.to_image(color)
+
+
 SITE_TEXTURES = {}
 
 
@@ -266,6 +353,15 @@ def make_textures():
         'glass_dark': tex_glass(319),
         'wood': tex_wood(320),
         'fence': isl.tex_container(321, (72, 112, 96)),
+        # 01.12.2026: облицовка постамента и фасады новостроек за забором
+        'granite': tex_granite(322),
+        'facade_a': tex_facade(323, 'a'),
+        'facade_b': tex_facade(324, 'b'),
+        'facade_c': tex_facade(325, 'c'),
+        'tower_roof': isl.TEXTURES['concrete'],
+        'tower_wall': isl.TEXTURES['concrete_dark'],
+        # внутренность бетонных труб: тёмный бетон без прямого солнца (NO_SUN_LIGHT)
+        'pipe_inside': isl.TEXTURES['concrete_dark'],
         # ступени: тот же бетон под другим именем, без скругления рёбер (BEVEL_SHADERS): с
         # фасками на кромках ступеней боты не находили путь на крышу
         'step': isl.TEXTURES['concrete'],
@@ -294,8 +390,9 @@ def heap_field(grid_x, grid_y):
 
 
 def coarse_height_map():
-    """поле почти ровное (волны ±6), отвалы; под домом с лестницами, маяками и зонами
-    появления ровно; за границей холмы. Поле симметрично поворотом на 180°."""
+    """поле почти ровное (волны ±6), отвалы; под постаментом с лестницами, маяками и зонами
+    появления ровно; за забором так же ровно (холмы убраны 01.12.2026). Поле симметрично
+    поворотом на 180°."""
     step = isl.COARSE_CELL
     xs = np.arange(-HALF, HALF + 1, step, dtype=float)
     ys = np.arange(-HALF, HALF + 1, step, dtype=float)
@@ -320,10 +417,7 @@ def coarse_height_map():
     height += heap_field(grid_x, grid_y)
     # симметрия поворотом на 180°: сетка симметрична, поворот — переворот обеих осей
     height = 0.5 * (height + height[::-1, ::-1])
-    outside = np.maximum(np.abs(grid_x), np.abs(grid_y)) - PLAY
-    rise = np.clip((outside - 110) / (HALF - PLAY - 160), 0, 1)
-    hills = isl.fft_noise(0, 1.6, 723, (shape[0] * 2, shape[1] * 2))[:shape[0], :shape[1]]
-    height += (220 + 70 * hills) * rise * rise * (3 - 2 * rise)
+    # 01.12.2026: холмов за забором нет - ровная земля до новостроек
     return xs, ys, height
 
 
@@ -411,80 +505,110 @@ def box(x0, y0, z0, x1, y1, z1, side, top=None, bottom=isl.CAULK):
     isl.add_box(x0, y0, Z0 + z0, x1, y1, Z0 + z1, side, top, bottom)
 
 
-def house():
-    """недостроенный дом в восемь этажей (01.12.2026): фундаментная плита, сетка колонн с шагом
-    около 6 м, перекрытия через 16 единиц (с проёмом под башню крана), кирпичные стены с двумя
-    окнами в пролёте. Нижние пять этажей почти все в кладке, шестой и седьмой - наполовину,
-    восьмой - голый каркас. За лестницами стен нет: их не видно. Бетонные панели по краям
-    площадки, лестницы. Все решения о кладке симметричны повороту на 180° (баланс команд)."""
+def pedestal():
+    """недостроенный постамент под статую (01.12.2026, вместо жилого дома): бетонный массив
+    540 × 340 высотой 128 (28 м) с фундаментной плитой, четыре парадные лестницы. Не закончен:
+    гранитная облицовка низа и гранитный карниз - только на части фасадов, у северо-западного и
+    юго-восточного углов строительные леса, на площадке анкерные болты под статую и штабели
+    гранитных плит (укрытия ниже робота). Всё, что влияет на игру, симметрично повороту на 180°."""
     box(-HOUSE_X - 16, -HOUSE_Y - 16, -16, HOUSE_X + 16, HOUSE_Y + 16, 6, 'concrete_dark', 'concrete')
+    # массив: структурный браш (делит карту для видимости)
+    isl.add_box(-HOUSE_X, -HOUSE_Y, -16, HOUSE_X, HOUSE_Y, ROOF, 'concrete', 'concrete', isl.CAULK, detail=False)
     FOOTPRINTS.append(([(-HOUSE_X, -HOUSE_Y), (HOUSE_X, -HOUSE_Y), (HOUSE_X, HOUSE_Y), (-HOUSE_X, HOUSE_Y)], (178, 176, 168)))
-    columns_x = np.linspace(-HOUSE_X + 2, HOUSE_X - 2, int(round(2 * HOUSE_X / BAY)) + 1)
-    columns_y = np.linspace(-HOUSE_Y + 2, HOUSE_Y - 2, int(round(2 * HOUSE_Y / BAY)) + 1)
-    for x in columns_x:
-        for y in columns_y:
-            if abs(x - CRANE_X) < CRANE_HOLE + COLUMN and abs(y) < CRANE_HOLE + COLUMN:
-                continue
-            box(x - COLUMN, y - COLUMN, 6, x + COLUMN, y + COLUMN, ROOF - SLAB, 'concrete')
-    hole = CRANE_HOLE
-    for floor_index in range(1, FLOORS + 1):
-        z_top = floor_index * FLOOR
-        for x0, y0, x1, y1 in ((-HOUSE_X, -HOUSE_Y, CRANE_X - hole, HOUSE_Y), (CRANE_X + hole, -HOUSE_Y, HOUSE_X, HOUSE_Y),
-                               (CRANE_X - hole, -HOUSE_Y, CRANE_X + hole, -hole), (CRANE_X - hole, hole, CRANE_X + hole, HOUSE_Y)):
-            box(x0, y0, z_top - SLAB, x1, y1, z_top, 'concrete_dark', 'concrete', 'concrete_dark')
-
-    def bricked(floor_index, key):
-        """есть ли кладка в пролёте: внизу почти везде, выше реже, на верхнем этаже нет"""
-        share = (0.88, 0.88, 0.88, 0.88, 0.85, 0.55, 0.45, 0.0)[floor_index]
-        return ((key * 37 + floor_index * 11) % 100) / 100.0 < share
-
-    def wall(floor_index, start, end, fixed, along_x, side, key):
-        """стена пролёта: под окнами, над окнами и простенки между двумя окнами"""
-        if not bricked(floor_index, key):
-            return
-        z_floor = 6 if floor_index == 0 else floor_index * FLOOR
-        z_ceiling = (floor_index + 1) * FLOOR - SLAB
-        sill, top = z_floor + (2 if floor_index == 0 else WINDOW_SILL), floor_index * FLOOR + WINDOW_TOP
-        span = end - start
-        windows = [(start + span * share - WINDOW_WIDTH / 2, start + span * share + WINDOW_WIDTH / 2) for share in (0.27, 0.73)]
-        pieces = [(start, end, z_floor, sill), (start, end, top, z_ceiling),
-                  (start, windows[0][0], sill, top), (windows[0][1], windows[1][0], sill, top), (windows[1][1], end, sill, top)]
-        for a, b, z0, z1 in pieces:
-            if b - a < 0.5 or z1 - z0 < 0.5:
-                continue
-            if along_x:
-                box(a, fixed - 0.6, z0, b, fixed + 0.6, z1, 'brick')
-            else:
-                box(fixed - 0.6, a, z0, fixed + 0.6, b, z1, 'brick')
-
-    count_x, count_y = len(columns_x) - 1, len(columns_y) - 1
-    for floor_index in range(FLOORS):
-        for side in (1, -1):
-            for bay in range(count_x):
-                x0, x1 = columns_x[bay] + COLUMN, columns_x[bay + 1] - COLUMN
-                if x1 > -STAIR_WIDE - 16 and x0 < STAIR_WIDE + 16:
-                    continue                    # за лестницей с севера и юга
-                key = bay if side > 0 else count_x - 1 - bay
-                wall(floor_index, x0, x1, side * (HOUSE_Y - 2), True, side, key)
-            for bay in range(count_y):
-                y0, y1 = columns_y[bay] + COLUMN, columns_y[bay + 1] - COLUMN
-                if y1 > -STAIR_END - 16 and y0 < STAIR_END + 16:
-                    continue                    # за лестницей с торца
-                key = 100 + (bay if side > 0 else count_y - 1 - bay)
-                wall(floor_index, y0, y1, side * (HOUSE_X - 2), False, side, key)
-    # внутрь дома роботы не заходят: невидимая стенка (выстрелы проходят)
-    box(-HOUSE_X + 2, -HOUSE_Y + 2, 6, HOUSE_X - 2, HOUSE_Y - 2, ROOF - SLAB, 'common/clip', 'common/clip', 'common/clip')
-    # бетонные панели по краям площадки (между лестницами)
-    panels = []
+    # открытые участки фасадов (между лестницами): (ось, знак, от, до)
+    segments = []
     for side in (1, -1):
-        y = side * (HOUSE_Y - 8)
-        for x0, x1 in ((-HOUSE_X, -STAIR_WIDE - 16), (STAIR_WIDE + 16, HOUSE_X)):
-            for start in np.arange(x0, x1 - 1, 48):
-                end = min(start + 46, x1)
-                box(start, y - 7, ROOF, end, y + 7, ROOF + PANEL_HEIGHT, 'concrete_panel')
-                panels.append((start, end, y))
+        for start, end in ((-HOUSE_X, -STAIR_WIDE - 16), (STAIR_WIDE + 16, HOUSE_X)):
+            segments.append(('y', side, start, end))
+        for start, end in ((-HOUSE_Y, -STAIR_END - 16), (STAIR_END + 16, HOUSE_Y)):
+            segments.append(('x', side, start, end))
+
+    def facade_box(axis, side, start, end, z0, z1, depth, shader):
+        """плита на фасаде толщиной depth снаружи массива"""
+        if axis == 'y':
+            face = side * HOUSE_Y
+            y0, y1 = sorted((face, face + side * depth))
+            box(start, y0, z0, end, y1, z1, shader)
+        else:
+            face = side * HOUSE_X
+            x0, x1 = sorted((face, face + side * depth))
+            box(x0, start, z0, x1, end, z1, shader)
+
+    for axis, side, start, end in segments:
+        # пара с поворотом на 180°: (ось, знак, от, до) и (ось, -знак, -до, -от) - один класс
+        kind = (axis, side * (1 if start < 0 else -1))
+        # облицовка плитами по 32 со швом 1 до CLADDING: на двух классах уложена целиком, на
+        # одном наполовину, на одном нет; гранитный карниз (выступ 3) - на двух классах
+        height = {('y', 1): CLADDING, ('y', -1): CLADDING, ('x', 1): CLADDING // 2, ('x', -1): 0}[kind]
+        position = start
+        while height > 0 and position < end - 1:
+            piece_end = min(position + 32, end)
+            facade_box(axis, side, position, piece_end - 1, 6, 6 + height, 1.5, 'granite')
+            position = piece_end
+        if kind in (('y', 1), ('x', 1)):
+            facade_box(axis, side, start, end, ROOF - 8, ROOF + 2, 3, 'granite')
+    # анкерные болты под статую в центре площадки и стальная рама по их кругу
+    mesh = props.Mesh()
+    for index in range(16):
+        angle = 2 * math.pi * index / 16
+        x, y = 34 * math.cos(angle), 34 * math.sin(angle)
+        props.cylinder(mesh, 'metal_rust', (x, y, Z0 + ROOF + 3), (x, y, Z0 + ROOF + 7), 0.7, 8)
+        props.cylinder(mesh, 'metal_dark', (x, y, Z0 + ROOF + 3), (x, y, Z0 + ROOF + 4), 1.4, 8)
+    props.add_prop('statue_anchors', mesh)
+    # штабели гранитных плит на площадке у длинных краёв (там, где у дома были бетонные панели)
+    for side in (1, -1):
+        for start, end in ((-HOUSE_X + 12, -STAIR_WIDE - 28), (STAIR_WIDE + 28, HOUSE_X - 12)):
+            span = end - start
+            for share in (0.25, 0.75):
+                center = start + span * share
+                slab_stack(f'slabs_{side}_{int(center)}', center, side * (HOUSE_Y - 20), Z0 + ROOF + 3,
+                           int(center * side) % 97)
+    scaffolding()
     stairs()
-    lifting_loops(panels)
+
+
+def slab_stack(name, x, y, base, seed):
+    """штабель гранитных плит 40 × 16: восемь плит по 6, каждая чуть сдвинута; столкновение -
+    сами браши"""
+    local_rng = np.random.default_rng(seed + 900)
+    z = base - Z0
+    for layer in range(SLAB_STACK // 6):
+        dx, dy = local_rng.uniform(-1.5, 1.5, 2)
+        box(x - 20 + dx, y - 8 + dy, z, x + 20 + dx, y + 8 + dy, z + 6, 'granite')
+        z += 6
+    FOOTPRINTS.append(([(x - 20, y - 8), (x + 20, y - 8), (x + 20, y + 8), (x - 20, y + 8)], (110, 84, 78)))
+
+
+def scaffolding():
+    """строительные леса у двух углов постамента (северо-запад и юго-восток, пара с поворотом):
+    стойки через 9 единиц (2 м), ярусы через 9, глубина 5, раскосы, настилы из досок на каждом
+    втором ярусе. Без столкновений, кроме тонкой стенки по внешней стороне (роботы не проходят
+    сквозь леса)."""
+    mesh = props.Mesh()
+    for sign in (1, -1):
+        y_wall = sign * HOUSE_Y
+        x_start, x_end = (-HOUSE_X + 4, -STAIR_WIDE - 24) if sign > 0 else (STAIR_WIDE + 24, HOUSE_X - 4)
+        outer = y_wall + sign * 6
+        inner = y_wall + sign * 1
+        xs = np.arange(x_start, x_end + 0.1, 9)
+        levels = np.arange(Z0 + 6, Z0 + ROOF + 1, 9)
+        for x in xs:
+            for y in (inner, outer):
+                props.beam(mesh, 'metal_dark', (x, y, Z0 + 4), (x, y, Z0 + ROOF + 8), 0.35)
+        for level_index, z in enumerate(levels):
+            for y in (inner, outer):
+                props.beam(mesh, 'metal_dark', (xs[0], y, z), (xs[-1], y, z), 0.3)
+            for x in xs:
+                props.beam(mesh, 'metal_dark', (x, inner, z), (x, outer, z), 0.3)
+            if level_index % 2 == 1:
+                props.box(mesh, 'wood', xs[0], min(inner, outer), z, xs[-1], max(inner, outer), z + 0.4, bottom=True)
+        for index, x in enumerate(xs[:-1]):
+            for z_low, z_high in zip(levels, levels[1:]):
+                if (index + int(z_low)) % 2 == 0:
+                    props.beam(mesh, 'metal_dark', (x, outer, z_low), (xs[index + 1], outer, z_high), 0.25)
+        y0, y1 = sorted((outer, outer + sign * 1))
+        isl.add_box(x_start, y0, Z0, x_end, y1, Z0 + ROOF, 'common/clip', 'common/clip', 'common/clip')
+    props.add_prop('scaffolding', mesh)
 
 
 def stringer(x0, x1, y_near, y_far, along_y):
@@ -519,30 +643,8 @@ def stairs():
                             (side * (HOUSE_X + STAIR_RUN), STAIR_END + 16), (side * HOUSE_X, STAIR_END + 16)], (160, 156, 148)))
 
 
-def lifting_loops(panels):
-    """монтажные петли на верхних торцах бетонных панелей (по две на панель) и арматура из
-    торца перекрытия под верхним этажом: дом недостроен. Без столкновений."""
-    mesh = props.Mesh()
-    for x0, x1, y in panels:
-        for x in (x0 + (x1 - x0) * 0.25, x0 + (x1 - x0) * 0.75):
-            z = Z0 + ROOF + PANEL_HEIGHT
-            props.beam(mesh, 'metal_rust', (x - 3, y, z - 1), (x - 3, y, z + 5), 1.1)
-            props.beam(mesh, 'metal_rust', (x + 3, y, z - 1), (x + 3, y, z + 5), 1.1)
-            props.beam(mesh, 'metal_rust', (x - 3.5, y, z + 5), (x + 3.5, y, z + 5), 1.1)
-    # выпуски арматуры из торца перекрытия под голым верхним этажом по длинным сторонам (пары с
-    # поворотом): стержни 25 мм длиной 0,5-1 м
-    z_slab = Z0 + (FLOORS - 1) * FLOOR - 1
-    for side in (1, -1):
-        for x in np.arange(-HOUSE_X + 6, -STAIR_WIDE - 20, 4):
-            sx = x if side > 0 else -x
-            sy = side * HOUSE_Y
-            length = 2.2 + (int(abs(x)) * 7) % 7 * 0.35
-            props.beam(mesh, 'metal_rust', (sx, sy, z_slab), (sx, sy + side * length, z_slab - length * 0.15), 0.3)
-    props.add_prop('site_rebar', mesh)
-
-
 def beacon_c():
-    """круг маяка C на крыше: плита на 3 единицы выше крыши, текстура beacon_c"""
+    """круг маяка C на площадке постамента: плита на 3 единицы выше её, текстура beacon_c"""
     pad = isl.polygon_regular(0, 0, mb.BEACON_RADIUS, 24)
     scale = 2 * mb.BEACON_RADIUS / 228
     isl.add_prism(pad, Z0 + ROOF - 2, Z0 + ROOF + 3, 'beacon_c', 'hazard', isl.CAULK, True, None, (128, 128), scale)
@@ -553,93 +655,121 @@ def beacon_c():
 
 def crane():
     """башенный кран в настоящих пропорциях (01.12.2026; роботы около 15 м, 4,5 единицы на метр):
-    решётчатая башня 2,2 м (10 единиц) высотой 64 м, поворотная часть с кабиной, стрела 66 м на
-    восток над домом, противовесная консоль 20 м на запад с плитами противовеса, оголовок с
-    тягами, тележка, канат и крюк с бетонной панелью над крышей. Модели (три части: MD3 до ±511
-    единиц), столкновения - один брус по башне (робот шире её проёмов, между стойками не пройти).
-    До 01.12.2026 кран был в 4-5 раз крупнее: башня 48, высота 560, стрела 720."""
-    x0, y0, half = CRANE_X, 0, CRANE_HALF
-    base, top = Z0 + 6, Z0 + CRANE_TOP
-    corners = [(x0 - half, y0 - half), (x0 + half, y0 - half), (x0 + half, y0 + half), (x0 - half, y0 + half)]
+    решётчатая башня 2,2 м (10 единиц) высотой 64 м, поворотная часть с кабиной, стрела 66 м,
+    противовесная консоль 20 м с плитами противовеса, оголовок с тягами, тележка, канаты и крюк
+    со стропами к плечам статуи (кран готовится поднять её на постамент). Стоит у статуи, стрела
+    по CRANE_DIRECTION. Модели (три части: MD3 до ±511 единиц), столкновения - один брус по
+    башне (робот шире её проёмов, между стойками не пройти)."""
+    x0, y0, half = CRANE_X, CRANE_Y, CRANE_HALF
+    sign = CRANE_DIRECTION
+    ground = isl.ground_min(x0 - 14, y0 - 14, x0 + 14, y0 + 14)
+    base, top = ground + 6, Z0 + CRANE_TOP
+
+    def at(dx, dy, z):
+        """точка в осях крана: dx - вдоль стрелы"""
+        return (x0 + sign * dx, y0 + dy, z)
+
+    def cbox(mesh, material, dx0, dy0, z0, dx1, dy1, z1, bottom=False):
+        xa, xb = sorted((x0 + sign * dx0, x0 + sign * dx1))
+        props.box(mesh, material, xa, y0 + dy0, z0, xb, y0 + dy1, z1, bottom=bottom)
+
+    corners = [(-half, -half), (half, -half), (half, half), (-half, half)]
     tower = props.Mesh()
-    props.box(tower, 'concrete_dark', x0 - 12, y0 - 12, Z0 - 8, x0 + 12, y0 + 12, base)
-    for corner_x, corner_y in corners:
-        props.box(tower, 'crane_yellow', corner_x - 0.8, corner_y - 0.8, base, corner_x + 0.8, corner_y + 0.8, top)
-    isl.add_box(x0 - half - 1, y0 - half - 1, Z0, x0 + half + 1, y0 + half + 1, top, 'clip_solid', 'clip_solid', 'clip_solid')
-    # секции башни по 20 единиц (4,4 м): пояса и раскосы
-    levels = list(range(base, top + 1, 20))
-    if levels[-1] != top:
+    cbox(tower, 'concrete_dark', -12, -12, ground - 8, 12, 12, base)
+    for cx, cy in corners:
+        cbox(tower, 'crane_yellow', cx - 0.8, cy - 0.8, base, cx + 0.8, cy + 0.8, top)
+    isl.add_box(x0 - half - 1, y0 - half - 1, ground - 8, x0 + half + 1, y0 + half + 1, top, 'clip_solid', 'clip_solid', 'clip_solid')
+    props.caster([at(cx * 1.0, cy * 1.0, z) for cx, cy in corners for z in (base, top)])
+    FOOTPRINTS.append(([(x0 - 12, y0 - 12), (x0 + 12, y0 - 12), (x0 + 12, y0 + 12), (x0 - 12, y0 + 12)], (206, 160, 38)))
+    levels = list(np.arange(base, top + 0.1, 20))
+    if levels[-1] < top - 0.1:
         levels.append(top)
     for z in levels[1:]:
         for index in range(4):
-            props.beam(tower, 'crane_yellow', (*corners[index], z), (*corners[(index + 1) % 4], z), 0.9)
+            props.beam(tower, 'crane_yellow', at(*corners[index], z), at(*corners[(index + 1) % 4], z), 0.9)
     for z_low, z_high in zip(levels, levels[1:]):
         for index in range(4):
             first, second = corners[index], corners[(index + 1) % 4]
             if index % 2 == 0:
-                props.beam(tower, 'crane_yellow', (*first, z_low), (*second, z_high), 0.6)
+                props.beam(tower, 'crane_yellow', at(*first, z_low), at(*second, z_high), 0.6)
             else:
-                props.beam(tower, 'crane_yellow', (*second, z_low), (*first, z_high), 0.6)
+                props.beam(tower, 'crane_yellow', at(*second, z_low), at(*first, z_high), 0.6)
     props.add_prop('crane_tower', tower)
 
     head = props.Mesh()
     jib_z = top + 8
-    counter_end = x0 - CRANE_COUNTER
-    # опорно-поворотное устройство и поворотная платформа
+    counter = -CRANE_COUNTER
     props.cylinder(head, 'metal_dark', (x0, y0, top), (x0, y0, top + 2), 6.5, 16)
-    props.box(head, 'crane_yellow', x0 - 6, y0 - 6, top + 2, x0 + 6, y0 + 6, jib_z, bottom=True)
-    # кабина 2,4 × 2 × 2,5 м сбоку от башни: стёкла спереди и сбоку
-    props.box(head, 'crane_yellow', x0 + 6, y0 + 2, top + 1, x0 + 17, y0 + 11, top + 12, bottom=True)
-    props.box(head, 'glass_dark', x0 + 17, y0 + 3, top + 5, x0 + 17.3, y0 + 10, top + 11)
-    props.box(head, 'glass_dark', x0 + 7.5, y0 + 11, top + 5, x0 + 15.5, y0 + 11.3, top + 11)
-    # противовесная консоль с настилом, перилами и плитами противовеса
-    props.box(head, 'crane_yellow', counter_end, -4, jib_z, x0 - 6, 4, jib_z + 2, bottom=True)
-    props.railing(head, [(counter_end + 1, 4), (x0 - 6.5, 4)], jib_z + 2, 4.5, 8, 'crane_yellow')
-    props.railing(head, [(x0 - 6.5, -4), (counter_end + 1, -4)], jib_z + 2, 4.5, 8, 'crane_yellow')
+    cbox(head, 'crane_yellow', -6, -6, top + 2, 6, 6, jib_z, True)
+    # кабина 2,4 × 2 × 2,5 м сбоку от башни, стёкла спереди и сбоку
+    cbox(head, 'crane_yellow', 6, 2, top + 1, 17, 11, top + 12, True)
+    cbox(head, 'glass_dark', 17, 3, top + 5, 17.3, 10, top + 11)
+    cbox(head, 'glass_dark', 7.5, 11, top + 5, 15.5, 11.3, top + 11)
+    # противовесная консоль: настил, перила, плиты противовеса
+    cbox(head, 'crane_yellow', counter, -4, jib_z, -6, 4, jib_z + 2, True)
+    props.railing(head, [at(counter + 1, 4, 0)[:2], at(-6.5, 4, 0)[:2]], jib_z + 2, 4.5, 8, 'crane_yellow')
+    props.railing(head, [at(-6.5, -4, 0)[:2], at(counter + 1, -4, 0)[:2]], jib_z + 2, 4.5, 8, 'crane_yellow')
     for index in range(4):
         z = jib_z - 10 + index * 2.6
-        props.box(head, 'concrete_dark', counter_end, -6, z, counter_end + 18, 6, z + 2.4, bottom=True)
-    # оголовок (11 м над стрелой) и тяги
-    apex = (x0, 0, jib_z + 50)
-    for corner_x, corner_y in [(x0 - 5, -5), (x0 + 5, -5), (x0 + 5, 5), (x0 - 5, 5)]:
-        props.beam(head, 'crane_yellow', (corner_x, corner_y, jib_z + 2), apex, 1.1)
+        cbox(head, 'concrete_dark', counter, -6, z, counter + 18, 6, z + 2.4, True)
+    apex = at(0, 0, jib_z + 50)
+    for cx, cy in ((-5, -5), (5, -5), (5, 5), (-5, 5)):
+        props.beam(head, 'crane_yellow', at(cx, cy, jib_z + 2), apex, 1.1)
     for z in (jib_z + 14, jib_z + 28):
         span = 5 * (1 - (z - jib_z - 2) / 48)
         for first, second in (((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((1, 1), (-1, 1)), ((-1, 1), (-1, -1))):
-            props.beam(head, 'crane_yellow', (x0 + first[0] * span, first[1] * span, z),
-                       (x0 + second[0] * span, second[1] * span, z), 0.6)
-    props.beam(head, 'metal_dark', apex, (x0 + 200, 0, jib_z + 7), 0.4)
-    props.beam(head, 'metal_dark', apex, (counter_end + 4, 0, jib_z + 2), 0.4)
-    props.cylinder(head, 'beacon_red', (x0, 0, jib_z + 50), (x0, 0, jib_z + 52), 0.9, 8)
+            props.beam(head, 'crane_yellow', at(first[0] * span, first[1] * span, z), at(second[0] * span, second[1] * span, z), 0.6)
+    props.beam(head, 'metal_dark', apex, at(200, 0, jib_z + 7), 0.4)
+    props.beam(head, 'metal_dark', apex, at(counter + 4, 0, jib_z + 2), 0.4)
+    props.cylinder(head, 'beacon_red', at(0, 0, jib_z + 50), at(0, 0, jib_z + 52), 0.9, 8)
     props.add_prop('crane_head', head)
 
-    # стрела: треугольное сечение 8 × 8 (1,8 м), пояса и раскосы через 12 единиц
+    # стрела: треугольное сечение 8 × 8 (1,8 м), пояса и раскосы через 12
     jib = props.Mesh()
-    jib_end = x0 + CRANE_JIB
-    for y in (-4, 4):
-        props.beam(jib, 'crane_yellow', (x0 + 6, y, jib_z + 1), (jib_end, y, jib_z + 1), 1.0)
-    props.beam(jib, 'crane_yellow', (x0 + 6, 0, jib_z + 9), (jib_end - 4, 0, jib_z + 6), 1.0)
-    for x in np.arange(x0 + 6, jib_end - 12, 12):
-        height = jib_z + 9 - (x - x0 - 6) / (jib_end - 4 - x0 - 6) * 3
-        for y in (-4, 4):
-            props.beam(jib, 'crane_yellow', (x, y, jib_z + 1), (x + 6, 0, height), 0.6)
-            props.beam(jib, 'crane_yellow', (x + 6, 0, height), (x + 12, y, jib_z + 1), 0.6)
-        props.beam(jib, 'crane_yellow', (x, -4, jib_z + 1), (x, 4, jib_z + 1), 0.6)
-    props.beam(jib, 'crane_yellow', (jib_end - 4, 0, jib_z + 6), (jib_end, -4, jib_z + 1), 0.8)
-    props.beam(jib, 'crane_yellow', (jib_end - 4, 0, jib_z + 6), (jib_end, 4, jib_z + 1), 0.8)
-    # тележка, канаты, крюковая обойма и панель 6,7 × 3 м на стропах над крышей
-    hook_x = CRANE_HOOK_X
-    props.box(jib, 'metal_dark', hook_x - 4, -5, jib_z - 2, hook_x + 4, 5, jib_z + 0.5, bottom=True)
-    hook_top = Z0 + ROOF + 128
-    for y in (-1, 1):
-        props.beam(jib, 'metal_dark', (hook_x, y, jib_z - 2), (hook_x, y, hook_top + 3), 0.25)
-    props.box(jib, 'crane_yellow', hook_x - 2, -1.5, hook_top, hook_x + 2, 1.5, hook_top + 3, bottom=True)
-    props.cylinder(jib, 'metal_dark', (hook_x, 0, hook_top), (hook_x, 0, hook_top - 2), 0.5, 8)
-    panel_top, panel_bottom = Z0 + ROOF + 114, Z0 + ROOF + 100
-    for end in (-13, 13):
-        props.beam(jib, 'metal_dark', (hook_x, 0, hook_top - 2), (hook_x + end, 0, panel_top), 0.2)
-    props.box(jib, 'concrete_panel', hook_x - 15, -1.5, panel_bottom, hook_x + 15, 1.5, panel_top, bottom=True)
+    length = CRANE_JIB
+    for dy in (-4, 4):
+        props.beam(jib, 'crane_yellow', at(6, dy, jib_z + 1), at(length, dy, jib_z + 1), 1.0)
+    props.beam(jib, 'crane_yellow', at(6, 0, jib_z + 9), at(length - 4, 0, jib_z + 6), 1.0)
+    for dx in np.arange(6, length - 12, 12):
+        height = jib_z + 9 - (dx - 6) / (length - 10) * 3
+        for dy in (-4, 4):
+            props.beam(jib, 'crane_yellow', at(dx, dy, jib_z + 1), at(dx + 6, 0, height), 0.6)
+            props.beam(jib, 'crane_yellow', at(dx + 6, 0, height), at(dx + 12, dy, jib_z + 1), 0.6)
+        props.beam(jib, 'crane_yellow', at(dx, -4, jib_z + 1), at(dx, 4, jib_z + 1), 0.6)
+    props.beam(jib, 'crane_yellow', at(length - 4, 0, jib_z + 6), at(length, -4, jib_z + 1), 0.8)
+    props.beam(jib, 'crane_yellow', at(length - 4, 0, jib_z + 6), at(length, 4, jib_z + 1), 0.8)
+    # тележка, канаты, крюковая обойма; стропы к плечам статуи
+    hook = CRANE_HOOK
+    cbox(jib, 'metal_dark', hook - 4, -5, jib_z - 2, hook + 4, 5, jib_z + 0.5, True)
+    statue_ground = isl.ground_min(STATUE[0] - 30, STATUE[1] - 30, STATUE[0] + 30, STATUE[1] + 30)
+    hook_top = statue_ground + 5 + 150
+    for dy in (-1, 1):
+        props.beam(jib, 'metal_dark', at(hook, dy, jib_z - 2), at(hook, dy, hook_top + 3), 0.25)
+    cbox(jib, 'crane_yellow', hook - 2, -1.5, hook_top, hook + 2, 1.5, hook_top + 3, True)
+    props.cylinder(jib, 'metal_dark', at(hook, 0, hook_top), at(hook, 0, hook_top - 2), 0.5, 8)
+    for shoulder in ((4.8, -11.0), (4.6, 11.0)):
+        sx, sy = local(STATUE, STATUE_ANGLE, *shoulder)
+        props.beam(jib, 'metal_dark', at(hook, 0, hook_top - 2), (sx, sy, statue_ground + 5 + 76), 0.2)
     props.add_prop('crane_jib', jib)
+
+
+# ================================================================ статуя
+
+def statue():
+    """бронзовый бегун (make_site_statue.py, модель misc_walker_model с запечёнными текстурами)
+    на земле у маяка A, вместо штабеля блоков; его пара с поворотом - штабель блоков такого же
+    размера (field). Плита статуи 51 × 24 лежит на земле. Столкновения: плита, ноги, корпус,
+    голова; поднятая рука с венком - без столкновения. Тени - те же объёмы."""
+    origin, angle = STATUE, STATUE_ANGLE
+    ground = isl.ground_min(origin[0] - 30, origin[1] - 30, origin[0] + 30, origin[1] + 30)
+    base = ground + 5
+    MACHINE_ENTITIES.append({'classname': 'misc_walker_model', 'model': 'models/sitestatue/athlete.md3',
+                             'origin': f'{origin[0]:.0f} {origin[1]:.0f} {base:.0f}', 'angle': f'{angle % 360:.0f}'})
+    pieces = [(-24, -11, 27, 13, -5, 0), (-20, -8, 22, 9, 0, 46), (-6, -13, 14, 13, 46, 78), (3, -5, 14, 5, 78, 90)]
+    for x0, y0, x1, y1, z0, z1 in pieces:
+        clip_rect(origin, angle, x0, y0, x1, y1, base + z0 - (8 if z0 < 0 else 0), base + z1, None)
+        caster_box(origin, angle, base, x0, y0, z0, x1, y1, z1)
+    FOOTPRINTS.append(([local(origin, angle, x, y) for x, y in ((-24, -11), (27, -11), (27, 13), (-24, 13))], (150, 106, 62)))
 
 
 # ================================================================ техника и материалы
@@ -736,14 +866,20 @@ def excavator(name, x, y, angle):
     clip_rect(origin, angle, 164, -32, 204, 8, ground - 8, ground + 46 * scale, None, scale)
 
 
-def concrete_tube(mesh, start, end, outer, inner, sides=16):
-    """бетонная труба: наружная и внутренняя стенки, торцевые кольца"""
+def concrete_tube(mesh, start, end, outer, inner, sides=16, segments=10):
+    """бетонная труба: наружная и внутренняя стенки, торцевые кольца. Внутренняя стенка - материал
+    pipe_inside без прямого солнца, разбита по длине на segments колец: q3map освещает модели по
+    вершинам, и свет неба у открытых концов плавно гаснет к середине трубы"""
     props.cylinder(mesh, 'concrete', start, end, outer, sides, False)
-    inside = props.Mesh()
-    props.cylinder(inside, 'concrete_dark', start, end, inner, sides, False)
-    positions, normals, faces = inside.arrays('concrete_dark')
-    mesh.add('concrete_dark', positions, -normals, faces[:, ::-1])
     start, end = np.asarray(start, float), np.asarray(end, float)
+    props._caster_pause[0] += 1             # тень трубы - от наружной стенки, у внутренней своей нет
+    for segment in range(segments):
+        inside = props.Mesh()
+        props.cylinder(inside, 'pipe_inside', start + (end - start) * segment / segments,
+                       start + (end - start) * (segment + 1) / segments, inner, sides, False)
+        positions, normals, faces = inside.arrays('pipe_inside')
+        mesh.add('pipe_inside', positions, -normals, faces[:, ::-1])
+    props._caster_pause[0] -= 1
     axis = (end - start) / np.linalg.norm(end - start)
     helper = np.array([0, 0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0, 0])
     side_u = np.cross(axis, helper); side_u /= np.linalg.norm(side_u)
@@ -776,39 +912,68 @@ def pipes(name, x, y, angle, length=170):
     clip_rect(origin, angle, -length / 2, -64, length / 2, 64, ground - 8, ground + 84, (150, 148, 140))
 
 
-def block_stack(name, x, y, angle, seed):
-    """штабель блоков ступенькой: 3 внизу, 2 над ними"""
+def block_pile(name, x, y, angle, length, width, layers, seed, stepped=True):
+    """штабель бетонных блоков 24 × 12 × 12 (5,3 × 2,7 × 2,7 м) вместо гигантских блоков (01.12.2026):
+    layers рядов, верхние ряды короче (ступенькой), блоки слегка сдвинуты. Одна модель на штабель
+    (MD3, два уровня детализации), одна тень и стенки столкновений по рядам."""
+    block_length, block_width, block_height = BLOCK
+    local_rng = np.random.default_rng(seed)
     origin = (x, y)
-    ground = isl.ground_min(x - 130, y - 130, x + 130, y + 130) - 1
-    for level, offsets in enumerate(((-74, 0, 74), (-37, 37))):
-        for index, offset in enumerate(offsets):
-            start = local(origin, angle, offset - 35, 0)
-            end = local(origin, angle, offset + 35, 0)
-            base = ground + level * 56
-            mesh = props.concrete_block(start, end, base, 56, 110, seed + level * 10 + index, chips=4)
-            props.add_lod_prop(f'{name}_{level}{index}', mesh, mesh.far)
-    clip_rect(origin, angle, -109, -53, 109, 53, ground - 20, ground + 54, (128, 128, 124))
-    clip_rect(origin, angle, -72, -53, 72, 53, ground + 54, ground + 110)
+    reach = max(length, width) / 2 + 8
+    ground = isl.ground_min(x - reach, y - reach, x + reach, y + reach) - 1
+    near, far = props.Mesh(), props.Mesh()
+    along_count = max(1, int(round(length / block_length)))
+    across_count = max(1, int(round(width / block_width)))
+    props._caster_pause[0] += 1
+    rows = []
+    for layer in range(layers):
+        shrink = layer // 2 if stepped else 0    # каждые два ряда на блок короче с каждой стороны
+        count = along_count - 2 * shrink if layer < layers - 1 else max(1, along_count - 2 * shrink - 1)
+        if count < 1:
+            break
+        first = -count * block_length / 2
+        base = ground + layer * block_height
+        for row in range(across_count):
+            offset_y = (row - (across_count - 1) / 2) * block_width
+            for index in range(count):
+                start_x = first + index * block_length + local_rng.uniform(-0.8, 0.8)
+                jitter = local_rng.uniform(-0.6, 0.6)
+                start = local(origin, angle, start_x + 0.4, offset_y + jitter)
+                end = local(origin, angle, start_x + block_length - 0.4, offset_y + jitter)
+                mesh = props.concrete_block(start, end, base, block_height - 0.3, block_width - 0.6,
+                                            seed * 31 + layer * 7 + row * 3 + index,
+                                            chips=0)
+                near.extend(mesh)
+                far.extend(mesh.far)
+        rows.append((first, -first, base, base + block_height))
+    props._caster_pause[0] -= 1
+    props.add_lod_prop(name, near, far)
+    half_width = across_count * block_width / 2
+    for x0, x1, z0, z1 in rows:
+        clip_rect(origin, angle, x0 + 1, -half_width + 1, x1 - 1, half_width - 1, z0 - (20 if z0 <= ground else 0), z1 - 0.5)
+        caster_box(origin, angle, 0, x0, -half_width, z0, x1, half_width, z1)
+    FOOTPRINTS.append(([local(origin, angle, sx * along_count * block_length / 2, sy * half_width)
+                        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))], (128, 128, 124)))
 
 
-def concrete_row(name, x, y, angle, length, width, seed):
-    """ряд бетонных блоков в полный рост вдоль оси angle"""
-    x0, y0 = local((x, y), angle, -length / 2, 0)
-    x1, y1 = local((x, y), angle, length / 2, 0)
-    mb.blocks_along(name, x0, y0, x1, y1, width, seed)
-    FOOTPRINTS.append(([local((x, y), angle, sx * length / 2, sy * width / 2) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
-                       (128, 128, 124)))
+def block_row(name, x, y, angle, length, width, seed):
+    """ряд из двух штабелей с проходом между ними (вместо ряда гигантских блоков)"""
+    for index, offset in enumerate((-length / 4 - 10, length / 4 + 10)):
+        cx, cy = local((x, y), angle, offset, 0)
+        block_pile(f'{name}_{index}', cx, cy, angle, length / 2 - 24, width, 5, seed + index)
 
 
 def field():
     """предметы поля парами с поворотом на 180° (расстановка черновика)"""
     items = [
         (excavator, 'excavator', 170, 580, 200, ()),
-        (block_stack, 'stack', -505, 600, 90, (2100,)),
-        (concrete_row, 'row', -790, 270, 90, (250, 60, 2200)),
+        (block_row, 'row', -790, 270, 90, (250, 36, 2200)),
         (pipes, 'pipes', 808, 270, 90, ()),
         (mixer_truck, 'mixer', -640, -30, 0, ()),
     ]
+    # статуя у маяка A (statue) - её пара с поворотом: штабель блоков такого же размера у маяка E
+    sx, sy = rotated(*STATUE)
+    block_pile('stack_s', sx, sy, STATUE_ANGLE + 180, 48, 24, 7, 2150, stepped=False)
     for function, name, x, y, angle, extra in items:
         function(f'{name}_n', x, y, angle, *extra)
         rx, ry = rotated(x, y)
@@ -847,6 +1012,32 @@ def fence():
             props.add_prop(f'fence_{side_index}{part}', mesh)
 
 
+# новостройки за забором (01.12.2026): (центр x, центр y, ширина по x, глубина по y, этажей, фасад);
+# этаж 16 единиц (3,6 м), 18-25 этажей - 65-90 м; размеры и центры кратны 16 (пролёты фасада по 16)
+TOWERS = [
+    (-1168, 1392, 128, 48, 22, 'a'), (-880, 1456, 64, 64, 25, 'b'), (-560, 1376, 160, 48, 18, 'c'),
+    (-208, 1472, 96, 48, 21, 'a'), (288, 1424, 112, 48, 24, 'b'), (640, 1360, 64, 64, 20, 'c'), (992, 1440, 128, 48, 23, 'a'),
+    (-1056, -1424, 112, 48, 23, 'c'), (-640, -1376, 64, 64, 19, 'a'), (-256, -1456, 144, 48, 24, 'b'),
+    (176, -1392, 64, 64, 21, 'c'), (528, -1440, 128, 48, 18, 'a'), (928, -1376, 96, 48, 25, 'b'),
+    (1392, -768, 48, 128, 22, 'b'), (1456, -288, 64, 64, 24, 'a'), (1376, 208, 48, 112, 19, 'c'), (1440, 720, 64, 64, 23, 'b'),
+    (-1408, -816, 48, 112, 20, 'a'), (-1456, -320, 64, 64, 25, 'c'), (-1376, 224, 48, 128, 21, 'b'), (-1440, 768, 64, 64, 18, 'a'),
+]
+
+
+def skyline():
+    """новостройки за забором: башни с фасадами из текстур (facade_a/b/c, проекция по осям мира:
+    окна попадают в этажи от z = 0), плоская крыша с парапетом и машинным помещением. Вне игры:
+    без столкновений (шейдеры TOWER_SHADERS - nonsolid), карта освещения крупная."""
+    for x, y, width, depth, floors, style in TOWERS:
+        x0, x1 = x - width / 2, x + width / 2
+        y0, y1 = y - depth / 2, y + depth / 2
+        top = floors * 16
+        shader = f'facade_{style}'
+        isl.add_box(x0, y0, -16, x1, y1, top, shader, 'tower_wall', 'ao_side')
+        isl.add_box(x0, y0, top, x1, y1, top + 3, 'tower_roof', 'tower_wall', 'ao_side')
+        isl.add_box(x - 10, y - 8, top + 3, x + 10, y + 8, top + 14, 'tower_roof', 'tower_wall', 'ao_side')
+
+
 # ================================================================ расстановка и план
 
 def layout():
@@ -856,15 +1047,17 @@ def layout():
             pads[letter] = (x, y, beacon_c())
         else:
             pads[letter] = (x, y, mb.beacon_pad(letter, x, y))
-    house()
+    pedestal()
     crane()
+    statue()
     field()
     fence()
+    skyline()
     return pads
 
 
 def levelshot():
-    """план сверху для меню: цветовая карта поля, дом, лестницы, предметы, маяки, появление"""
+    """план сверху для меню: цветовая карта поля, постамент, лестницы, предметы, маяки, появление"""
     size = 512
     colormap = Image.open(os.path.join(isl.DATA, 'textures', 'walker', mb.COLORMAP + '.jpg')).convert('RGB')
     full = colormap.size[0]
@@ -876,7 +1069,8 @@ def levelshot():
     project = lambda px, py: ((px + PLAY) * scale, (PLAY - py) * scale)
     for polygon, color in FOOTPRINTS:
         draw.polygon([project(px, py) for px, py in polygon], fill=color, outline=tuple(int(value * 0.6) for value in color))
-    draw.line([project(CRANE_X - CRANE_COUNTER, 0), project(CRANE_X + CRANE_JIB, 0)], fill=(206, 160, 38), width=3)
+    draw.line([project(CRANE_X - CRANE_DIRECTION * CRANE_COUNTER, CRANE_Y), project(CRANE_X + CRANE_DIRECTION * CRANE_JIB, CRANE_Y)],
+              fill=(206, 160, 38), width=3)
     for _, x, y in mb.BEACONS:
         radius = mb.BEACON_RADIUS * scale
         cx, cy = project(x, y)

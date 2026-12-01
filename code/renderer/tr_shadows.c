@@ -781,7 +781,8 @@ void RB_ShadowFinish( qboolean sunShadows ) {
 	qglDisable (GL_CLIP_PLANE0);
 	qglDisable (GL_CULL_FACE);
 
-	// WALKER: a plain multiply by 0.6 (the rock shadows on the water darken as much):
+	// WALKER: a plain multiply by the map's worldspawn "sunshadow" (default 0.6, the rock
+	// shadows on the water darken as much):
 	// no second texture unit, no fog and no texture left over from the last shader
 	if ( qglActiveTextureARB ) {
 		GL_SelectTexture( 1 );
@@ -800,7 +801,8 @@ void RB_ShadowFinish( qboolean sunShadows ) {
 		float	factor = R_StudioShadowFactor();
 		qglColor3f( factor, factor, factor );
 	} else {
-		qglColor3f( 0.6f, 0.6f, 0.6f );
+		float	factor = tr.world ? tr.world->sunShadowFactor : 0.6f;
+		qglColor3f( factor, factor, factor );
 	}
 	GL_State( GLS_DEPTHMASK_TRUE | GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO );
 

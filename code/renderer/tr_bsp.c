@@ -2067,6 +2067,7 @@ void R_LoadEntities( lump_t *l ) {
 	world_t	*w;
 
 	w = &s_worldData;
+	w->sunShadowFactor = 0.6f;
 	w->lightGridSize[0] = 64;
 	w->lightGridSize[1] = 64;
 	w->lightGridSize[2] = 128;
@@ -2130,6 +2131,15 @@ void R_LoadEntities( lump_t *l ) {
 		// check for a different grid size
 		if (!Q_stricmp(keyname, "gridsize")) {
 			sscanf(value, "%f %f %f", &w->lightGridSize[0], &w->lightGridSize[1], &w->lightGridSize[2] );
+			continue;
+		}
+		// WALKER: brightness left in the stencil shadows of the buildings and robots, to match
+		// the shadows baked into the lightmaps of this map (0.6 when the key is missing)
+		if (!Q_stricmp(keyname, "sunshadow")) {
+			w->sunShadowFactor = atof( value );
+			if ( w->sunShadowFactor < 0.05f || w->sunShadowFactor > 1.0f ) {
+				w->sunShadowFactor = 0.6f;
+			}
 			continue;
 		}
 	}

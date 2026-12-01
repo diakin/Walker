@@ -449,6 +449,14 @@ static void ParseShaderFile( const char *filename ) {
 				continue;
 			}
 
+			// WALKER: q3map_nosunlight: no direct sunlight on the surface, only the
+			// ambient light and the sky dome (traced, so it reaches only open parts):
+			// the inside of a pipe whose walls let the sun through (q3map_nosunshadow)
+			if ( !Q_stricmp( token, "q3map_nosunlight" ) ) {
+				si->noSunLight = qtrue;
+				continue;
+			}
+
 			// q3map_forcesunlight
 			if ( !Q_stricmp( token, "q3map_forcesunlight" ) ) {
 				si->forceSunLight = qtrue;

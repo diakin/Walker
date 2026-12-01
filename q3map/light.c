@@ -886,7 +886,7 @@ void SunToPlane( const vec3_t origin, const vec3_t normal, vec3_t color, traceWo
 	}
 
 	angle = DotProduct( normal, sunDirection );
-	if ( angle > 0 ) {
+	if ( angle > 0 && !tw->noSunLight ) {
 		SunToPoint( origin, tw, sunColor );
 		VectorMA( color, angle, sunColor, color );
 	}
@@ -1285,8 +1285,10 @@ void TraceLtm( int num ) {
 	int widthtable[LIGHTMAP_WIDTH], heighttable[LIGHTMAP_WIDTH];
 
 	tw.sunTrace = qfalse;
+	tw.noSunLight = qfalse;
 	ds = &drawSurfaces[num];
 	si = ShaderInfoForShader( dshaders[ ds->shaderNum].shader );
+	tw.noSunLight = si->noSunLight;
 
 	// vertex-lit triangle model
 	if ( ds->surfaceType == MST_TRIANGLE_SOUP ) {
@@ -1308,6 +1310,7 @@ void TraceLtm( int num ) {
 	}
 
 	si = ShaderInfoForShader( dshaders[ ds->shaderNum].shader );
+	tw.noSunLight = si->noSunLight;
 	ssize = samplesize;
 	if (si->lightmapSampleSize)
 		ssize = si->lightmapSampleSize;
@@ -1674,6 +1677,7 @@ void TraceGrid( int num ) {
 	float		addSize;
 
 	tw.sunTrace = qfalse;
+	tw.noSunLight = qfalse;
 	mod = num;
 	z = mod / ( gridBounds[0] * gridBounds[1] );
 	mod -= z * ( gridBounds[0] * gridBounds[1] );
@@ -2025,6 +2029,7 @@ void VertexLightingThread(int num) {
 	shaderInfo_t *si;
 
 	tw.sunTrace = qfalse;
+	tw.noSunLight = qfalse;
 	ds = &drawSurfaces[num];
 
 	// vertex-lit triangle model
@@ -2040,6 +2045,7 @@ void VertexLightingThread(int num) {
 	}
 
 	si = ShaderInfoForShader( dshaders[ ds->shaderNum].shader );
+	tw.noSunLight = si->noSunLight;
 
 	// calculate the vertex lighting for gouraud shade mode
 	VertexLighting( ds, si->vertexShadows, si->forceSunLight, si->vertexScale, &tw );
@@ -2056,8 +2062,10 @@ void TriSoupLightingThread(int num) {
 	shaderInfo_t *si;
 
 	tw.sunTrace = qfalse;
+	tw.noSunLight = qfalse;
 	ds = &drawSurfaces[num];
 	si = ShaderInfoForShader( dshaders[ ds->shaderNum].shader );
+	tw.noSunLight = si->noSunLight;
 
 	// vertex-lit triangle model
 	if ( ds->surfaceType == MST_TRIANGLE_SOUP ) {

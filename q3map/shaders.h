@@ -51,6 +51,7 @@ typedef struct shaderInfo_s {
 	qboolean	vertexShadows;			// shadows will be casted at this surface even when vertex lit
 	qboolean	noVertexShadows;		// no shadows will be casted at this surface in vertex lighting
 	qboolean	noSunShadow;			// WALKER: does not block the sun (the game draws its shadow)
+	qboolean	noSunLight;				// WALKER: gets no direct sunlight (inside of a pipe), only ambient and sky dome
 	qboolean	forceSunLight;			// force sun light at this surface even tho we might not calculate shadows in vertex lighting
 	qboolean	notjunc;				// don't use this surface for tjunction fixing
 	float		vertexScale;			// vertex light scale

@@ -780,6 +780,7 @@ typedef struct {
 
 	vec3_t		lightGridOrigin;
 	vec3_t		lightGridSize;
+	float		sunShadowFactor;	// WALKER: worldspawn "sunshadow", how much the shadow volumes darken
 	vec3_t		lightGridInverseSize;
 	int			lightGridBounds[3];
 	byte		*lightGridData;

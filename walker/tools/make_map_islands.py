@@ -1940,6 +1940,8 @@ textures/walker/v_beacon_red
             extra = f'\tdeformVertexes lodshift {LOD_BAND} {LOD_SHIFT} {"far" if far else "near"}\n'
             if far:
                 extra += '\tsurfaceparm trans\n'
+        if texture in NO_SUN_LIGHT:
+            extra += '\tq3map_nosunlight\n'
         blocks.append(f"""textures/walker/v_{name}
 {{
 	qer_editorimage textures/walker/{texture}.tga
@@ -1961,6 +1963,11 @@ textures/walker/v_beacon_red
 # остаются на 16 (их площадь велика, а на неровной текстуре ступени не видны)
 LIGHTMAP_SAMPLE_SIZE = {'concrete_tiles': 4, 'helipad': 4, 'concrete': 8, 'concrete_dark': 8, 'metal_rust': 8,
                         'metal_panel': 8, 'metal_grate': 8, 'hazard': 8, 'rocket_white': 8}
+# дополнительные строки шейдера по имени текстуры (например, surfaceparm nonsolid)
+SHADER_PARMS = {}
+# материалы моделей без прямого солнца (q3map_nosunlight): внутренность труб - стенки моделей
+# пропускают солнце (q3map_nosunshadow), остаются рассеянный свет и небо через открытые концы
+NO_SUN_LIGHT = set()
 
 
 def mark_no_sun_shadow(text):
@@ -1995,6 +2002,7 @@ def lightmapped_shaders():
             continue
         name = shader.split('/')[-1]
         sample = f"\tq3map_lightmapsamplesize {LIGHTMAP_SAMPLE_SIZE[name]}\n" if name in LIGHTMAP_SAMPLE_SIZE else ''
+        sample += ''.join(f"\t{parm}\n" for parm in SHADER_PARMS.get(name, ()))
         blocks.append(f"""{full}
 {{
 	qer_editorimage textures/walker/{name}.tga
