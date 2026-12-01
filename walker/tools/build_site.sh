@@ -16,6 +16,12 @@ rm -rf "$STAGE"
 # q3map finds the game directory by a "quake*" component in the path
 mkdir -p "$STAGE/map" "$STAGE/quake3/basewalker"
 python3 "$TOOLS/make_map_site.py" "$STAGE/map" "$STAGE/quake3/basewalker" | grep -v "^props:"
+# construction machines (01.12.2026): detailed models drawn by the game (misc_walker_model),
+# baked like the weapons: wear x6 wider, lighter chips, dirt from below, 2048 atlas
+python3 "$TOOLS/make_site_machines.py" "$STAGE/map"
+WALKER_BAKE_DIR=models/sitemachines WALKER_BAKE_SHADER=scripts/walker_site_machines.shader WALKER_BAKE_SCALE=6 \
+WALKER_BAKE_RESOLUTION=2048 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0.3 \
+	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
 cd "$STAGE/quake3/basewalker/maps"
 "$Q3MAP" wk_site.map > "$STAGE/q3map_bsp.log" 2>&1
 "$Q3MAP" -vis wk_site.map > "$STAGE/q3map_vis.log" 2>&1

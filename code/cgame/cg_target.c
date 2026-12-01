@@ -473,21 +473,35 @@ void CG_PlaceWeaponLabel( int slot, const vec3_t origin ) {
 =================
 CG_DrawWeaponLabels
 
-range, damage and magazine behind each own weapon; grey when the target is out of its range
+range, damage and magazine behind each own weapon; grey when the target is out of its range.
+01.12.2026: the labels stand outward of the robot - those of a weapon on the left of the
+screen end WEAPON_LABEL_GAP to the left of its mount, those on the right begin as far to
+the right (before: centred on the mount, over the model)
 =================
 */
+#define WEAPON_LABEL_GAP	30		// virtual 640 x 480 units between the mount and the labels
+
+static void CG_DrawWeaponLabelLine( float x, float y, int side, const char *text, const float *color ) {
+	float	width = strlen( text ) * 6;
+
+	CG_DrawThinString( side < 0 ? x - WEAPON_LABEL_GAP - width : x + WEAPON_LABEL_GAP, y, text, color, 6, 10 );
+}
+
 void CG_DrawWeaponLabels( void ) {
 	static const vec4_t	readyColor = { 1.0f, 0.85f, 0.4f, 0.95f };
 	static const vec4_t	farColor = { 0.55f, 0.55f, 0.55f, 0.8f };
 	clientInfo_t	*ci;
-	float			x, y;
-	int				slot;
+	float			x, y, centerX, centerY;
+	int				slot, side;
 
 	if ( !cg.snap || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR || cg.snap->ps.stats[STAT_HEALTH] <= 0
 		|| !cg.renderingThirdPerson ) {
 		return;
 	}
 	ci = &cgs.clientinfo[cg.snap->ps.clientNum];
+	if ( !CG_WorldToScreen( cg.predictedPlayerState.origin, &centerX, &centerY ) ) {
+		centerX = SCREEN_WIDTH * 0.5f;
+	}
 	for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 		int			type = ci->slotWeapons[slot];
 		const char	*range, *damage;
@@ -500,11 +514,12 @@ void CG_DrawWeaponLabels( void ) {
 			continue;
 		}
 		color = CG_TargetBeyond( type ) ? farColor : readyColor;
-		CG_DrawThinString( x - strlen( bg_robotWeapons[type].title ) * 3, y - 23, bg_robotWeapons[type].title, color, 6, 10 );
+		side = x < centerX ? -1 : 1;
+		CG_DrawWeaponLabelLine( x, y - 23, side, bg_robotWeapons[type].title, color );
 		range = va( "%i m", bg_robotWeapons[type].range );
-		CG_DrawThinString( x - strlen( range ) * 3, y - 12, range, color, 6, 10 );
+		CG_DrawWeaponLabelLine( x, y - 12, side, range, color );
 		damage = va( "%i", BG_WeaponDamage( type, ci->slotLevels[slot] ) );
-		CG_DrawThinString( x - strlen( damage ) * 3, y - 1, damage, color, 6, 10 );
+		CG_DrawWeaponLabelLine( x, y - 1, side, damage, color );
 		// magazine (30.11.2026): shots left, or in red the seconds of the reload left
 		{
 			static const vec4_t	reloadColor = { 1.0f, 0.45f, 0.3f, 0.95f };
@@ -513,10 +528,10 @@ void CG_DrawWeaponLabels( void ) {
 
 			if ( reloadLeft > 0 ) {
 				text = va( "%i.%i s", reloadLeft / 1000, ( reloadLeft / 100 ) % 10 );	// short: two labels stand close
-				CG_DrawThinString( x - strlen( text ) * 3, y + 10, text, reloadColor, 6, 10 );
+				CG_DrawWeaponLabelLine( x, y + 10, side, text, reloadColor );
 			} else {
 				text = va( "%i/%i", ammo, bg_robotWeapons[type].clip );
-				CG_DrawThinString( x - strlen( text ) * 3, y + 10, text, color, 6, 10 );
+				CG_DrawWeaponLabelLine( x, y + 10, side, text, color );
 			}
 		}
 	}

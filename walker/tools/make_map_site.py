@@ -84,8 +84,7 @@ FOOTPRINTS = []                 # (многоугольник, цвет) для 
 # постройки: тени рисует игра (q3map_nosunshadow), карта освещения мельче
 isl.SHADOW_CASTER_SHADERS |= {'brick', 'concrete_panel', 'wood', 'step', 'step_dark'}
 isl.LIGHTMAP_SAMPLE_SIZE.update({'brick': 8, 'concrete_panel': 8, 'step': 8, 'step_dark': 8})
-props.TILE.update({'crane_yellow': 64, 'machine_yellow': 96, 'machine_orange': 96, 'paint_white': 96, 'metal_dark': 64,
-                   'rubber': 48, 'glass_dark': 32, 'wood': 64, 'fence': 128})
+props.TILE.update({'crane_yellow': 64, 'metal_dark': 64, 'glass_dark': 32, 'wood': 64, 'fence': 128})
 
 
 def rotated(x, y):
@@ -246,11 +245,8 @@ def make_textures():
         'brick': tex_brick(311),
         'concrete_panel': isl.tex_concrete(312, 0.94, 256, 0.06),
         'crane_yellow': tex_painted(313, (206, 160, 38), 64, 0.08, True, 0.1),
-        'machine_yellow': tex_painted(314, (214, 168, 42), 128, 0.05, False, 0.1),
-        'machine_orange': tex_painted(315, (204, 102, 36), 128, 0.05, False, 0.1),
-        'paint_white': tex_painted(316, (210, 210, 204), 128, 0.04, False, 0.08),
+        # 01.12.2026: краски и резина техники - в запечённых текстурах моделей make_site_machines.py
         'metal_dark': tex_painted(317, (62, 64, 66), 64, 0.18, True, 0.0),
-        'rubber': tex_rubber(318),
         'glass_dark': tex_glass(319),
         'wood': tex_wood(320),
         'fence': isl.tex_container(321, (72, 112, 96)),
@@ -622,93 +618,65 @@ def point(origin, angle, x, y, z):
     return (*local(origin, angle, x, y), z)
 
 
-def wheel(mesh, origin, angle, x, y, z, radius, width):
-    """колесо: шина и диск, ось поперёк машины"""
-    outward = 1 if y > 0 else -1
-    props.cylinder(mesh, 'rubber', point(origin, angle, x, y - outward * width / 2, z), point(origin, angle, x, y + outward * width / 2, z),
-                   radius, 14)
-    props.cylinder(mesh, 'metal_dark', point(origin, angle, x, y + outward * width / 2, z),
-                   point(origin, angle, x, y + outward * (width / 2 + 1), z), radius * 0.55, 10)
+# 01.12.2026: бетономешалки и экскаваторы - подробные модели make_site_machines.py (запекание
+# bake_weapons.py), на карте сущности misc_walker_model: их рисует игра с бликом, рельефом и
+# отражениями, стёкла кабин прозрачные. Здесь - место, тень и невидимые стенки столкновений.
+MACHINE_ENTITIES = []
+
+
+def machine_entity(model, origin, angle, ground):
+    MACHINE_ENTITIES.append({'classname': 'misc_walker_model', 'model': f'models/sitemachines/{model}.md3',
+                             'origin': f'{origin[0]:.0f} {origin[1]:.0f} {ground:.0f}', 'angle': f'{angle % 360:.0f}'})
+
+
+def caster_box(origin, angle, ground, x0, y0, z0, x1, y1, z1):
+    """тень машины (общая система теней построек): брус в координатах машины"""
+    props.caster([(*local(origin, angle, x, y), ground + z) for x in (x0, x1) for y in (y0, y1) for z in (z0, z1)])
+
+
+def caster_points(origin, angle, ground, points):
+    props.caster([(*local(origin, angle, x, y), ground + z) for x, y, z in points])
 
 
 def mixer_truck(name, x, y, angle):
-    """бетономешалка: рама, кабина с окнами, наклонный барабан с белыми поясами на опорах,
-    лоток сзади, шесть колёс"""
+    """бетономешалка (модель mixer.glb): рама, кабина, барабан, воронка, колёса"""
     origin = (x, y)
-    ground = isl.ground_min(x - 130, y - 130, x + 130, y + 130)
-    mesh = props.Mesh()
-    obox(mesh, 'metal_dark', origin, angle, 0, 0, ground + 16, ground + 30, 240, 60)
-    obox(mesh, 'machine_orange', origin, angle, 96, 0, ground + 30, ground + 92, 48, 66)
-    obox(mesh, 'machine_orange', origin, angle, 126, 0, ground + 18, ground + 46, 12, 66)          # бампер и капот
-    obox(mesh, 'glass_dark', origin, angle, 120.5, 0, ground + 64, ground + 86, 1.5, 56)
-    for side in (-1, 1):
-        obox(mesh, 'glass_dark', origin, angle, 100, side * 33.4, ground + 64, ground + 86, 26, 1.2)
-        obox(mesh, 'metal_dark', origin, angle, 96, side * 34, ground + 30, ground + 34, 46, 2)
-    # барабан: сужается к обоим концам, белые пояса
-    drum_front = point(origin, angle, 52, 0, ground + 62)
-    drum_middle = point(origin, angle, -40, 0, ground + 78)
-    drum_back = point(origin, angle, -108, 0, ground + 90)
-    props.cylinder(mesh, 'machine_orange', drum_front, drum_middle, 20, 16, True, 30)
-    props.cylinder(mesh, 'machine_orange', drum_middle, drum_back, 30, 16, True, 17)
-    for fraction in (0.3, 0.7):
-        start = np.array(drum_front) + (np.array(drum_middle) - np.array(drum_front)) * fraction
-        end = start + (np.array(drum_middle) - np.array(drum_front)) * 0.07
-        radius = 20 + 10 * fraction
-        props.cylinder(mesh, 'paint_white', start, end, radius + 0.6, 16, False, radius + 0.6 + 10 * 0.07)
-    for fraction in (0.35,):
-        start = np.array(drum_middle) + (np.array(drum_back) - np.array(drum_middle)) * fraction
-        end = start + (np.array(drum_back) - np.array(drum_middle)) * 0.1
-        radius = 30 - 13 * fraction
-        props.cylinder(mesh, 'paint_white', start, end, radius + 0.6, 16, False, radius + 0.6 - 1.3)
-    for along, height in ((40, 52), (-100, 76)):
-        for side in (-1, 1):
-            props.beam(mesh, 'metal_dark', point(origin, angle, along, side * 24, ground + 30),
-                       point(origin, angle, along, side * 12, ground + height), 4)
-    props.beam(mesh, 'metal_dark', point(origin, angle, -112, 0, ground + 78), point(origin, angle, -140, 0, ground + 46), 8, 3)
-    for along in (90, -20, -80):
-        for side in (-1, 1):
-            wheel(mesh, origin, angle, along, side * 32, ground + 16, 16, 12)
-    props.add_prop(name, mesh)
-    clip_rect(origin, angle, -132, -38, 128, 38, ground - 8, ground + 116, (200, 110, 40))
+    ground = isl.ground_min(x - 140, y - 140, x + 140, y + 140)
+    machine_entity('mixer', origin, angle, ground)
+    caster_box(origin, angle, ground, -138, -24, 18, 130, 24, 36)
+    caster_box(origin, angle, ground, 74, -37, 36, 126, 37, 108)
+    for wheel_x in (92, -52, -86):
+        caster_box(origin, angle, ground, wheel_x - 15, -41, 2, wheel_x + 15, 41, 32)
+    front = np.array([58.0, 0.0, 60.0])
+    rear = np.array([-118.0, 0.0, 92.0])
+    ring = []
+    for fraction, radius in ((0.0, 9), (0.1, 26), (0.33, 33.5), (0.5, 33), (0.75, 22), (1.0, 12)):
+        centre = front + (rear - front) * fraction
+        for step in range(12):
+            angle_step = 2 * math.pi * step / 12
+            ring.append((centre[0] - math.sin(angle_step) * radius * 0.17, centre[1] + math.cos(angle_step) * radius,
+                         centre[2] + math.sin(angle_step) * radius))
+    caster_points(origin, angle, ground, ring)
+    caster_box(origin, angle, ground, -146, -20, 96, -106, 20, 116)
+    clip_rect(origin, angle, -142, -40, 131, 40, ground - 8, ground + 114, (200, 110, 40))
 
 
 def excavator(name, x, y, angle):
-    """экскаватор: гусеницы с катками, поворотная платформа с противовесом, кабина с окнами,
-    стрела и рукоять с гидроцилиндрами, ковш с зубьями"""
+    """экскаватор (модель excavator.glb): гусеницы, платформа, кабина, стрела, рукоять, ковш"""
     origin = (x, y)
-    ground = isl.ground_min(x - 190, y - 190, x + 190, y + 190)
-    mesh = props.Mesh()
+    ground = isl.ground_min(x - 200, y - 200, x + 200, y + 200)
+    machine_entity('excavator', origin, angle, ground)
     for side in (-1, 1):
-        obox(mesh, 'rubber', origin, angle, 0, side * 40, ground, ground + 26, 150, 30)
-        for along in (-75, 75):
-            props.cylinder(mesh, 'metal_dark', point(origin, angle, along, side * 40 - 15.5, ground + 13),
-                           point(origin, angle, along, side * 40 + 15.5, ground + 13), 11, 12)
-        for along in (-40, -13, 13, 40):
-            props.cylinder(mesh, 'metal_dark', point(origin, angle, along, side * 55.5, ground + 9),
-                           point(origin, angle, along, side * 56.5, ground + 9), 6, 8)
-    obox(mesh, 'metal_dark', origin, angle, 0, 0, ground + 20, ground + 30, 60, 50)
-    obox(mesh, 'machine_yellow', origin, angle, -10, 0, ground + 30, ground + 62, 110, 96, True)
-    obox(mesh, 'machine_yellow', origin, angle, -66, 0, ground + 34, ground + 66, 14, 92, True)
-    obox(mesh, 'metal_dark', origin, angle, -30, -26, ground + 62, ground + 66, 50, 30)                # решётка двигателя
-    obox(mesh, 'machine_yellow', origin, angle, 30, 26, ground + 62, ground + 104, 40, 36)
-    obox(mesh, 'glass_dark', origin, angle, 50.4, 26, ground + 72, ground + 100, 1.2, 30)
-    for side in (-1, 1):
-        obox(mesh, 'glass_dark', origin, angle, 32, 26 + side * 18.4, ground + 72, ground + 100, 30, 1.2)
-    boom_start = point(origin, angle, 40, -12, ground + 60)
-    boom_top = point(origin, angle, 120, -12, ground + 150)
-    stick_end = point(origin, angle, 170, -12, ground + 40)
-    props.beam(mesh, 'machine_yellow', boom_start, boom_top, 14, 18)
-    props.beam(mesh, 'machine_yellow', boom_top, stick_end, 11, 14)
-    for side in (-7, 7):
-        props.cylinder(mesh, 'metal_dark', point(origin, angle, 46, -12 + side, ground + 42),
-                       point(origin, angle, 92, -12 + side, ground + 116), 3, 8)
-    props.cylinder(mesh, 'metal_dark', point(origin, angle, 100, -12, ground + 152), point(origin, angle, 150, -12, ground + 92), 2.6, 8)
-    obox(mesh, 'metal_dark', origin, angle, 176, -12, ground + 4, ground + 40, 30, 40, True)
-    for side in (-14, -5, 5, 14):
-        obox(mesh, 'metal_dark', origin, angle, 193, -12 + side, ground, ground + 6, 6, 4)
-    props.add_prop(name, mesh)
+        caster_box(origin, angle, ground, -76, side * 32, 0, 76, side * 51, 28)
+    caster_box(origin, angle, ground, -76, -47, 30, 58, 47, 63)
+    caster_box(origin, angle, ground, 4, 8, 35, 46, 45, 101)
+    for first, second, half in (((36, 50), (70, 140), 9), ((70, 140), (120, 152), 8), ((104, 178), (150, 96), 6),
+                                ((150, 96), (172, 40), 5)):
+        caster_points(origin, angle, ground, [(px, py, pz + dz) for px, pz in (first, second) for py in (-20, -4)
+                                              for dz in (-half, half)])
+    caster_box(origin, angle, ground, 164, -30, 0, 204, 7, 46)
     clip_rect(origin, angle, -76, -56, 76, 56, ground - 8, ground + 104, (214, 168, 42))
-    clip_rect(origin, angle, 160, -34, 196, 10, ground - 8, ground + 42)
+    clip_rect(origin, angle, 164, -32, 204, 8, ground - 8, ground + 46)
 
 
 def concrete_tube(mesh, start, end, outer, inner, sides=16):
@@ -867,6 +835,16 @@ def levelshot():
 
 mb.layout = layout
 mb.levelshot = levelshot
+original_write_props = props.write_props
+
+
+def write_props(compile_dir):
+    """модели построек и сущности техники (misc_walker_model) - в одном списке сущностей карты"""
+    entities, rest = original_write_props(compile_dir)
+    return entities + MACHINE_ENTITIES, rest
+
+
+props.write_props = write_props
 
 if __name__ == '__main__':
     mb.main()

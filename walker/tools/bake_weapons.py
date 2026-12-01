@@ -40,19 +40,26 @@ from embreex import rtcore_scene as rtcs
 from embreex.mesh_construction import TriangleMesh
 
 DATA = sys.argv[1]
-WEAPON_DIR = 'models/robotweapons'
+# 01.12.2026: тот же запекатель для строительной техники карты «Стройка» (make_site_machines.py):
+# папка моделей, файл шейдеров, разрешение и масштаб износа - из переменных окружения.
+# WALKER_BAKE_SCALE - во сколько раз крупнее предмет, чем орудие: ширина сколов, дальность тени
+# в углах, шаг шума, рельеф и надписи растут в столько же раз
+WEAPON_DIR = os.environ.get('WALKER_BAKE_DIR', 'models/robotweapons')
 FOLDER = os.path.join(DATA, WEAPON_DIR)
-SHADER_FILE = os.path.join(DATA, 'scripts', 'walker_robots.shader')
+SHADER_FILE = os.path.join(DATA, os.environ.get('WALKER_BAKE_SHADER', 'scripts/walker_robots.shader'))
 ENV_SHINE = 'models/players/walker/env_shine.jpg'
 GLOW_WAVE = (0.9, 0.1, 0.0, 0.5)
+SCALE = float(os.environ.get('WALKER_BAKE_SCALE', '1'))
+# сколы, пятна сколов, царапины и кайма сколов (техника: 0,3 - машины в работе, но не разбиты)
+CHIP_AMOUNT = float(os.environ.get('WALKER_BAKE_WEAR', '1'))
 
-RESOLUTION = 1024           # атлас орудия; блок стволов - BARREL_RESOLUTION (30.11.2026: было 512 и 256 -
-BARREL_RESOLUTION = 512     # в ангаре при приближении текстура расплывалась)
-WEAR_UNIT = 0.07            # единицы Quake: ширина сколов и кантов (не зависит от размера атласа)
-SUPERSAMPLE = 2             # 2x2 точки на тексель
+RESOLUTION = int(os.environ.get('WALKER_BAKE_RESOLUTION', '1024'))  # атлас орудия; блок стволов - BARREL_RESOLUTION
+BARREL_RESOLUTION = 512     # (30.11.2026: было 512 и 256 - в ангаре при приближении текстура расплывалась)
+WEAR_UNIT = 0.07 * SCALE    # единицы Quake: ширина сколов и кантов (не зависит от размера атласа)
+SUPERSAMPLE = int(os.environ.get('WALKER_BAKE_SUPERSAMPLE', '2'))   # 2x2 точки на тексель
 AO_RAYS = 32
-AO_DISTANCE = 3.0           # единицы Quake
-RAY_OFFSET = 0.02
+AO_DISTANCE = 3.0 * SCALE   # единицы Quake
+RAY_OFFSET = 0.02 * SCALE
 
 # цвета материалов - те же, что у make_robots.py (WEAPON_MATERIALS)
 MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
@@ -61,22 +68,40 @@ MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58
                    # светлая крашеная сталь, красная краска, тёмная рама, жёлто-чёрная полоса,
                    # стекло линзы, свечение белое и синее
                    'steel_light': (178, 182, 186), 'red_paint': (196, 34, 30), 'frame': (60, 62, 68),
-                   'hazard': (236, 182, 34), 'lens': (26, 44, 56), 'glow_white': (225, 248, 255), 'glow_blue': (80, 150, 255)}
-PAINTED = {'paint', 'accent', 'steel_light', 'red_paint', 'frame', 'hazard'}
-METAL = {'gunmetal', 'dark', 'brass', 'barrel', 'lens'}
+                   'hazard': (236, 182, 34), 'lens': (26, 44, 56), 'glow_white': (225, 248, 255), 'glow_blue': (80, 150, 255),
+                   # 01.12.2026: строительная техника (make_site_machines.py)
+                   'machine_yellow': (214, 162, 30), 'machine_orange': (210, 96, 30), 'paint_white': (216, 216, 208),
+                   'chassis': (40, 40, 42), 'rubber': (30, 30, 30), 'chrome': (196, 200, 204), 'steel_bare': (128, 130, 132),
+                   'interior': (56, 56, 58), 'seat': (30, 30, 32), 'grille': (26, 26, 28), 'glass_cab': (60, 80, 88),
+                   'headlight': (236, 236, 228), 'tail_red': (176, 26, 22), 'lamp_amber': (228, 138, 24),
+                   'track_steel': (72, 64, 56), 'dirt': (104, 86, 64), 'drum_inside': (92, 90, 86)}
+PAINTED = {'paint', 'accent', 'steel_light', 'red_paint', 'frame', 'hazard',
+           'machine_yellow', 'machine_orange', 'paint_white', 'chassis', 'rubber', 'interior', 'seat', 'headlight',
+           'tail_red', 'lamp_amber', 'dirt', 'drum_inside'}
+METAL = {'gunmetal', 'dark', 'brass', 'barrel', 'lens', 'chrome', 'steel_bare', 'grille', 'track_steel'}
+# 01.12.2026: износ материала техники (сколы, пятна, царапины, грязь в углах): резина, сиденья,
+# стёкла фар и грунт в ковше без сколов краски
+MATERIAL_WEAR = {'rubber': 0.0, 'interior': 0.1, 'seat': 0.0, 'dirt': 0.0, 'drum_inside': 0.0, 'headlight': 0.1,
+                 'tail_red': 0.1, 'lamp_amber': 0.1, 'chrome': 0.3, 'glass_cab': 0.0}
+MUD_COLOR = np.array([92.0, 78.0, 58.0])
 # яркие материалы изнашиваются меньше: сколы, грязь и пыль слабее, тень в углах светлее
 BRIGHT = {'steel_light', 'red_paint', 'frame', 'hazard', 'lens', 'accent'}
 BRIGHT_WEAR = 0.12
 BRIGHT_AO_FLOOR = 0.62
 HAZARD_DARK = np.array([30.0, 30.0, 32.0])
-HAZARD_PERIOD = 1.1         # единицы Quake: шаг жёлто-чёрных полос
+HAZARD_PERIOD = 1.1 * SCALE # единицы Quake: шаг жёлто-чёрных полос
 BARRELS = {'gunmetal', 'dark', 'barrel'}    # могут быть стволами: побежалость у дула
 # блик класса (как в шейдерах материалов make_robots.py: env_shine, alphaGen lightingSpecular)
 SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'barrel': 0.7, 'paint': 0.35, 'accent': 0.45,
-            'steel_light': 0.55, 'red_paint': 0.55, 'frame': 0.45, 'hazard': 0.45, 'lens': 1.0}
+            'steel_light': 0.55, 'red_paint': 0.55, 'frame': 0.45, 'hazard': 0.45, 'lens': 1.0,
+            'machine_yellow': 0.5, 'machine_orange': 0.5, 'paint_white': 0.5, 'chassis': 0.3, 'rubber': 0.12,
+            'chrome': 1.0, 'steel_bare': 0.6, 'interior': 0.15, 'seat': 0.2, 'grille': 0.3, 'headlight': 0.9,
+            'tail_red': 0.8, 'lamp_amber': 0.8, 'track_steel': 0.35, 'dirt': 0.05, 'drum_inside': 0.1}
 # 30.11.2026: отражение окружения (r маски) у металла, как у металла роботов: без него металл
 # оружия выглядел матовым рядом с роботом
-REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2, 'lens': 0.55, 'steel_light': 0.08, 'red_paint': 0.06}
+REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2, 'lens': 0.55, 'steel_light': 0.08, 'red_paint': 0.06,
+              'chrome': 0.7, 'steel_bare': 0.25, 'headlight': 0.4, 'tail_red': 0.15, 'lamp_amber': 0.15,
+              'machine_yellow': 0.05, 'machine_orange': 0.05, 'paint_white': 0.05}
 # стволы (материал 'barrel', 30.11.2026): блик от взгляда, как у штока (rod_shader.py), но слабее -
 # ствол не полирован: края темнее (минимум, степень), мягкий блеск и узкий блик (уровень, степень)
 BARREL_EDGE = (0.45, 1.4)
@@ -84,10 +109,10 @@ BARREL_SHEEN = (0.24, 8)
 BARREL_GLINT = (0.34, 18)
 # рельеф (карта наклонов <id>_bump.tga, materialBump, 30.11.2026): кромки скруглены к выпуклым
 # рёбрам, сколы краски чуть ниже краски, царапины - канавки; единицы Quake
-EDGE_ROLL = 0.05
-EDGE_ROLL_WIDTH = 0.16
-PAINT_THICKNESS = 0.01
-SCRATCH_DEPTH = 0.005
+EDGE_ROLL = 0.05 * SCALE
+EDGE_ROLL_WIDTH = 0.16 * SCALE
+PAINT_THICKNESS = 0.01 * SCALE
+SCRATCH_DEPTH = 0.005 * SCALE
 BARE_COLOR = np.array([172.0, 174.0, 172.0])
 BARE_METAL = (0.45, 0.0, 0.85)          # r, g, b маски у голого металла
 GRIME_COLOR = np.array([38.0, 34.0, 28.0])
@@ -210,8 +235,8 @@ def decal_image(decal):
         return DECAL_CACHE[key]
     from PIL import ImageDraw
     import stencil_text
-    width = max(8, int(decal['width'] * 32))
-    height = max(8, int(decal['height'] * 32))
+    width = max(8, int(decal['width'] * 32 / SCALE))
+    height = max(8, int(decal['height'] * 32 / SCALE))
     if decal['kind'] == 'triangle':
         canvas = Image.new('RGBA', (width, height), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
@@ -232,6 +257,8 @@ def decal_image(decal):
 
 
 def material_class(name):
+    if name.startswith('glass'):
+        return 'glass'          # 01.12.2026: прозрачное стекло кабины, свой шейдер
     if name.startswith('glow'):
         return 'glow'
     if name == 'barrel':
@@ -290,8 +317,11 @@ class Weapon:
         self.faces = np.concatenate(faces)
         self.face_material = np.array(face_material)
         self.material_names = [material['name'] for material in document['materials']]
+        extras = document.get('asset', {}).get('extras', {})
         if self.muzzle is None:
-            self.muzzle = self.positions[:, 2].max()
+            # техника (01.12.2026): дула нет - ни копоти, ни побежалости
+            self.muzzle = np.inf if extras.get('walker_no_muzzle') else self.positions[:, 2].max()
+        self.ground_dirt = float(extras.get('walker_ground_dirt', 0.0))
 
     def unwrap(self):
         welded_index = np.zeros(len(self.positions), dtype=np.int64)
@@ -426,7 +456,8 @@ class Weapon:
 
     def compose(self):
         """цвет и маска классов в точках выборки."""
-        position, normal = self.sample_position, self.sample_normal
+        normal = self.sample_normal
+        position = self.sample_position / SCALE     # шум - в масштабе орудия
         texel = WEAR_UNIT       # ширины износа - в единицах Quake, сглаживание - не уже текселя
         material = self.sample_material
         painted = np.isin(material, list(PAINTED))
@@ -442,6 +473,7 @@ class Weapon:
         # сколы краски на выпуклых рёбрах: ширина пляшет, местами сколов нет совсем
         width = texel * (0.8 + 5.0 * np.clip(chip_noise - 0.35, 0, 1) * 2.2) * (0.4 + wide_noise)
         soft = max(self.texel, texel * 0.5) * 1.2
+        convex, concave = self.sample_convex, self.sample_concave
         chips = smoothstep(0.0, 1.0, (width - self.sample_convex) / soft) * smoothstep(0.34, 0.50, chip_noise)
         # пятна сколов на плоскостях (удары, следы креплений)
         spots = smoothstep(0.66, 0.72, fbm(position * 1.4 + 11.0, 4)) * smoothstep(0.40, 0.60, wide_noise)
@@ -454,7 +486,7 @@ class Weapon:
         scratch = np.clip(scratch + scratch_long, 0, 1)
         dust = smoothstep(0.5, 0.95, normal[:, 1]) * (0.3 + 0.7 * fbm(position * 1.1 + 4.4, 3))
         # у дула: копоть на последних единицах, побежалость стволов дальше
-        to_muzzle = self.muzzle - position[:, 2]
+        to_muzzle = self.muzzle - self.sample_position[:, 2]
         soot = np.exp(-np.clip(to_muzzle, 0, None) / 1.6) * (0.55 + 0.45 * fbm(position * 1.8 + 6.0, 3))
         soot *= ~glowing
         heat = smoothstep(6.0, 1.5, to_muzzle) * barrel * (0.7 + 0.3 * wide_noise)
@@ -462,17 +494,18 @@ class Weapon:
 
         base = np.array([MATERIAL_COLORS.get(name, (128, 128, 128)) for name in material], dtype=float)
         bright = np.isin(material, list(BRIGHT))
-        wear = np.where(bright, BRIGHT_WEAR, 1.0)
+        wear = np.where(bright, BRIGHT_WEAR, 1.0) * np.array([MATERIAL_WEAR.get(name, 1.0) for name in material])
         chips, spots, crevice, dust = chips * wear, spots * wear, crevice * wear, dust * wear
         scratch, soot = scratch * wear, soot * np.where(bright, 0.4, 1.0)
+        chips, spots, scratch = chips * CHIP_AMOUNT, spots * CHIP_AMOUNT, scratch * CHIP_AMOUNT
         # жёлто-чёрные полосы по диагонали (на любой грани)
         hazard = material == 'hazard'
         if hazard.any():
-            phase = (position[hazard] @ np.array([1.0, 1.0, 1.0])) / HAZARD_PERIOD
+            phase = (self.sample_position[hazard] @ np.array([1.0, 1.0, 1.0])) / HAZARD_PERIOD
             stripe = smoothstep(0.46, 0.54, np.abs((phase % 1.0) - 0.5) * 2)
             base[hazard] = base[hazard] * stripe[:, None] + HAZARD_DARK * (1 - stripe[:, None])
         color = base * (1 + (0.16 * mottle[:, None] + 0.08 * grain[:, None]) * np.where(bright, 0.4, 1.0)[:, None])
-        color = self.apply_decals(color, position, normal)
+        color = self.apply_decals(color, self.sample_position, normal)
         # побежалость: соломенная дальше, синеватая у самого дула
         color = color * (1 - 0.35 * heat[:, None]) + HEAT_STRAW * 0.35 * heat[:, None]
         color = color * (1 - 0.40 * heat_blue[:, None]) + HEAT_BLUE * 0.40 * heat_blue[:, None]
@@ -481,11 +514,18 @@ class Weapon:
         bare_color = BARE_COLOR * (0.85 + 0.3 * grain[:, None])
         color = color * (1 - bare[:, None]) + bare_color * bare[:, None]
         # тёмная кайма вокруг сколов краски (край краски)
-        rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / soft) - chips, 0, 1) * painted * wear
+        rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / soft) - chips, 0, 1) * painted * wear * CHIP_AMOUNT
         color *= (1 - 0.35 * rim[:, None])
         color = color * (1 - 0.55 * crevice[:, None]) + GRIME_COLOR * 0.55 * crevice[:, None]
         color = color * (1 - 0.35 * dust[:, None]) + DUST_COLOR * 0.35 * dust[:, None]
         color = color * (1 - 0.85 * soot[:, None]) + SOOT_COLOR * 0.85 * soot[:, None]
+        # техника (01.12.2026): грязь и пыль снизу - брызги из-под колёс и гусениц, гуще у земли
+        mud = np.zeros(len(material))
+        if self.ground_dirt > 0:
+            above = self.sample_position[:, 1] - self.positions[:, 1].min()
+            mud = smoothstep(self.ground_dirt, 0.0, above) * (0.45 + 0.55 * fbm(position * 0.7 + 13.0, 4))
+            mud = np.clip(mud * 1.2, 0, 0.85) * ~glowing
+            color = color * (1 - mud[:, None]) + MUD_COLOR * (0.9 + 0.2 * grain[:, None]) * mud[:, None]
         floor = np.where(bright, BRIGHT_AO_FLOOR, 0.42)
         color *= (floor + (1 - floor) * self.sample_ao)[:, None]
         # свечение - без износа и тени
@@ -493,7 +533,7 @@ class Weapon:
 
         # маска классов
         specular = np.array([SPECULAR.get(name, 0.0) for name in material])
-        gloss = np.clip(1.0 - 0.5 * dust - 0.45 * crevice - 0.8 * soot + 0.25 * edge_light, 0.05, 1.5)
+        gloss = np.clip(1.0 - 0.5 * dust - 0.45 * crevice - 0.8 * soot - 0.8 * mud + 0.25 * edge_light, 0.05, 1.5)
         mask = np.zeros((len(material), 4))
         mask[:, 0] = BARE_METAL[0] * bare
         mask[:, 2] = np.maximum(np.clip(specular * gloss, 0, 1), BARE_METAL[2] * bare)
@@ -658,6 +698,15 @@ class Weapon:
                              f'\t\talphaGen viewFacing 0 {exponent:g}\n\t}}\n')
                 body += (f'\t{{\n\t\tmap {ENV_SHINE}\n\t\ttcGen environment\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n'
                          f'\t\trgbGen const ( 0.30 0.30 0.30 )\n\t\talphaGen lightingSpecular\n\t}}\n')
+            elif klass == 'glass':
+                # прозрачное стекло (01.12.2026): умножение на холодный серо-зелёный тон и отражение
+                # окружения поверх; видно, что внутри кабины
+                text.append(f'{prefix}_glass\n{{\n\tcull none\n\tsurfaceparm trans\n'
+                            f'\t{{\n\t\tmap $whiteimage\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n'
+                            f'\t\trgbGen const ( 0.56 0.64 0.66 )\n\t}}\n'
+                            f'\t{{\n\t\tmap {ENV_SHINE}\n\t\ttcGen environment\n\t\tblendFunc GL_ONE GL_ONE\n'
+                            f'\t\trgbGen const ( 0.20 0.21 0.23 )\n\t}}\n}}\n')
+                continue
             elif klass == 'glow':
                 body += (f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen wave sin {GLOW_WAVE[0]:g} {GLOW_WAVE[1]:g} '
                          f'{GLOW_WAVE[2]:g} {GLOW_WAVE[3]:g}\n\t}}\n')

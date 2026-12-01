@@ -153,6 +153,31 @@ void SP_misc_model( gentity_t *ent ) {
 #endif
 }
 
+/*QUAKED misc_walker_model (1 0 0) (-16 -16 -16) (16 16 16)
+WALKER (01.12.2026): a detailed model of a map drawn by the game, not compiled into the
+map: the construction machines of wk_site (make_site_machines.py). Drawn like the robots
+and weapons (gloss, relief, reflections of the material pass, transparent glass), lit by
+the light grid. No collision: the map has invisible brushes around it.
+"model"		the model (a .glb under the .md3 name)
+"angle"		the yaw
+*/
+void SP_misc_walker_model( gentity_t *ent ) {
+	if ( !ent->model || !ent->model[0] ) {
+		G_FreeEntity( ent );
+		return;
+	}
+	ent->s.eType = ET_GENERAL;
+	ent->s.modelindex = G_ModelIndex( ent->model );
+	G_SetOrigin( ent, ent->s.origin );
+	VectorCopy( ent->s.angles, ent->s.apos.trBase );
+	ent->s.apos.trType = TR_STATIONARY;
+	ent->r.contents = 0;
+	// the bounds only decide in which areas of the map it is seen (sent to the clients)
+	VectorSet( ent->r.mins, -280, -280, -16 );
+	VectorSet( ent->r.maxs, 280, 280, 260 );
+	trap_LinkEntity( ent );
+}
+
 //===========================================================
 
 void locateCamera( gentity_t *ent ) {
