@@ -58,6 +58,7 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define ID_CHOOSE_BACK		20
 #define ID_STORAGE			24		// WALKER 30.11.2026: the robot storage list
 #define ID_SHOP				25		// the robot shop list
+#define ID_PAINT			26		// WALKER 01.12.2026: the paint of the selected robot
 #define ID_SLOT0			30
 #define ID_CARD0			40
 #define ID_BAY0				60
@@ -175,6 +176,7 @@ typedef struct {
 	hangarButton_t	light;
 	hangarButton_t	weaponsShown;
 	hangarButton_t	viewWeapon;
+	hangarButton_t	paint;
 	hangarButton_t	slots[ROBOT_MAX_SLOTS];
 	hangarButton_t	upgradeRobot;
 	hangarButton_t	upgradeWeapon;
@@ -315,13 +317,15 @@ static void Hangar_FaceYaw( playerInfo_t *player, float yaw ) {
 Hangar_SetPlayer
 =================
 */
-static void Hangar_SetPlayer( playerInfo_t *player, int type ) {
+static void Hangar_SetPlayer( playerInfo_t *player, int type, int paint ) {
 	vec3_t	angles;
 
 	VectorClear( angles );
 	angles[YAW] = 150;
 	memset( player, 0, sizeof( *player ) );
-	UI_PlayerInfo_SetModel( player, (char *)bg_robots[type].model );
+	// 01.12.2026: with the paint chosen for the robot ("walker/desert")
+	UI_PlayerInfo_SetModel( player, va( "%s/%s", bg_robots[type].model,
+		bg_robotPaints[paint > 0 && paint < ROBOT_PAINTS ? paint : 0] ) );
 	UI_PlayerInfo_SetInfo( player, LEGS_IDLE, TORSO_STAND, angles, angles, WP_NONE, qfalse );
 }
 
@@ -399,13 +403,16 @@ the weapons of their slots on them
 =================
 */
 static void Hangar_SyncModels( void ) {
-	int		index, type;
+	int		index, type, key;
 
+	// loadedType and storedLoaded keep the type and the paint (01.12.2026): a new paint
+	// reloads the model
 	for ( index = 0; index < MAX_BAYS; index++ ) {
 		type = index < uiAccount.numRobots ? uiAccount.robots[index].type : -1;
-		if ( type >= 0 && hangarMenuInfo.loadedType[index] != type ) {
-			Hangar_SetPlayer( &hangarMenuInfo.players[index], type );
-			hangarMenuInfo.loadedType[index] = type;
+		key = type >= 0 ? type * ROBOT_PAINTS + uiAccount.robots[index].paint : -1;
+		if ( type >= 0 && hangarMenuInfo.loadedType[index] != key ) {
+			Hangar_SetPlayer( &hangarMenuInfo.players[index], type, uiAccount.robots[index].paint );
+			hangarMenuInfo.loadedType[index] = key;
 		}
 		if ( type < 0 ) {
 			hangarMenuInfo.loadedType[index] = -1;
@@ -415,9 +422,10 @@ static void Hangar_SyncModels( void ) {
 	}
 	for ( index = 0; index < ROBOT_STORAGE_SIZE; index++ ) {
 		type = index < uiAccount.numStored ? uiAccount.stored[index].type : -1;
-		if ( type >= 0 && hangarMenuInfo.storedLoaded[index] != type ) {
-			Hangar_SetPlayer( &hangarMenuInfo.storedPlayers[index], type );
-			hangarMenuInfo.storedLoaded[index] = type;
+		key = type >= 0 ? type * ROBOT_PAINTS + uiAccount.stored[index].paint : -1;
+		if ( type >= 0 && hangarMenuInfo.storedLoaded[index] != key ) {
+			Hangar_SetPlayer( &hangarMenuInfo.storedPlayers[index], type, uiAccount.stored[index].paint );
+			hangarMenuInfo.storedLoaded[index] = key;
 		}
 		if ( type < 0 ) {
 			hangarMenuInfo.storedLoaded[index] = -1;
@@ -427,13 +435,13 @@ static void Hangar_SyncModels( void ) {
 	}
 	if ( !hangarMenuInfo.shopPlayersLoaded ) {
 		for ( type = 0; type < ROBOT_COUNT; type++ ) {
-			Hangar_SetPlayer( &hangarMenuInfo.shopPlayers[type], type );
+			Hangar_SetPlayer( &hangarMenuInfo.shopPlayers[type], type, 0 );
 			Hangar_ArmDefault( &hangarMenuInfo.shopPlayers[type], type );
 		}
 		hangarMenuInfo.shopPlayersLoaded = qtrue;
 	}
 	if ( hangarMenuInfo.shopLoaded != hangarMenuInfo.shopType ) {
-		Hangar_SetPlayer( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType );
+		Hangar_SetPlayer( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType, 0 );
 		hangarMenuInfo.shopLoaded = hangarMenuInfo.shopType;
 		Hangar_ArmDefault( &hangarMenuInfo.shopPlayer, hangarMenuInfo.shopType );
 	}
@@ -615,6 +623,61 @@ static void Hangar_UpdateStrip( void ) {
 
 /*
 =================
+Hangar_PaintExists, Hangar_NextPaint
+
+WALKER (01.12.2026): the paints a robot has (its skin files), the next one after the
+current, round; -1 when the robot has only one paint
+=================
+*/
+static qboolean Hangar_PaintExists( int type, int paint ) {
+	// once per robot and paint: the file system prints every miss, and the buttons are
+	// updated every frame
+	static int		known[ROBOT_COUNT][ROBOT_PAINTS];		// 0 not checked, 1 has, 2 has not
+	fileHandle_t	file;
+	int				length;
+
+	if ( !known[type][paint] ) {
+		length = trap_FS_FOpenFile( va( "models/players/%s/lower_%s.skin", bg_robots[type].model,
+			bg_robotPaints[paint] ), &file, FS_READ );
+		if ( length >= 0 && file ) {
+			trap_FS_FCloseFile( file );
+		}
+		known[type][paint] = length > 0 ? 1 : 2;
+	}
+	return known[type][paint] == 1;
+}
+
+static int Hangar_NextPaint( int type, int paint ) {
+	int		step;
+
+	for ( step = 1; step < ROBOT_PAINTS; step++ ) {
+		int		next = ( paint + step ) % ROBOT_PAINTS;
+		if ( Hangar_PaintExists( type, next ) ) {
+			return next;
+		}
+	}
+	return -1;
+}
+
+static void Hangar_ChangePaint( void ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+	int				next;
+
+	if ( !robot ) {
+		return;
+	}
+	next = Hangar_NextPaint( robot->type, robot->paint );
+	if ( next < 0 || next == robot->paint ) {
+		return;
+	}
+	robot->paint = next;
+	UI_AccountSave();
+	UI_AccountUpdate();		// walker_robots with the new paint
+}
+
+
+/*
+=================
 Hangar_UpdateButtons
 =================
 */
@@ -631,6 +694,13 @@ static void Hangar_UpdateButtons( void ) {
 	Hangar_SetButton( &hangarMenuInfo.weaponsShown,
 		trap_Cvar_VariableValue( "ui_hangarNoWeapons" ) ? "WEAPONS: OFF" : "WEAPONS: ON", "", !hangarMenuInfo.weaponView );
 	Hangar_SetButton( &hangarMenuInfo.viewWeapon, hangarMenuInfo.weaponView ? "VIEW ROBOT" : "VIEW WEAPON", "", qtrue );
+	if ( robot ) {
+		int		paint = robot->paint > 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0;
+		Hangar_SetButton( &hangarMenuInfo.paint, va( "PAINT: %s", bg_robotPaintTitles[paint] ), "",
+			!hangarMenuInfo.weaponView && Hangar_NextPaint( robot->type, paint ) >= 0 );
+	} else {
+		Hangar_SetButton( &hangarMenuInfo.paint, "PAINT", "", qfalse );
+	}
 	Hangar_SetButton( &hangarMenuInfo.storage, va( "STORAGE  %i/%i", uiAccount.numStored, ROBOT_STORAGE_SIZE ), "", qtrue );
 	hangarMenuInfo.storage.style = STYLE_STORAGE;
 	hangarMenuInfo.storage.marked = hangarMenuInfo.strip == STRIP_STORAGE;
@@ -1883,6 +1953,9 @@ static void Hangar_Event( void *ptr, int event ) {
 	case ID_VIEW_WEAPON:
 		hangarMenuInfo.weaponView = !hangarMenuInfo.weaponView;
 		break;
+	case ID_PAINT:
+		Hangar_ChangePaint();
+		break;
 	case ID_UPGRADE_ROBOT:
 		Hangar_UpgradeRobot();
 		break;
@@ -2062,6 +2135,8 @@ static void Hangar_Init( void ) {
 	// WALKER 30.11.2026: the robot without its weapons, the weapon of the slot alone
 	Hangar_InitButton( &hangarMenuInfo.weaponsShown, ID_WEAPONS_SHOWN, PREVIEW_X + 4 + 3 * CONTROL_STEP, CONTROLS_Y, CONTROL_W, CONTROL_H );
 	Hangar_InitButton( &hangarMenuInfo.viewWeapon, ID_VIEW_WEAPON, PREVIEW_X + 4 + 4 * CONTROL_STEP, CONTROLS_Y, CONTROL_W, CONTROL_H );
+	// WALKER 01.12.2026: the paint of the robot (round through those it has); wider - "PAINT: DESERT"
+	Hangar_InitButton( &hangarMenuInfo.paint, ID_PAINT, PREVIEW_X + 4 + 5 * CONTROL_STEP, CONTROLS_Y, CONTROL_W + 16, CONTROL_H );
 	hangarMenuInfo.lightYaw = LIGHT_DEFAULT_YAW;
 	hangarMenuInfo.lightPitch = LIGHT_DEFAULT_PITCH;
 

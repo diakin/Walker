@@ -207,7 +207,15 @@ typedef struct {
 	int			type;			// robotType_t
 	int			level;
 	battleWeapon_t weapons[ROBOT_MAX_SLOTS];	// by slot
+	int			paint;			// 01.12.2026: bg_robotPaints, "k7.3/desert:..." (0 - the base paint)
 } battleRobot_t;
+
+// WALKER (01.12.2026): paints of a robot the pilot chooses in the hangar - the skins
+// models/players/<model>/<part>_<paint>.skin; a robot has those of them that exist
+#define ROBOT_PAINTS	5
+extern const char	*bg_robotPaints[ROBOT_PAINTS];			// skin names
+extern const char	*bg_robotPaintTitles[ROBOT_PAINTS];		// for the hangar
+int		BG_RobotPaintByName( const char *name );			// 0 for an unknown one
 
 int		BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots );	// count
 

@@ -753,6 +753,7 @@ typedef struct {
 	qboolean	upgrading;
 	int			upgradeEnd;
 	int			slots[ROBOT_MAX_SLOTS];	// index into weapons[], -1 empty
+	int			paint;			// 01.12.2026: bg_robotPaints (0 - the base paint)
 } accountRobot_t;
 
 typedef struct {

@@ -10,7 +10,8 @@ like the "robot" ones) and the weapons
 is a text file accounts/<nick>.acc in the game folder of the player, saved after
 every change (version 2; version 1 files, one built-in weapon per robot, are
 converted on reading). The game is told what to take into a battle by userinfo
-cvars: walker_robots ("k7.3:osa.2:osa.1,molot.1:taran.1": type.level and the
+cvars: walker_robots ("k7.3/desert:osa.2:osa.1,molot.1:taran.1": type.level, the paint
+chosen in the hangar if not the base one (01.12.2026), and the
 weapon of every slot, "-" for an empty one, of every robot ready for a battle)
 and walker_level. After a battle cgame puts the reward
 into walker_reward and UI_AccountUpdate adds it to the account.
@@ -316,6 +317,7 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 				robot->slots[slot] = values[2 + slot];
 			}
+			robot->paint = BG_RobotPaintByName( COM_ParseExt( &cursor, qfalse ) );	// 01.12.2026, may be missing
 		} else if ( !Q_stricmp( token, "robot" ) ) {
 			int				type = BG_RobotByName( COM_Parse( &cursor ) );
 			int				level = atoi( COM_Parse( &cursor ) );
@@ -337,7 +339,8 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 				}
 				continue;
 			}
-			// version 2: robot <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3>
+			// version 2: robot <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3> [<paint>]
+			// (the paint since 01.12.2026, bg_robotPaints; older files have none - the base paint)
 			for ( count = 0; count < 5; count++ ) {
 				values[count] = atoi( COM_Parse( &cursor ) );
 			}
@@ -353,6 +356,7 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 				robot->slots[slot] = values[2 + slot];
 			}
+			robot->paint = BG_RobotPaintByName( COM_ParseExt( &cursor, qfalse ) );	// 01.12.2026, may be missing
 		}
 	}
 	if ( !account->nick[0] ) {
@@ -397,13 +401,15 @@ static void Account_Write( const account_t *account ) {
 	}
 	for ( index = 0; index < account->numRobots; index++ ) {
 		const accountRobot_t	*robot = &account->robots[index];
-		Q_strcat( text, sizeof( text ), va( "robot %s %i %i %i %i %i %i\n", bg_robots[robot->type].id,
-			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2] ) );
+		Q_strcat( text, sizeof( text ), va( "robot %s %i %i %i %i %i %i %s\n", bg_robots[robot->type].id,
+			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2],
+			bg_robotPaints[robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0] ) );
 	}
 	for ( index = 0; index < account->numStored; index++ ) {
 		const accountRobot_t	*robot = &account->stored[index];
-		Q_strcat( text, sizeof( text ), va( "stored %s %i %i %i %i %i %i\n", bg_robots[robot->type].id,
-			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2] ) );
+		Q_strcat( text, sizeof( text ), va( "stored %s %i %i %i %i %i %i %s\n", bg_robots[robot->type].id,
+			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2],
+			bg_robotPaints[robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0] ) );
 	}
 	if ( trap_FS_FOpenFile( path, &file, FS_WRITE ) < 0 || !file ) {
 		Com_Printf( "^1Could not save the account %s\n", path );
@@ -728,6 +734,9 @@ void UI_AccountUpdate( void ) {
 			continue;
 		}
 		Q_strcat( robots, sizeof( robots ), va( "%s%s.%i", robots[0] ? "," : "", bg_robots[robot->type].id, robot->level ) );
+		if ( robot->paint > 0 && robot->paint < ROBOT_PAINTS ) {
+			Q_strcat( robots, sizeof( robots ), va( "/%s", bg_robotPaints[robot->paint] ) );	// 01.12.2026
+		}
 		for ( slot = 0; slot < bg_robots[robot->type].numSlots; slot++ ) {
 			int		weapon = robot->slots[slot];
 			if ( weapon >= 0 ) {

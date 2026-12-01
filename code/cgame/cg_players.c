@@ -1078,6 +1078,12 @@ void CG_NewClientInfo( int clientNum ) {
 			*slash = 0;
 		}
 	}
+	// WALKER (01.12.2026): a paint this robot has not (the test model with the paint of
+	// another robot, an edited account): the base paint
+	if ( !CG_FileExists( va( "models/players/%s/lower_%s.skin", newInfo.modelName, newInfo.skinName ) )
+		&& CG_FileExists( va( "models/players/%s/lower_default.skin", newInfo.modelName ) ) ) {
+		Q_strncpyz( newInfo.skinName, "default", sizeof( newInfo.skinName ) );
+	}
 
 	// head model
 	v = Info_ValueForKey( configstring, "hmodel" );
@@ -1121,6 +1127,12 @@ void CG_NewClientInfo( int clientNum ) {
 			// truncate modelName
 			*slash = 0;
 		}
+	}
+	// WALKER (01.12.2026): the same for the head (a missing head skin made the whole robot
+	// fall back to the default team model)
+	if ( !CG_FileExists( va( "models/players/%s/head_%s.skin", newInfo.headModelName, newInfo.headSkinName ) )
+		&& CG_FileExists( va( "models/players/%s/head_default.skin", newInfo.headModelName ) ) ) {
+		Q_strncpyz( newInfo.headSkinName, "default", sizeof( newInfo.headSkinName ) );
 	}
 
 	// scan for an existing clientinfo that matches this modelname

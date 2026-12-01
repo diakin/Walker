@@ -142,18 +142,16 @@ battleRobot_t *G_RobotCurrent( gclient_t *client ) {
 =================
 G_RobotModel
 
-player model of the current robot, keeping the paint ("walker/red" -> "strizh/red")
+player model of the current robot with the paint chosen for it in the hangar
+(01.12.2026, walker_robots "k7.3/desert:..."): "walker/desert". Before: the paint of the
+userinfo model was kept for every robot ("walker/red" -> "strizh/red")
 =================
 */
 void G_RobotModel( gclient_t *client, char *model, int size ) {
-	const char	*skin = strchr( model, '/' );
-	char		paint[MAX_QPATH];
+	const battleRobot_t	*robot = G_RobotCurrent( client );
+	int					paint = robot->paint >= 0 && robot->paint < ROBOT_PAINTS ? robot->paint : 0;
 
-	paint[0] = 0;
-	if ( skin ) {
-		Q_strncpyz( paint, skin, sizeof( paint ) );
-	}
-	Com_sprintf( model, size, "%s%s", bg_robots[G_RobotCurrent( client )->type].model, paint );
+	Com_sprintf( model, size, "%s/%s", bg_robots[robot->type].model, bg_robotPaints[paint] );
 }
 
 

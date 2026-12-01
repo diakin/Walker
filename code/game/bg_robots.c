@@ -125,6 +125,20 @@ static void BG_ParseBattleWeapon( battleWeapon_t *weapon, const char *text ) {
 	}
 }
 
+const char *bg_robotPaints[ROBOT_PAINTS] = { "default", "red", "blue", "desert", "urban" };
+const char *bg_robotPaintTitles[ROBOT_PAINTS] = { "BASE", "RED", "BLUE", "DESERT", "URBAN" };
+
+int BG_RobotPaintByName( const char *name ) {
+	int		index;
+
+	for ( index = 0; index < ROBOT_PAINTS; index++ ) {
+		if ( !Q_stricmp( name, bg_robotPaints[index] ) ) {
+			return index;
+		}
+	}
+	return 0;
+}
+
 int BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots ) {
 	char	entry[128];
 	int		length, count = 0;
@@ -156,6 +170,11 @@ int BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots ) 
 		}
 		robot->type = type;
 		robot->level = atoi( dot + 1 );
+		// the paint after the level (01.12.2026): "k7.3/desert"
+		{
+			char	*slash = strchr( dot + 1, '/' );
+			robot->paint = slash ? BG_RobotPaintByName( slash + 1 ) : 0;
+		}
 		if ( robot->level < 1 || robot->level > ROBOT_LEVELS ) {
 			robot->level = 1;
 		}
