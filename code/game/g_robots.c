@@ -442,10 +442,11 @@ const char *G_RobotWeaponList( gclient_t *client ) {
 G_RobotAbsorb
 
 the shield takes the damage first, the armor takes its percent off the rest;
-returns what reaches the structure
+returns what reaches the structure. 03.12.2026: the shield covers only the front half
+(the cabin side): shieldCovers qfalse - a hit from behind goes past it (G_Damage)
 =================
 */
-int G_RobotAbsorb( gentity_t *targ, int damage ) {
+int G_RobotAbsorb( gentity_t *targ, int damage, qboolean shieldCovers ) {
 	gclient_t		*client = targ->client;
 	battleRobot_t	*robot;
 	int				absorbed, armor;
@@ -453,8 +454,8 @@ int G_RobotAbsorb( gentity_t *targ, int damage ) {
 	if ( !client || damage <= 0 ) {
 		return damage;
 	}
-	client->shieldHitTime = level.time;
-	absorbed = client->ps.stats[STAT_SHIELD] < damage ? client->ps.stats[STAT_SHIELD] : damage;
+	client->shieldHitTime = level.time;		// any hit holds the recovery of the shield
+	absorbed = !shieldCovers ? 0 : ( client->ps.stats[STAT_SHIELD] < damage ? client->ps.stats[STAT_SHIELD] : damage );
 	client->ps.stats[STAT_SHIELD] -= absorbed;
 	damage -= absorbed;
 	if ( damage <= 0 ) {

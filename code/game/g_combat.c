@@ -1005,22 +1005,32 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 	// WALKER: the shield of the robot takes the hit first, its armor a share of the rest;
 	// the damage done counts for the reward of the attacker
 	if ( client && !( dflags & DAMAGE_NO_PROTECTION ) ) {
-		int		shieldBefore = client->ps.stats[STAT_SHIELD];
+		int			shieldBefore = client->ps.stats[STAT_SHIELD];
+		vec3_t		shot, forward, flatAngles;
+		gentity_t	*source = inflictor ? inflictor : attacker;
+		qboolean	front;
 
-		take = G_RobotAbsorb( targ, take );
-		// WALKER 03.12.2026: the shield took it - a bubble on the side of the shot (cgame CG_ShieldBubble)
+		// WALKER 03.12.2026: the shield covers the front half only - the cabin side, where the
+		// torso looks (the aim, ps.viewangles yaw); a shot coming from behind goes past it
+		if ( dir && VectorLength( dir ) > 0.01f ) {
+			VectorNormalize2( dir, shot );
+		} else if ( source && source != targ ) {
+			VectorSubtract( targ->r.currentOrigin, source->r.currentOrigin, shot );
+			VectorNormalize( shot );
+		} else {
+			VectorClear( shot );
+		}
+		VectorSet( flatAngles, 0, client->ps.viewangles[YAW], 0 );
+		AngleVectors( flatAngles, forward, NULL, NULL );
+		front = VectorLength( shot ) < 0.01f || DotProduct( shot, forward ) <= 0;	// flying against the look
+
+		take = G_RobotAbsorb( targ, take, front );
+		// the shield took it - the bubble of the front half (cgame CG_ShieldBubble)
 		if ( client->ps.stats[STAT_SHIELD] < shieldBefore && targ->s.number < MAX_CLIENTS ) {
 			gentity_t	*bubble;
-			vec3_t		shot;
-			gentity_t	*source = inflictor ? inflictor : attacker;
 
-			if ( dir && VectorLength( dir ) > 0.01f ) {
-				VectorNormalize2( dir, shot );
-			} else if ( source && source != targ ) {
-				VectorSubtract( targ->r.currentOrigin, source->r.currentOrigin, shot );
-				VectorNormalize( shot );
-			} else {
-				VectorSet( shot, 1, 0, 0 );
+			if ( VectorLength( shot ) < 0.01f ) {
+				VectorScale( forward, -1, shot );
 			}
 			bubble = G_TempEntity( targ->r.currentOrigin, EV_SHIELD_HIT );
 			bubble->s.otherEntityNum = targ->s.number;

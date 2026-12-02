@@ -2849,9 +2849,10 @@ static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
 ===============
 CG_ShieldBubble
 
-WALKER (03.12.2026): a hit on the shield - a transparent bubble round the robot, the half
-sphere towards the shooter (pe.shieldHitDir). Additive polygons: faint in the middle,
-brighter to the edge, a flash where the shot came; it fades in SHIELD_BUBBLE_TIME.
+WALKER (03.12.2026): a hit on the shield - a transparent bubble round the robot. The shield
+covers the front half only (g_combat.c): the half sphere where the robot looks (the cabin,
+lerpAngles yaw). Additive polygons: faint in the middle, brighter to the edge, a flash where
+the shot came (pe.shieldHitDir, towards the shooter); it fades in SHIELD_BUBBLE_TIME.
 The size from the bounding box of the robot (entityState solid)
 ===============
 */
@@ -2863,7 +2864,7 @@ static void CG_ShieldBubble( centity_t *cent ) {
 	polyVert_t	verts[BUBBLE_RINGS * BUBBLE_SEGMENTS * 4];
 	vec3_t		points[BUBBLE_RINGS + 1][BUBBLE_SEGMENTS];
 	float		bright[BUBBLE_RINGS + 1];
-	vec3_t		centre, toward, side, up;
+	vec3_t		centre, toward, side, up, hitDir;
 	float		radius, fade;
 	int			since = cg.time - cent->pe.shieldHitTime;
 	int			solid = cent->currentState.solid;
@@ -2887,12 +2888,14 @@ static void CG_ShieldBubble( centity_t *cent ) {
 	centre[2] += ( above - below ) * 0.5f;
 	radius = sqrt( half * half * 2 + ( above + below ) * ( above + below ) * 0.25f ) * 1.05f;
 
-	VectorCopy( cent->pe.shieldHitDir, toward );
-	if ( VectorNormalize( toward ) < 0.01f ) {
-		VectorSet( toward, 1, 0, 0 );
+	{
+		vec3_t	flat;
+
+		VectorSet( flat, 0, cent->lerpAngles[YAW], 0 );
+		AngleVectors( flat, toward, side, up );		// the front half: where the robot looks
 	}
-	PerpendicularVector( side, toward );
-	CrossProduct( toward, side, up );
+	VectorCopy( cent->pe.shieldHitDir, hitDir );
+	VectorNormalize( hitDir );
 
 	for ( ring = 0; ring <= BUBBLE_RINGS; ring++ ) {
 		float	theta = ( M_PI * 0.5f ) * ring / BUBBLE_RINGS;		// 0 - towards the shooter, 90 - the edge
@@ -2901,9 +2904,6 @@ static void CG_ShieldBubble( centity_t *cent ) {
 
 		// transparent: almost nothing in the middle, a thin bright edge, the flash of the hit
 		bright[ring] = 0.07f + 0.5f * edge * edge * edge;
-		if ( ring <= 2 ) {
-			bright[ring] += 0.35f * ( 1.0f - ring / 2.0f );
-		}
 		for ( step = 0; step < BUBBLE_SEGMENTS; step++ ) {
 			float	phi = 2 * M_PI * step / BUBBLE_SEGMENTS;
 			int		axis;
@@ -2922,8 +2922,15 @@ static void CG_ShieldBubble( centity_t *cent ) {
 				int			cornerRing = ring + ( corner >= 2 );
 				int			cornerStep = ( corner == 1 || corner == 2 ) ? next : step;
 				polyVert_t	*vert = &verts[count++];
-				float		level = bright[cornerRing] * fade * 255;
+				float		level, flash;
+				vec3_t		out;
 
+				// the flash of the hit: where the bubble faces the shooter
+				VectorSubtract( points[cornerRing][cornerStep], centre, out );
+				VectorNormalize( out );
+				flash = DotProduct( out, hitDir );
+				flash = flash > 0.7f ? ( flash - 0.7f ) / 0.3f : 0;
+				level = ( bright[cornerRing] + 0.45f * flash * flash ) * fade * 255;
 				if ( level > 255 ) {
 					level = 255;
 				}
