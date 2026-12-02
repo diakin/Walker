@@ -117,11 +117,34 @@ WALKER 01.12.2026: the paint and the colour of the COLOR paint at the end of a r
 ("color ff8020"); without them - the base paint and the robot's first colour
 =================
 */
+/*
+=================
+Account_LineToken
+
+WALKER 02.12.2026: the next token of this line, "" at its end without going over it.
+COM_ParseExt( qfalse ) returns "" at the end of a line too, but it steps over the line
+break: the second optional token of a short line took the first word of the next one
+("robot"), and that robot was lost (a robot line without the paint)
+=================
+*/
+static char *Account_LineToken( char **cursor ) {
+	char	*text = *cursor;
+
+	while ( *text == ' ' || *text == '\t' ) {
+		text++;
+	}
+	if ( !*text || *text == '\n' || *text == '\r' ) {
+		*cursor = text;
+		return "";
+	}
+	return COM_ParseExt( cursor, qfalse );
+}
+
 static void Account_ReadPaint( accountRobot_t *robot, char **cursor ) {
 	int		color;
 
-	robot->paint = BG_RobotPaintByName( COM_ParseExt( cursor, qfalse ) );
-	color = BG_ParseColor( COM_ParseExt( cursor, qfalse ) );
+	robot->paint = BG_RobotPaintByName( Account_LineToken( cursor ) );
+	color = BG_ParseColor( Account_LineToken( cursor ) );
 	robot->color = color >= 0 ? color : BG_RobotDefaultColor( robot->type );
 }
 
@@ -305,11 +328,12 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 		} else if ( !Q_stricmp( token, "lastReward" ) ) {
 			Q_strncpyz( account->lastReward, COM_Parse( &cursor ), sizeof( account->lastReward ) );
 		} else if ( !Q_stricmp( token, "weapon" ) ) {
-			// weapon <id> <level> <upgrading> <upgrade end>
+			// weapon <id> <level> <upgrading> <upgrade end> [<credits paid>]
 			int		type = BG_WeaponByName( COM_Parse( &cursor ) );
 			int		level = atoi( COM_Parse( &cursor ) );
 			int		upgrading = atoi( COM_Parse( &cursor ) );
 			int		upgradeEnd = atoi( COM_Parse( &cursor ) );
+			int		paid = atoi( Account_LineToken( &cursor ) );		// 02.12.2026, may be missing
 			int		index = Account_AddWeapon( account, type, level );
 
 			if ( index < 0 ) {
@@ -319,6 +343,7 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			if ( index >= 0 ) {
 				account->weapons[index].upgrading = upgrading != 0;
 				account->weapons[index].upgradeEnd = upgradeEnd;
+				account->weapons[index].paid = paid > 0 ? paid : 0;
 			}
 		} else if ( !Q_stricmp( token, "stored" ) ) {
 			// WALKER 30.11.2026: stored <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3>
@@ -343,6 +368,10 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 				robot->slots[slot] = values[2 + slot];
 			}
 			Account_ReadPaint( robot, &cursor );		// 01.12.2026, may be missing
+			robot->paid = atoi( Account_LineToken( &cursor ) );		// 02.12.2026, may be missing
+			if ( robot->paid < 0 ) {
+				robot->paid = 0;
+			}
 		} else if ( !Q_stricmp( token, "robot" ) ) {
 			int				type = BG_RobotByName( COM_Parse( &cursor ) );
 			int				level = atoi( COM_Parse( &cursor ) );
@@ -364,7 +393,7 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 				}
 				continue;
 			}
-			// version 2: robot <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3> [<paint> [<colour>]]
+			// version 2: robot <id> <level> <upgrading> <end> <slot 1> <slot 2> <slot 3> [<paint> [<colour> [<paid>]]]
 			// (the paint since 01.12.2026, bg_robotPaints; older files have none - the base paint;
 			// the colour of the COLOR paint, "ff8020", kept whatever paint is chosen)
 			for ( count = 0; count < 5; count++ ) {
@@ -383,6 +412,10 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 				robot->slots[slot] = values[2 + slot];
 			}
 			Account_ReadPaint( robot, &cursor );		// 01.12.2026, may be missing
+			robot->paid = atoi( Account_LineToken( &cursor ) );		// 02.12.2026, may be missing
+			if ( robot->paid < 0 ) {
+				robot->paid = 0;
+			}
 		}
 	}
 	if ( !account->nick[0] ) {
@@ -422,20 +455,20 @@ static void Account_Write( const account_t *account ) {
 	// weapons first: the slots of the robots refer to them by number
 	for ( index = 0; index < account->numWeapons; index++ ) {
 		const accountWeapon_t	*weapon = &account->weapons[index];
-		Q_strcat( text, sizeof( text ), va( "weapon %s %i %i %i\n", bg_robotWeapons[weapon->type].id,
-			weapon->level, weapon->upgrading, weapon->upgradeEnd ) );
+		Q_strcat( text, sizeof( text ), va( "weapon %s %i %i %i %i\n", bg_robotWeapons[weapon->type].id,
+			weapon->level, weapon->upgrading, weapon->upgradeEnd, weapon->paid ) );
 	}
 	for ( index = 0; index < account->numRobots; index++ ) {
 		const accountRobot_t	*robot = &account->robots[index];
-		Q_strcat( text, sizeof( text ), va( "robot %s %i %i %i %i %i %i %s\n", bg_robots[robot->type].id,
+		Q_strcat( text, sizeof( text ), va( "robot %s %i %i %i %i %i %i %s %i\n", bg_robots[robot->type].id,
 			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2],
-			Account_PaintText( robot ) ) );
+			Account_PaintText( robot ), robot->paid ) );
 	}
 	for ( index = 0; index < account->numStored; index++ ) {
 		const accountRobot_t	*robot = &account->stored[index];
-		Q_strcat( text, sizeof( text ), va( "stored %s %i %i %i %i %i %i %s\n", bg_robots[robot->type].id,
+		Q_strcat( text, sizeof( text ), va( "stored %s %i %i %i %i %i %i %s %i\n", bg_robots[robot->type].id,
 			robot->level, robot->upgrading, robot->upgradeEnd, robot->slots[0], robot->slots[1], robot->slots[2],
-			Account_PaintText( robot ) ) );
+			Account_PaintText( robot ), robot->paid ) );
 	}
 	if ( trap_FS_FOpenFile( path, &file, FS_WRITE ) < 0 || !file ) {
 		Com_Printf( "^1Could not save the account %s\n", path );
@@ -545,6 +578,60 @@ void UI_AccountSwapStored( int storedIndex, int bay ) {
 	}
 	uiAccount.stored[storedIndex] = uiAccount.robots[bay];
 	uiAccount.robots[bay] = robot;
+}
+
+
+/*
+=================
+UI_AccountRemoveWeapon
+
+WALKER (02.12.2026, selling): the weapon leaves the account; a slot that carried it
+becomes empty, the slots of the weapons after it follow their new index
+=================
+*/
+void UI_AccountRemoveWeapon( int weapon ) {
+	accountRobot_t	*all[ROBOT_HANGAR_SIZE + ROBOT_STORAGE_SIZE];
+	int				count = 0, robot, slot;
+
+	if ( weapon < 0 || weapon >= uiAccount.numWeapons ) {
+		return;
+	}
+	for ( robot = 0; robot < uiAccount.numRobots; robot++ ) {
+		all[count++] = &uiAccount.robots[robot];
+	}
+	for ( robot = 0; robot < uiAccount.numStored; robot++ ) {
+		all[count++] = &uiAccount.stored[robot];
+	}
+	for ( robot = 0; robot < count; robot++ ) {
+		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+			if ( all[robot]->slots[slot] == weapon ) {
+				all[robot]->slots[slot] = -1;
+			} else if ( all[robot]->slots[slot] > weapon ) {
+				all[robot]->slots[slot]--;
+			}
+		}
+	}
+	memmove( &uiAccount.weapons[weapon], &uiAccount.weapons[weapon + 1],
+		( uiAccount.numWeapons - weapon - 1 ) * sizeof( uiAccount.weapons[0] ) );
+	uiAccount.numWeapons--;
+}
+
+
+/*
+=================
+UI_AccountRemoveRobot
+
+WALKER (02.12.2026, selling): the robot of a bay leaves the hangar; its weapons go to
+the weapon store of the pilot
+=================
+*/
+void UI_AccountRemoveRobot( int bay ) {
+	if ( bay < 0 || bay >= uiAccount.numRobots ) {
+		return;
+	}
+	memmove( &uiAccount.robots[bay], &uiAccount.robots[bay + 1],
+		( uiAccount.numRobots - bay - 1 ) * sizeof( uiAccount.robots[0] ) );
+	uiAccount.numRobots--;
 }
 
 

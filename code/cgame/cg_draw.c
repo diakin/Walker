@@ -2510,6 +2510,10 @@ static void CG_Draw2D( void ) {
 		return;
 	}
 
+	// WALKER: the choice of the robot (ui_robotchoice.c draws the cards) - also with
+	// cg_draw2D 0 (02.12.2026: the cards did not open then, the drop came by itself)
+	CG_RobotChoiceFrame();
+
 	if ( cg_draw2D.integer == 0 ) {
 		return;
 	}
@@ -2519,9 +2523,7 @@ static void CG_Draw2D( void ) {
 		return;
 	}
 
-	// WALKER: the choice of the robot (ui_robotchoice.c draws the cards); waiting for the
-	// drop - no HUD of a robot that is not in the battle
-	CG_RobotChoiceFrame();
+	// waiting for the drop - no HUD of a robot that is not in the battle
 	if ( CG_RobotChoiceWaiting() ) {
 		return;
 	}

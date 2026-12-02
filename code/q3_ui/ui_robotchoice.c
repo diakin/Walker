@@ -10,6 +10,11 @@ ENTER takes the marked one (the one the server drops on without a choice).
 Lost robots (beacon capture) are grey and cannot be chosen. ESC opens the game
 menu over the cards.
 
+02.12.2026: the same cards change the robot in the battle (key R, ROBOT_CHOICE_SWITCH):
+the robot of the battle is marked "IN BATTLE", a click on another one brings it in at
+a spawn point of the team; R, ESC or a click on the robot of the battle close the cards
+and nothing changes.
+
 The cgame opens this menu (console command "robotchoice", cg_draw.c) and keeps
 the cvar cg_robotChoice up to date: "<stats[STAT_ROBOT_CHOICE]> <team>"
 (bg_robots.h ROBOT_CHOICE_*); when the choice is over (ROBOT_CHOICE_OPEN
@@ -141,11 +146,40 @@ static int RobotChoice_CardX( int index ) {
 
 /*
 =================
+RobotChoice_Switch
+
+the cards change the robot in the battle (key R)
+=================
+*/
+static qboolean RobotChoice_Switch( void ) {
+	return ( choiceInfo.state & ROBOT_CHOICE_SWITCH ) != 0;
+}
+
+
+/*
+=================
+RobotChoice_Cancel
+
+the change in the battle: the cards close, the robot stays
+=================
+*/
+static void RobotChoice_Cancel( void ) {
+	trap_Cmd_ExecuteText( EXEC_APPEND, "robotswitch\n" );
+	UI_ForceMenuOff();
+}
+
+
+/*
+=================
 RobotChoice_Choose
 =================
 */
 static void RobotChoice_Choose( int index ) {
 	if ( index < 0 || index >= choiceInfo.numRobots || RobotChoice_Lost( index ) ) {
+		return;
+	}
+	if ( RobotChoice_Switch() && index == ( ( choiceInfo.state >> ROBOT_CHOICE_INDEX_SHIFT ) & ROBOT_CHOICE_INDEX_MASK ) ) {
+		RobotChoice_Cancel();
 		return;
 	}
 	trap_Cmd_ExecuteText( EXEC_APPEND, va( "robot %i\n", index ) );
@@ -228,6 +262,8 @@ static void RobotChoice_DrawCard( int index ) {
 	if ( lost ) {
 		UI_FillRect( x, y, CARD_W, CARD_H, choiceLostColor );
 		RobotChoice_Text( x + CARD_W / 2, y + PREVIEW_TOP + PREVIEW_H / 2, "DESTROYED", UI_CENTER, choiceRedColor );
+	} else if ( RobotChoice_Switch() && index == marked ) {
+		RobotChoice_Text( x + CARD_W / 2, y + PREVIEW_TOP + PREVIEW_H - 4, "IN BATTLE", UI_CENTER, choiceAccentColor );
 	}
 
 	// frame: white under the cursor, orange - the robot of the drop without a choice
@@ -271,19 +307,25 @@ static void RobotChoice_Draw( void ) {
 	RobotChoice_Text( 10, 42, mode, UI_LEFT, choiceTextColor );
 	RobotChoice_Text( 10, 56, va( "MAP  %s", Info_ValueForKey( info, "mapname" ) ), UI_LEFT, choiceDimColor );
 
-	seconds = ( choiceInfo.state >> ROBOT_CHOICE_SECONDS_SHIFT ) & ROBOT_CHOICE_SECONDS_MASK;
-	RobotChoice_Text( SCREEN_WIDTH - 10, 30, ( choiceInfo.state & ROBOT_CHOICE_WAITING ) ? "DROP IN" : "NEXT ROBOT IN",
-		UI_RIGHT, choiceDimColor );
-	UI_DrawString( SCREEN_WIDTH - 10, 42, va( "%i", seconds ), UI_RIGHT | UI_BIGFONT, choiceTextColor );
-
-	UI_DrawString( SCREEN_WIDTH / 2, 84, "CHOOSE A ROBOT", UI_CENTER | UI_SMALLFONT, choiceAccentColor );
+	if ( RobotChoice_Switch() ) {
+		RobotChoice_Text( SCREEN_WIDTH - 10, 30, "THE NEW ROBOT", UI_RIGHT, choiceDimColor );
+		RobotChoice_Text( SCREEN_WIDTH - 10, 42, "ENTERS AT YOUR BASE", UI_RIGHT, choiceTextColor );
+		UI_DrawString( SCREEN_WIDTH / 2, 84, "CHANGE ROBOT", UI_CENTER | UI_SMALLFONT, choiceAccentColor );
+	} else {
+		seconds = ( choiceInfo.state >> ROBOT_CHOICE_SECONDS_SHIFT ) & ROBOT_CHOICE_SECONDS_MASK;
+		RobotChoice_Text( SCREEN_WIDTH - 10, 30, ( choiceInfo.state & ROBOT_CHOICE_WAITING ) ? "DROP IN" : "NEXT ROBOT IN",
+			UI_RIGHT, choiceDimColor );
+		UI_DrawString( SCREEN_WIDTH - 10, 42, va( "%i", seconds ), UI_RIGHT | UI_BIGFONT, choiceTextColor );
+		UI_DrawString( SCREEN_WIDTH / 2, 84, "CHOOSE A ROBOT", UI_CENTER | UI_SMALLFONT, choiceAccentColor );
+	}
 
 	for ( index = 0; index < choiceInfo.numRobots; index++ ) {
 		RobotChoice_DrawCard( index );
 	}
 
-	RobotChoice_Text( SCREEN_WIDTH / 2, CARD_Y + CARD_H + 16,
-		"click a robot or press its number    ENTER: the marked one    ESC: menu", UI_CENTER, choiceDimColor );
+	RobotChoice_Text( SCREEN_WIDTH / 2, CARD_Y + CARD_H + 16, RobotChoice_Switch()
+		? "click a robot or press its number    R or ESC: stay on this one"
+		: "click a robot or press its number    ENTER: the marked one    ESC: menu", UI_CENTER, choiceDimColor );
 }
 
 
@@ -309,7 +351,17 @@ static sfxHandle_t RobotChoice_Key( int key ) {
 		RobotChoice_Choose( ( choiceInfo.state >> ROBOT_CHOICE_INDEX_SHIFT ) & ROBOT_CHOICE_INDEX_MASK );
 		return 0;
 	case K_ESCAPE:
-		UI_InGameMenu();
+		if ( RobotChoice_Switch() ) {
+			RobotChoice_Cancel();
+		} else {
+			UI_InGameMenu();
+		}
+		return 0;
+	case 'r':
+	case 'R':
+		if ( RobotChoice_Switch() ) {
+			RobotChoice_Cancel();
+		}
 		return 0;
 	}
 	if ( key >= '1' && key < '1' + ROBOT_HANGAR_SIZE ) {

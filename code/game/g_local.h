@@ -251,6 +251,7 @@ typedef struct {
 	qboolean	robotChosen;		// WALKER: the player chose the robot of the next drop
 	qboolean	choosingRobot;		// WALKER: waiting for the drop, not in the world (g_robots.c)
 	int			choiceDeadline;		// WALKER: level.time of the drop without a choice
+	qboolean	switchingRobot;		// WALKER: the cards of the change in the battle are open (key R)
 	qboolean	predictItemPickup;	// based on cg_predictItems userinfo
 	qboolean	pmoveFixed;			//
 	char		netname[MAX_NETNAME];
@@ -612,6 +613,7 @@ qboolean SpotWouldTelefrag( gentity_t *spot );
 qboolean G_RobotChoiceNeeded( gentity_t *ent );
 void	G_RobotWaitChoice( gentity_t *ent, int msec );
 void	G_RobotChoiceThink( gentity_t *ent );
+void	Cmd_RobotSwitch_f( gentity_t *ent );
 void	G_RobotDrop( gentity_t *ent );
 void	G_RobotLost( gclient_t *client );
 int		G_RobotChoiceStat( gclient_t *client );

@@ -1943,6 +1943,10 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 	if ( cg_walkerBinds.integer < 1 ) {
 		trap_SendConsoleCommand( "bind TAB locknext\nbind q +scores\nseta cg_walkerBinds 1\n" );
 	}
+	// 02.12.2026: R - the change of the robot in the battle (g_robots.c, "robotswitch")
+	if ( cg_walkerBinds.integer < 2 ) {
+		trap_SendConsoleCommand( "bind r robotswitch\nseta cg_walkerBinds 2\n" );
+	}
 
 	CG_InitConsoleCommands();
 

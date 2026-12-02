@@ -234,8 +234,10 @@ int		BG_RobotParseList( const char *list, battleRobot_t *robots, int maxRobots )
 #define	ROBOT_CHOICE_INDEX_MASK		7
 #define	ROBOT_CHOICE_WAITING		0x0100	// the player waits for the drop, not in the world
 #define	ROBOT_CHOICE_OPEN			0x0200	// the choice is possible now (dead or waiting)
-#define	ROBOT_CHOICE_SECONDS_SHIFT	10		// 6 bits: seconds until the drop without a choice
-#define	ROBOT_CHOICE_SECONDS_MASK	63
+#define	ROBOT_CHOICE_SECONDS_SHIFT	10		// 5 bits: seconds until the drop without a choice
+#define	ROBOT_CHOICE_SECONDS_MASK	31
+#define	ROBOT_CHOICE_SWITCH			0x8000	// 02.12.2026: the change of the robot in the battle (key R,
+											// "robotswitch"): the cards are open while the robot is alive
 #define	ROBOT_CHOICE_START_TIME		15000	// msec to choose at the start of a battle
 #define	ROBOT_CHOICE_WAIT_TIME		10000	// msec to choose after the respawn delay of a loss
 

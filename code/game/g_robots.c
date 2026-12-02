@@ -558,6 +558,14 @@ ROBOT_CHOICE_START_TIME / ROBOT_CHOICE_WAIT_TIME with the robot marked (the firs
 one not lost). Beacon capture: a lost robot cannot be chosen again. Bots and
 g_robotChoice 0 (tests) - no choice, the robots by turns.
 
+02.12.2026: the change of the robot in the battle. The key R ("robotswitch", bound in
+default.cfg and once by the cgame) opens the same cards while the robot is alive
+(switchingRobot, ROBOT_CHOICE_SWITCH); a click on another robot takes the robot out of
+the battle and the new one enters at once at a spawn point of the team, with full
+structure (ClientSpawn). The robot of the battle or R / ESC again - the cards close and
+nothing changes. The robot taken out is not lost (beacon capture), it may come back.
+Works with g_robotChoice 0 too; bots do not change robots.
+
 ==============================================================================
 */
 
@@ -712,6 +720,9 @@ int G_RobotChoiceStat( gclient_t *client ) {
 		value |= ROBOT_CHOICE_WAITING;
 		open = qtrue;
 		seconds = ( client->pers.choiceDeadline - level.time + 999 ) / 1000;
+	} else if ( client->pers.switchingRobot && client->ps.stats[STAT_HEALTH] > 0 ) {
+		value |= ROBOT_CHOICE_SWITCH;
+		open = qtrue;
 	} else if ( client->ps.stats[STAT_HEALTH] <= 0 && client->sess.sessionTeam != TEAM_SPECTATOR
 		&& G_RobotChoiceNeeded( ent ) ) {
 		open = qtrue;		// dead: choose during the respawn delay
@@ -723,6 +734,57 @@ int G_RobotChoiceStat( gclient_t *client ) {
 	seconds = seconds < 0 ? 0 : ( seconds > ROBOT_CHOICE_SECONDS_MASK ? ROBOT_CHOICE_SECONDS_MASK : seconds );
 	value |= seconds << ROBOT_CHOICE_SECONDS_SHIFT;
 	return value;
+}
+
+/*
+=================
+G_RobotSwitch
+
+02.12.2026: the robot leaves the battle, the chosen one enters at a spawn point of the team
+=================
+*/
+static void G_RobotSwitch( gentity_t *ent, int index ) {
+	gclient_t	*client = ent->client;
+	gentity_t	*tent;
+
+	tent = G_TempEntity( client->ps.origin, EV_PLAYER_TELEPORT_OUT );
+	tent->s.clientNum = ent->s.clientNum;
+	client->pers.robotIndex = index;
+	client->pers.robotChosen = qtrue;
+	G_RobotDrop( ent );
+	trap_SendServerCommand( ent - g_entities, va( "cp \"%s\n\"", bg_robots[client->pers.robots[index].type].title ) );
+}
+
+/*
+=================
+Cmd_RobotSwitch_f
+
+"robotswitch" (key R): open or close the cards of the change of the robot in the battle
+=================
+*/
+void Cmd_RobotSwitch_f( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	int			index, count = 0;
+
+	if ( !client || ( ent->r.svFlags & SVF_BOT ) || client->sess.sessionTeam == TEAM_SPECTATOR
+		|| level.intermissiontime || client->pers.choosingRobot || client->ps.stats[STAT_HEALTH] <= 0 ) {
+		client->pers.switchingRobot = qfalse;
+		return;
+	}
+	if ( client->pers.switchingRobot ) {
+		client->pers.switchingRobot = qfalse;
+		return;
+	}
+	for ( index = 0; index < client->pers.numRobots; index++ ) {
+		if ( G_RobotChoosable( client, index ) ) {
+			count++;
+		}
+	}
+	if ( count < 2 ) {
+		trap_SendServerCommand( ent - g_entities, "cp \"No other robot to change to\n\"" );
+		return;
+	}
+	client->pers.switchingRobot = qtrue;
 }
 
 /*
@@ -746,7 +808,15 @@ void Cmd_Robot_f( gentity_t *ent ) {
 		return;
 	}
 	if ( !client->pers.choosingRobot && client->ps.stats[STAT_HEALTH] > 0 ) {
-		return;			// a robot in the battle is not changed
+		// 02.12.2026: the change in the battle (key R) - only from the open cards
+		if ( !client->pers.switchingRobot ) {
+			return;
+		}
+		client->pers.switchingRobot = qfalse;
+		if ( index != client->pers.robotIndex ) {
+			G_RobotSwitch( ent, index );
+		}
+		return;
 	}
 	client->pers.robotIndex = index;
 	client->pers.robotChosen = qtrue;

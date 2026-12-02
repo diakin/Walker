@@ -1119,6 +1119,7 @@ void ClientSpawn(gentity_t *ent) {
 
 	index = ent - g_entities;
 	client = ent->client;
+	client->pers.switchingRobot = qfalse;		// WALKER: the cards of the change close (g_robots.c)
 
 	// find a spawn point
 	// do it before setting health back up, so farthest

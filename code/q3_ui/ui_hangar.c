@@ -24,6 +24,16 @@ points; an upgrade takes real time (10 minutes on the first levels to 24 hours
 on the last) and can be finished at once for currency. A robot goes into
 battles when neither it nor one of its weapons is being upgraded (ui_account.c).
 
+02.12.2026: selling. SELL next to the robot's UPGRADE sells the robot of the bay (its
+weapons go to the weapon store; not the last robot of the hangar, not during its
+upgrade); SELL next to CHANGE sells the weapon of the selected slot (not during its
+upgrade). The pilot gets SELL_SHARE percent of what he paid for it in the shop (account
+"paid"): what came free - the first K7, the robots of ui_testHangar and of the free shop
+(ui_shopFree), the weapons a robot comes with, everything owned before 02.12.2026 - sells
+for nothing, otherwise the free robots of the test hangar would be an endless source of
+credits. Both ask first (UI_ConfirmMenu) with the sum. Upgrades bought for points are
+not paid back.
+
 Layout (virtual 640x480): top bar with the pilot and his money, preview on the
 left, panel on the right, bays, bottom bar with BACK. Texts use the small 6x12
 font (UI_TINYFONT); buttons are drawn by Hangar_DrawButton.
@@ -59,6 +69,8 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define ID_STORAGE			24		// WALKER 30.11.2026: the robot storage list
 #define ID_SHOP				25		// the robot shop list
 #define ID_PAINT			26		// WALKER 01.12.2026: the paint of the selected robot
+#define ID_SELL_ROBOT		27		// WALKER 02.12.2026: selling the robot of the bay
+#define ID_SELL_WEAPON		28		// and the weapon of the selected slot
 #define ID_SLOT0			30
 #define ID_CARD0			40
 #define ID_BAY0				60
@@ -125,6 +137,8 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define WEAPON_PANEL_H		( PREVIEW_Y + PREVIEW_H - WEAPON_PANEL_Y )
 #define SLOTS_Y				( WEAPON_PANEL_Y + 20 )	// first slot row, under the panel title
 #define WEAPON_LINES		5		// DMG, RATE, RANGE, AMMO, RELOAD (Hangar_DrawWeaponLines)
+#define SELL_W				34		// WALKER 02.12.2026: the SELL buttons at the right of UPGRADE and CHANGE
+#define SELL_SHARE			50		// percent of the price paid back
 
 // bays, storage and shop buttons
 #define BAY_Y				406
@@ -182,6 +196,10 @@ typedef struct {
 	hangarButton_t	upgradeWeapon;
 	hangarButton_t	changeWeapon;
 	hangarButton_t	buy;
+	hangarButton_t	sellRobot;
+	hangarButton_t	sellWeapon;
+	int				sellBay;		// the sale waiting for the answer of the confirmation
+	int				sellWeaponIndex;	// weapon index, -1 - a robot is sold
 	hangarButton_t	shopPrev;
 	hangarButton_t	shopNext;
 	hangarButton_t	storage;
@@ -269,6 +287,27 @@ static const char *Hangar_Duration( int seconds ) {
 		return va( "%ih %02im", seconds / 3600, ( seconds / 60 ) % 60 );
 	}
 	return va( "%im %02is", seconds / 60, seconds % 60 );
+}
+
+
+/*
+=================
+Hangar_DurationShort
+
+WALKER 02.12.2026: "10m", "2h 30m", "24h" - for the robot's UPGRADE, narrower since SELL
+stands beside it
+=================
+*/
+static const char *Hangar_DurationShort( int seconds ) {
+	int		minutes = ( seconds < 0 ? 0 : seconds + 59 ) / 60;
+
+	if ( minutes < 60 ) {
+		return va( "%im", minutes );
+	}
+	if ( minutes % 60 == 0 ) {
+		return va( "%ih", minutes / 60 );
+	}
+	return va( "%ih %im", minutes / 60, minutes % 60 );
 }
 
 
@@ -462,6 +501,17 @@ WALKER 30.11.2026: robots of the shop are free for now (cvar ui_shopFree, 1 by d
 */
 static int Hangar_RobotPrice( int type ) {
 	return trap_Cvar_VariableValue( "ui_shopFree" ) ? 0 : bg_robots[type].price;
+}
+
+/*
+=================
+Hangar_SellPrice
+
+WALKER 02.12.2026: SELL_SHARE percent of what was paid (what came free sells for nothing)
+=================
+*/
+static int Hangar_SellPrice( int paid ) {
+	return paid * SELL_SHARE / 100;
 }
 
 /*
@@ -723,6 +773,8 @@ static void Hangar_UpdateButtons( void ) {
 	Hangar_Show( &hangarMenuInfo.upgradeWeapon, qfalse );
 	Hangar_Show( &hangarMenuInfo.changeWeapon, qfalse );
 	Hangar_Show( &hangarMenuInfo.buy, qfalse );
+	Hangar_Show( &hangarMenuInfo.sellRobot, qfalse );
+	Hangar_Show( &hangarMenuInfo.sellWeapon, qfalse );
 	Hangar_Show( &hangarMenuInfo.shopPrev, qfalse );
 	Hangar_Show( &hangarMenuInfo.shopNext, qfalse );
 	if ( hangarMenuInfo.selectedSlot >= numSlots ) {
@@ -756,14 +808,18 @@ static void Hangar_UpdateButtons( void ) {
 	// the robot panel: upgrade the robot or finish its upgrade
 	if ( robot->upgrading ) {
 		int		cost = BG_SpeedUpCost( robot->upgradeEnd - now );
-		Hangar_SetButton( &hangarMenuInfo.upgradeRobot, va( "FINISH  %s", Hangar_Duration( robot->upgradeEnd - now ) ),
+		Hangar_SetButton( &hangarMenuInfo.upgradeRobot, va( "FINISH %s", Hangar_DurationShort( robot->upgradeEnd - now ) ),
 			va( "%i CR", cost ), uiAccount.currency >= cost );
 	} else if ( robot->level < ROBOT_LEVELS ) {
 		int		cost = BG_RobotUpgradeCost( robot->level );
 		Hangar_SetButton( &hangarMenuInfo.upgradeRobot, "UPGRADE",
-			va( "%i PTS  %s", cost, Hangar_Duration( BG_UpgradeTime( robot->level ) ) ), uiAccount.points >= cost );
+			va( "%i PTS %s", cost, Hangar_DurationShort( BG_UpgradeTime( robot->level ) ) ), uiAccount.points >= cost );
 	}
 	Hangar_PlaceButton( &hangarMenuInfo.upgradeRobot, ROBOT_BUTTON_Y );
+	Hangar_SetButton( &hangarMenuInfo.sellRobot, "SELL", uiAccount.numRobots > 1
+		? va( "+%s", Hangar_Number( Hangar_SellPrice( robot->paid ) ) ) : "LAST",
+		uiAccount.numRobots > 1 && !robot->upgrading );
+	Hangar_PlaceButton( &hangarMenuInfo.sellRobot, ROBOT_BUTTON_Y );
 
 	// the slots: the weapon avatar, its class, name and level
 	for ( index = 0; index < numSlots; index++ ) {
@@ -796,6 +852,10 @@ static void Hangar_UpdateButtons( void ) {
 	hangarMenuInfo.changeWeapon.marked = hangarMenuInfo.strip == STRIP_WEAPONS;
 	Hangar_PlaceButton( &hangarMenuInfo.upgradeWeapon, actionsY );
 	Hangar_PlaceButton( &hangarMenuInfo.changeWeapon, actionsY + BUTTON2_H + 3 );
+	if ( weapon ) {
+		Hangar_SetButton( &hangarMenuInfo.sellWeapon, "SELL", "", !weapon->upgrading );
+		Hangar_PlaceButton( &hangarMenuInfo.sellWeapon, actionsY + BUTTON2_H + 3 );
+	}
 }
 
 /*
@@ -972,7 +1032,7 @@ static void Hangar_DrawPanel( void ) {
 	Hangar_DrawLine( y, "SPEED", va( "%ikm/h", value ),
 		showNext && next > level && BG_RobotSpeed( type, next ) > value ? va( "+%i", BG_RobotSpeed( type, next ) - value ) : "" );
 	if ( robot && !robot->upgrading && robot->level >= ROBOT_LEVELS ) {
-		Hangar_Text( PANEL_X + PANEL_W / 2, ROBOT_BUTTON_Y + 7, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
+		Hangar_Text( PANEL_X + ( PANEL_W - SELL_W - 3 ) / 2, ROBOT_BUTTON_Y + 7, "LAST LEVEL", UI_CENTER, hangarDimColor );
 	}
 
 	// the weapons
@@ -1944,7 +2004,7 @@ robot that carries it), buy one and put it in, or empty the slot
 */
 static void Hangar_Choose( int index ) {
 	accountRobot_t	*robot = Hangar_SelectedRobot();
-	int				kind, value, slot;
+	int				kind, value, slot, price;
 
 	if ( !robot || index < 0 || index >= hangarMenuInfo.numChoices ) {
 		return;
@@ -1959,7 +2019,11 @@ static void Hangar_Choose( int index ) {
 		if ( !Hangar_Spend( 0, bg_robotWeapons[value].price ) ) {
 			return;
 		}
+		price = bg_robotWeapons[value].price;
 		value = UI_AccountAddWeapon( value, 1 );
+		if ( value >= 0 ) {
+			uiAccount.weapons[value].paid = price;		// 02.12.2026: what the sale pays back from
+		}
 		kind = CHOICE_OWN;
 	}
 	if ( kind == CHOICE_OWN && value >= 0 ) {
@@ -1974,6 +2038,85 @@ static void Hangar_Choose( int index ) {
 	hangarMenuInfo.strip = STRIP_NONE;
 	UI_AccountSave();
 	UI_AccountUpdate();
+}
+
+
+/*
+=================
+Hangar_SellAction, Hangar_Sell
+
+WALKER 02.12.2026: selling the robot of the selected bay or the weapon of the selected
+slot, after the answer of the confirmation
+=================
+*/
+static void Hangar_SellAction( qboolean result ) {
+	int		bay = hangarMenuInfo.sellBay, weapon = hangarMenuInfo.sellWeaponIndex, type, sum;
+
+	if ( !result || bay < 0 || bay >= uiAccount.numRobots ) {
+		return;
+	}
+	if ( weapon >= 0 ) {
+		if ( weapon >= uiAccount.numWeapons ) {
+			return;
+		}
+		type = uiAccount.weapons[weapon].type;
+		sum = Hangar_SellPrice( uiAccount.weapons[weapon].paid );
+		UI_AccountRemoveWeapon( weapon );
+		Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s sold: +%s CR",
+			bg_robotWeapons[type].title, Hangar_Number( sum ) );
+	} else {
+		if ( uiAccount.numRobots < 2 ) {
+			return;
+		}
+		type = uiAccount.robots[bay].type;
+		sum = Hangar_SellPrice( uiAccount.robots[bay].paid );
+		UI_AccountRemoveRobot( bay );
+		if ( hangarMenuInfo.selected >= uiAccount.numRobots ) {
+			hangarMenuInfo.selected = uiAccount.numRobots - 1;
+		}
+		hangarMenuInfo.selectedSlot = 0;
+		hangarMenuInfo.strip = STRIP_NONE;
+		Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s sold: +%s CR, its weapons are in the store",
+			bg_robots[type].title, Hangar_Number( sum ) );
+	}
+	uiAccount.currency += sum;
+	UI_AccountSave();
+	UI_AccountUpdate();
+}
+
+static void Hangar_Sell( qboolean weaponSale ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+	accountWeapon_t	*weapon;
+
+	if ( !robot ) {
+		return;
+	}
+	hangarMenuInfo.sellBay = hangarMenuInfo.selected;
+	hangarMenuInfo.sellWeaponIndex = -1;
+	if ( weaponSale ) {
+		weapon = Hangar_SlotWeapon( hangarMenuInfo.selectedSlot );
+		if ( !weapon ) {
+			return;
+		}
+		if ( weapon->upgrading ) {
+			Q_strncpyz( hangarMenuInfo.message, "The weapon is being upgraded", sizeof( hangarMenuInfo.message ) );
+			return;
+		}
+		hangarMenuInfo.sellWeaponIndex = robot->slots[hangarMenuInfo.selectedSlot];
+		UI_ConfirmMenu( va( "SELL %s LV %i FOR %s CR?", bg_robotWeapons[weapon->type].title, weapon->level,
+			Hangar_Number( Hangar_SellPrice( weapon->paid ) ) ), NULL, Hangar_SellAction );
+		return;
+	}
+	if ( uiAccount.numRobots < 2 ) {
+		Q_strncpyz( hangarMenuInfo.message, "The last robot of the hangar is not sold", sizeof( hangarMenuInfo.message ) );
+		return;
+	}
+	if ( robot->upgrading ) {
+		Q_strncpyz( hangarMenuInfo.message, "The robot is being upgraded", sizeof( hangarMenuInfo.message ) );
+		return;
+	}
+	UI_ConfirmMenu( va( "SELL %s LV %i FOR %s CR?", bg_robots[robot->type].title, robot->level,
+		Hangar_Number( Hangar_SellPrice( robot->paid ) ) ), NULL, Hangar_SellAction );
 }
 
 
@@ -1996,7 +2139,9 @@ static void Hangar_Buy( void ) {
 		return;
 	}
 	hangarMenuInfo.selected = uiAccount.numRobots;
-	UI_AccountAddRobot( hangarMenuInfo.shopType );
+	if ( UI_AccountAddRobot( hangarMenuInfo.shopType ) ) {
+		uiAccount.robots[uiAccount.numRobots - 1].paid = Hangar_RobotPrice( hangarMenuInfo.shopType );
+	}
 	UI_AccountSave();
 	UI_AccountUpdate();
 }
@@ -2052,6 +2197,11 @@ static void Hangar_CardChosen( int index ) {
 			return;
 		}
 		result = UI_AccountTakeRobot( type );
+		if ( result == 1 ) {
+			uiAccount.robots[uiAccount.numRobots - 1].paid = Hangar_RobotPrice( type );
+		} else if ( result == 2 ) {
+			uiAccount.stored[uiAccount.numStored - 1].paid = Hangar_RobotPrice( type );
+		}
 		if ( result == 1 ) {
 			hangarMenuInfo.selected = uiAccount.numRobots - 1;
 			hangarMenuInfo.selectedSlot = 0;
@@ -2144,6 +2294,12 @@ static void Hangar_Event( void *ptr, int event ) {
 		break;
 	case ID_BUY:
 		Hangar_Buy();
+		break;
+	case ID_SELL_ROBOT:
+		Hangar_Sell( qfalse );
+		break;
+	case ID_SELL_WEAPON:
+		Hangar_Sell( qtrue );
 		break;
 	case ID_SHOP_PREV:
 		hangarMenuInfo.shopType = ( hangarMenuInfo.shopType + ROBOT_COUNT - 1 ) % ROBOT_COUNT;
@@ -2277,9 +2433,12 @@ static void Hangar_Init( void ) {
 	for ( index = 0; index < ROBOT_MAX_SLOTS; index++ ) {
 		Hangar_InitButton( &hangarMenuInfo.slots[index], ID_SLOT0 + index, buttonX, SLOTS_Y + index * 53, buttonW, 50 );
 	}
-	Hangar_InitButton( &hangarMenuInfo.upgradeRobot, ID_UPGRADE_ROBOT, buttonX, ROBOT_BUTTON_Y, buttonW, BUTTON2_H );
+	// WALKER 02.12.2026: UPGRADE of the robot and CHANGE of the weapon leave room for SELL
+	Hangar_InitButton( &hangarMenuInfo.upgradeRobot, ID_UPGRADE_ROBOT, buttonX, ROBOT_BUTTON_Y, buttonW - SELL_W - 3, BUTTON2_H );
+	Hangar_InitButton( &hangarMenuInfo.sellRobot, ID_SELL_ROBOT, buttonX + buttonW - SELL_W, ROBOT_BUTTON_Y, SELL_W, BUTTON2_H );
 	Hangar_InitButton( &hangarMenuInfo.upgradeWeapon, ID_UPGRADE_WEAPON, buttonX, SLOTS_Y, buttonW, BUTTON2_H );
-	Hangar_InitButton( &hangarMenuInfo.changeWeapon, ID_CHANGE_WEAPON, buttonX, SLOTS_Y, buttonW, BUTTON_H );
+	Hangar_InitButton( &hangarMenuInfo.changeWeapon, ID_CHANGE_WEAPON, buttonX, SLOTS_Y, buttonW - SELL_W - 3, BUTTON_H );
+	Hangar_InitButton( &hangarMenuInfo.sellWeapon, ID_SELL_WEAPON, buttonX + buttonW - SELL_W, SLOTS_Y, SELL_W, BUTTON_H );
 	Hangar_InitButton( &hangarMenuInfo.shopPrev, ID_SHOP_PREV, buttonX, ROBOT_BUTTON_Y, 16, BUTTON2_H );
 	Hangar_InitButton( &hangarMenuInfo.buy, ID_BUY, buttonX + 19, ROBOT_BUTTON_Y, buttonW - 38, BUTTON2_H );
 	Hangar_InitButton( &hangarMenuInfo.shopNext, ID_SHOP_NEXT, buttonX + buttonW - 16, ROBOT_BUTTON_Y, 16, BUTTON2_H );

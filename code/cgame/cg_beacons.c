@@ -791,7 +791,8 @@ stats[STAT_ROBOT_CHOICE] when it is open (at the start of a battle, after the lo
 robot); the cards are a menu of the ui (ui_robotchoice.c): it gets the state in the cvar
 cg_robotChoice ("<stat> <team>", "0 ..." - closed) and is opened by the console command
 "robotchoice", again when it was closed while the choice is still open. After a loss
-the cards come one second later: the player sees his robot fall.
+the cards come one second later: the player sees his robot fall. 02.12.2026: the change
+of the robot in the battle (key R, ROBOT_CHOICE_SWITCH) opens them at once.
 =================
 */
 void CG_RobotChoiceFrame( void ) {
@@ -819,7 +820,7 @@ void CG_RobotChoiceFrame( void ) {
 	if ( !openSince || openSince > cg.time ) {
 		openSince = cg.time;
 	}
-	if ( !( state & ROBOT_CHOICE_WAITING ) && cg.time - openSince < 1000 ) {
+	if ( !( state & ( ROBOT_CHOICE_WAITING | ROBOT_CHOICE_SWITCH ) ) && cg.time - openSince < 1000 ) {
 		return;
 	}
 	if ( trap_Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) ) {

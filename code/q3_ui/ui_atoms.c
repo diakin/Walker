@@ -1044,6 +1044,12 @@ qboolean UI_ConsoleCommand( int realTime ) {
 		return qtrue;
 	}
 
+	if ( Q_stricmp (cmd, "hangar") == 0 ) {				// WALKER 02.12.2026: the hangar from the console
+		UI_HangarMenu();
+		trap_Key_SetCatcher( KEYCATCH_UI );
+		return qtrue;
+	}
+
 	if ( Q_stricmp (cmd, "postgame") == 0 ) {
 		UI_SPPostgameMenu_f();
 		return qtrue;

@@ -101,7 +101,8 @@ DEFAULT_CFG = r"""// WALKER default settings (read by the engine at startup)
 unbindall
 bind TAB "locknext"
 bind q "+scores"
-seta cg_walkerBinds "1"
+bind r "robotswitch"
+seta cg_walkerBinds "2"
 bind ENTER "+button2"
 bind ESCAPE "togglemenu"
 bind SPACE "+moveup"

@@ -748,6 +748,7 @@ typedef struct {
 	int			level;
 	qboolean	upgrading;
 	int			upgradeEnd;		// real time (seconds since 1970) when the upgrade is done
+	int			paid;			// WALKER 02.12.2026: credits paid for it in the shop (0 - came free)
 } accountWeapon_t;
 
 typedef struct {
@@ -758,6 +759,7 @@ typedef struct {
 	int			slots[ROBOT_MAX_SLOTS];	// index into weapons[], -1 empty
 	int			paint;			// 01.12.2026: bg_robotPaints (0 - the base paint)
 	int			color;			// 0xRRGGBB of the COLOR paint (kept when another paint is chosen)
+	int			paid;			// WALKER 02.12.2026: credits paid for it in the shop (0 - came free)
 } accountRobot_t;
 
 typedef struct {
@@ -792,6 +794,8 @@ int			UI_AccountWeaponRobot( int weapon, int *slot );	// robot carrying the weap
 accountRobot_t	*UI_AccountWeaponCarrier( int weapon, int *slot, int *storedIndex );	// in the hangar or the storage, NULL none
 int			UI_AccountTakeRobot( int type );				// 1 - into the hangar, 2 - into the storage, 0 - no room
 void		UI_AccountSwapStored( int storedIndex, int bay );	// storage robot into the bay, the bay's robot into the storage
+void		UI_AccountRemoveWeapon( int weapon );			// sold: slots carrying it become empty
+void		UI_AccountRemoveRobot( int bay );				// sold: its weapons go to the store
 void		UI_AccountEnsure( void );
 
 // ui_hangar.c (WALKER)
