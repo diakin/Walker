@@ -23,10 +23,11 @@ python3 "$TOOLS/make_site_machines.py" "$STAGE/map"
 WALKER_BAKE_DIR=models/sitemachines WALKER_BAKE_SHADER=scripts/walker_site_machines.shader WALKER_BAKE_SCALE=6 \
 WALKER_BAKE_RESOLUTION=1024 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0.3 \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
-# bronze statue next to the pedestal (01.12.2026): one smooth body, baked the same way, no wear
+# bronze statue next to the pedestal (01.12.2026): one smooth body and a racket, the game draws it
+# 1.8 times larger (q3_scale); baked the same way, no wear, 2048 for its size
 python3 "$TOOLS/make_site_statue.py" "$STAGE/map"
 WALKER_BAKE_DIR=models/sitestatue WALKER_BAKE_SHADER=scripts/walker_site_statue.shader WALKER_BAKE_SCALE=6 \
-WALKER_BAKE_RESOLUTION=1024 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0 \
+WALKER_BAKE_RESOLUTION=2048 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0 \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
 cd "$STAGE/quake3/basewalker/maps"
 "$Q3MAP" wk_site.map > "$STAGE/q3map_bsp.log" 2>&1

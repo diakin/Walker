@@ -1552,6 +1552,9 @@ def make_ao_decals():
     return '\n'.join(shaders)
 
 
+SKY_SHADER = 'sky'              # 02.12.2026: у «Стройки» своё небо с панорамой (site_sky)
+
+
 def add_hull():
     """оболочка неба и невидимые стены по краю игровой зоны."""
     margin = 16
@@ -1559,11 +1562,11 @@ def add_hull():
     x0, x1, y0, y1 = -HALF_X, HALF_X, -HALF_Y, HALF_Y
     hull = [
         (x0 - margin, y0 - margin, low - margin, x1 + margin, y1 + margin, low, 'common/caulk'),
-        (x0 - margin, y0 - margin, high, x1 + margin, y1 + margin, high + margin, 'sky'),
-        (x0 - margin, y0 - margin, low, x0, y1 + margin, high, 'sky'),
-        (x1, y0 - margin, low, x1 + margin, y1 + margin, high, 'sky'),
-        (x0, y0 - margin, low, x1, y0, high, 'sky'),
-        (x0, y1, low, x1, y1 + margin, high, 'sky'),
+        (x0 - margin, y0 - margin, high, x1 + margin, y1 + margin, high + margin, SKY_SHADER),
+        (x0 - margin, y0 - margin, low, x0, y1 + margin, high, SKY_SHADER),
+        (x1, y0 - margin, low, x1 + margin, y1 + margin, high, SKY_SHADER),
+        (x0, y0 - margin, low, x1, y0, high, SKY_SHADER),
+        (x0, y1, low, x1, y1 + margin, high, SKY_SHADER),
     ]
     for bx0, by0, bz0, bx1, by1, bz1, shader in hull:
         add_box(bx0, by0, bz0, bx1, by1, bz1, shader, shader, shader, detail=False)
@@ -1942,6 +1945,17 @@ textures/walker/v_beacon_red
                 extra += '\tsurfaceparm trans\n'
         if texture in NO_SUN_LIGHT:
             extra += '\tq3map_nosunlight\n'
+        floor = ''
+        if texture in MODEL_LIGHT_FLOOR:
+            # нижний предел освещённости: текстура ещё раз, сложением с постоянным цветом
+            # (внутри труб полумрак, а не чёрный цвет; к открытым концам светлее по вершинам)
+            level = MODEL_LIGHT_FLOOR[texture]
+            floor = f"""	{{
+		map textures/walker/{texture}.jpg
+		blendFunc GL_ONE GL_ONE
+		rgbGen const ( {level} {level} {level} )
+	}}
+"""
         blocks.append(f"""textures/walker/v_{name}
 {{
 	qer_editorimage textures/walker/{texture}.tga
@@ -1949,7 +1963,7 @@ textures/walker/v_beacon_red
 		map textures/walker/{texture}.jpg
 		rgbGen exactVertex
 	}}
-	{{
+{floor}	{{
 		map textures/walker/macro.jpg
 		blendFunc GL_DST_COLOR GL_SRC_COLOR
 		tcGen vector ( 0.00042 0.00027 0 ) ( -0.00027 0.00042 0.00035 )
@@ -1968,6 +1982,14 @@ SHADER_PARMS = {}
 # материалы моделей без прямого солнца (q3map_nosunlight): внутренность труб - стенки моделей
 # пропускают солнце (q3map_nosunshadow), остаются рассеянный свет и небо через открытые концы
 NO_SUN_LIGHT = set()
+# моделям с вершинным светом: постоянная добавка освещённости (доля текстуры) по имени текстуры
+MODEL_LIGHT_FLOOR = {}
+# 02.12.2026: материалы моделей, чью солнечную тень запекает q3map (без q3map_nosunshadow):
+# деревья за забором «Стройки» - игровых теней у них нет
+BAKED_SUN_SHADOW = set()
+# 02.12.2026: шейдеры, которые карта пишет сама (небо «Стройки»): без автоматического шейдера
+# с картой освещения - он стоял бы в файле первым и действовал вместо своего
+EXTRA_DEFINED = set()
 
 
 def mark_no_sun_shadow(text):
@@ -1982,7 +2004,9 @@ def mark_no_sun_shadow(text):
         name = line.strip()
         if name.startswith('textures/walker/') and index + 1 < len(lines) and lines[index + 1].strip() == '{':
             short = name[len('textures/walker/'):]
-            if is_caster(short) or short.startswith('v_'):
+            baked = short.startswith('v_') and any(short[2:] == material or short[2:].startswith(material + '_')
+                                                   for material in BAKED_SUN_SHADOW)
+            if (is_caster(short) or short.startswith('v_')) and not baked:
                 out.append(lines[index + 1])
                 out.append('\tq3map_nosunshadow')
                 index += 1
@@ -1993,7 +2017,7 @@ def mark_no_sun_shadow(text):
 def lightmapped_shaders():
     """явные шейдеры для текстур с картой освещения: освещение, текстура и общий крупный рисунок
     (tcGen vector: проекция в мировых координатах, один рисунок на все поверхности подряд)."""
-    defined = {line.strip() for line in SHADERS.splitlines() if line.startswith('textures/')}
+    defined = {line.strip() for line in SHADERS.splitlines() if line.startswith('textures/')} | EXTRA_DEFINED
     used = sorted({face[1] for brush, _ in BRUSHES for face in brush.faces})
     blocks = []
     for shader in used:

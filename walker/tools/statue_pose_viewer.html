@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Поза статуи: трофей</title>
+<style>
+/* VOICE: рабочий просмотрщик для согласования позы, спокойный, без украшений
+   IDEA: смотровой стол скульптора — фигура на поворотном круге, корт под ногами
+   PICTURE: сама модель на холсте, крутится мышью и пальцем, занимает почти весь экран
+   COLOUR and TYPE: белый ground, графит, зелень корта для линии и стрелки; Inter
+   LAYOUT: заголовок и кнопки видов сверху, холст на всю ширину, легенда под ним */
+:root{color-scheme:light dark;--bg:light-dark(#f7f7f5,#15171a);--ink:light-dark(#1d1f22,#e8e8e6);--muted:light-dark(#62666c,#a3a7ad);--line:light-dark(#d9dbd7,#30343a);--court:light-dark(#2e8b57,#5cc08a);--btn:light-dark(#ffffff,#1f2226)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+header{padding:20px max(4vw,16px) 8px}
+h1{font-size:clamp(24px,3.4vw,34px);line-height:1.1;margin:0 0 6px;font-weight:600;text-wrap:balance}
+header p{margin:0;color:var(--muted);max-width:70ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:12px max(4vw,16px)}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--btn);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{border-color:var(--court);box-shadow:inset 0 0 0 1px var(--court)}
+button:focus-visible{outline:2px solid var(--court);outline-offset:2px}
+.sep{width:1px;background:var(--line);margin:0 4px}
+.fig{position:relative;height:min(78vh,880px);min-height:420px;margin:0 max(4vw,16px);border:1px solid var(--line);border-radius:10px;overflow:hidden;touch-action:none;cursor:grab}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--muted);pointer-events:none}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;padding:12px max(4vw,16px) 28px;font-size:14px;color:var(--muted)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<header>
+<h1>Поза статуи — положение трофея</h1>
+<p>Проволочная модель теннисиста-правши перед ударом на подаче. Тяните мышью или пальцем, чтобы повернуть; колесо или два пальца — приблизить. Двойной щелчок — исходный вид.</p>
+</header>
+<div class="bar" id="bar">
+<button data-view="net">Со стороны сетки</button>
+<button data-view="side">С боковой линии</button>
+<button data-view="back">С задней линии</button>
+<button data-view="top">Сверху</button>
+<button data-view="quarter" aria-pressed="true">В три четверти</button>
+<span class="sep"></span>
+<button data-mode="solid" aria-pressed="true">Объём</button>
+<button data-mode="mesh">Сетка с заливкой</button>
+<button data-mode="wire">Проволока</button>
+<span class="sep"></span>
+<button id="spin" aria-pressed="false">Вращать</button>
+</div>
+<div class="fig" id="fig"><canvas id="cv"></canvas><div class="hint">x — к сетке, зелёная линия — задняя линия корта</div></div>
+<div class="legend" id="legend"></div>
+<script>
+{
+const DATA = /*DATA*/null;
+const NAMES = {torso:'туловище', head:'голова', arm_ball:'рука с мячом', arm_racket:'рука с ракеткой', legs:'ноги', shoes:'обувь', racket:'ракетка', strings:'струны', ball:'мяч'};
+const fig = document.getElementById('fig'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const legend = document.getElementById('legend');
+legend.innerHTML = DATA.groups.map((name, index) => `<span><i style="background:rgb(${DATA.colours[index].join(',')})"></i>${NAMES[name] || name}</span>`).join('');
+const quads = DATA.quads.map(row => ({group: row[0], points: [0, 1, 2, 3].map(corner => row.slice(1 + corner * 3, 4 + corner * 3))}));
+for (const quad of quads) {
+  const [first, second, third, fourth] = quad.points;
+  const diagonalA = [third[0] - first[0], third[1] - first[1], third[2] - first[2]];
+  const diagonalB = [fourth[0] - second[0], fourth[1] - second[1], fourth[2] - second[2]];
+  const normal = [diagonalA[1] * diagonalB[2] - diagonalA[2] * diagonalB[1], diagonalA[2] * diagonalB[0] - diagonalA[0] * diagonalB[2], diagonalA[0] * diagonalB[1] - diagonalA[1] * diagonalB[0]];
+  const length = Math.hypot(...normal) || 1;
+  quad.normal = normal.map(value => value / length);
+  quad.center = [0, 1, 2].map(axis => (first[axis] + second[axis] + third[axis] + fourth[axis]) / 4);
+}
+const VIEWS = {net: [0, 8], side: [-90, 8], back: [180, 8], top: [-90, 89], quarter: [-125, 16]};
+const state = {yaw: -125, pitch: 16, distance: 230, mode: 'solid', spin: false};
+const TARGET = [0, 0, 57];
+const LIGHT = (() => { const vector = [0.5, -0.6, 0.75]; const length = Math.hypot(...vector); return vector.map(value => value / length); })();
+let width = 0, height = 0, ratio = 1;
+
+function basis() {
+  const yaw = state.yaw * Math.PI / 180, pitch = state.pitch * Math.PI / 180;
+  const back = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)];
+  let right = [-back[1], back[0], 0];
+  const length = Math.hypot(...right);
+  right = length < 1e-4 ? [-Math.sin(yaw), Math.cos(yaw), 0] : right.map(value => value / length);
+  const up = [back[1] * right[2] - back[2] * right[1], back[2] * right[0] - back[0] * right[2], back[0] * right[1] - back[1] * right[0]];
+  return {back, right, up};
+}
+
+function projector() {
+  const {back, right, up} = basis();
+  const focal = Math.min(width, height) * 1.5;
+  return point => {
+    const relative = [point[0] - TARGET[0], point[1] - TARGET[1], point[2] - TARGET[2]];
+    const depth = relative[0] * back[0] + relative[1] * back[1] + relative[2] * back[2];
+    const scale = focal / (state.distance - depth);
+    return [width / 2 + (relative[0] * right[0] + relative[1] * right[1] + relative[2] * right[2]) * scale,
+            height / 2 - (relative[0] * up[0] + relative[1] * up[1] + relative[2] * up[2]) * scale, depth];
+  };
+}
+
+// цвет из переменной CSS: light-dark() холст не понимает, поэтому через вычисленный цвет элемента
+const probe = document.createElement('span');
+probe.style.display = 'none';
+document.body.appendChild(probe);
+function css(name) { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }
+
+function draw() {
+  const project = projector();
+  const {back} = basis();
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  // земля: сетка через 10 единиц, задняя линия и стрелка к сетке
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = css('--line');
+  for (let value = -40; value <= 40; value += 10) {
+    for (const [start, end] of [[[value, -40, 0], [value, 40, 0]], [[-40, value, 0], [40, value, 0]]]) {
+      const first = project(start), second = project(end);
+      ctx.beginPath(); ctx.moveTo(first[0], first[1]); ctx.lineTo(second[0], second[1]); ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = css('--court'); ctx.fillStyle = css('--court'); ctx.lineWidth = 2.5;
+  const baselineA = project([13, -40, 0]), baselineB = project([13, 40, 0]);
+  ctx.beginPath(); ctx.moveTo(baselineA[0], baselineA[1]); ctx.lineTo(baselineB[0], baselineB[1]); ctx.stroke();
+  const arrowA = project([17, 0, 0]), arrowB = project([36, 0, 0]);
+  ctx.beginPath(); ctx.moveTo(arrowA[0], arrowA[1]); ctx.lineTo(arrowB[0], arrowB[1]); ctx.stroke();
+  const tip = project([39, 0, 0]);
+  ctx.font = '13px Inter, system-ui, sans-serif'; ctx.fillText('к сетке', tip[0] + 4, tip[1]);
+  // фигура: грани от дальних к ближним
+  const items = quads.map(quad => ({quad, screen: quad.points.map(project)}));
+  for (const item of items) item.depth = item.screen.reduce((sum, point) => sum + point[2], 0) / 4;
+  items.sort((first, second) => first.depth - second.depth);
+  ctx.lineJoin = 'round';
+  for (const {quad, screen} of items) {
+    const colour = DATA.colours[quad.group];
+    ctx.beginPath();
+    ctx.moveTo(screen[0][0], screen[0][1]);
+    for (let index = 1; index < 4; index++) ctx.lineTo(screen[index][0], screen[index][1]);
+    ctx.closePath();
+    if (state.mode === 'solid') {
+      const facing = quad.normal[0] * back[0] + quad.normal[1] * back[1] + quad.normal[2] * back[2];
+      const normal = facing < 0 ? quad.normal.map(value => -value) : quad.normal;
+      const light = 0.42 + 0.58 * Math.max(0, normal[0] * LIGHT[0] + normal[1] * LIGHT[1] + normal[2] * LIGHT[2]);
+      const tint = colour.map(value => Math.round(Math.min(255, (value * 0.55 + 150) * light)));
+      ctx.fillStyle = `rgb(${tint.join(',')})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${colour.join(',')},0.55)`; ctx.lineWidth = 0.5; ctx.stroke();
+    } else if (state.mode === 'mesh') {
+      ctx.fillStyle = `rgb(${colour.map(value => Math.round(255 - (255 - value) * 0.22)).join(',')})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgb(${colour.join(',')})`; ctx.lineWidth = 0.6; ctx.stroke();
+    } else {
+      ctx.strokeStyle = `rgba(${colour.join(',')},0.7)`; ctx.lineWidth = 0.6; ctx.stroke();
+    }
+  }
+}
+
+let queued = false;
+function request() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }
+
+const resizer = new ResizeObserver(() => {
+  ratio = window.devicePixelRatio || 1;
+  width = fig.clientWidth; height = fig.clientHeight;
+  cv.width = Math.round(width * ratio); cv.height = Math.round(height * ratio);
+  request();
+});
+resizer.observe(fig);
+
+function press(selector, active) {
+  for (const button of document.querySelectorAll(selector)) button.setAttribute('aria-pressed', String(button === active));
+}
+document.getElementById('bar').addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.view) {
+    [state.yaw, state.pitch] = VIEWS[button.dataset.view];
+    press('[data-view]', button);
+  } else if (button.dataset.mode) {
+    state.mode = button.dataset.mode;
+    press('[data-mode]', button);
+  } else if (button.id === 'spin') {
+    state.spin = !state.spin;
+    button.setAttribute('aria-pressed', String(state.spin));
+    if (state.spin) spin();
+  }
+  request();
+});
+
+const pointers = new Map();
+let pinch = 0;
+fig.addEventListener('pointerdown', event => { fig.setPointerCapture(event.pointerId); pointers.set(event.pointerId, [event.clientX, event.clientY]); fig.style.cursor = 'grabbing'; });
+fig.addEventListener('pointermove', event => {
+  if (!pointers.has(event.pointerId)) return;
+  const previous = pointers.get(event.pointerId);
+  pointers.set(event.pointerId, [event.clientX, event.clientY]);
+  if (pointers.size === 2) {
+    const [first, second] = [...pointers.values()];
+    const span = Math.hypot(first[0] - second[0], first[1] - second[1]);
+    if (pinch) state.distance = Math.min(600, Math.max(90, state.distance * pinch / span));
+    pinch = span;
+  } else {
+    state.yaw -= (event.clientX - previous[0]) * 0.45;
+    state.pitch = Math.min(89, Math.max(-20, state.pitch + (event.clientY - previous[1]) * 0.35));
+    press('[data-view]', null);
+  }
+  request();
+});
+function release(event) { pointers.delete(event.pointerId); pinch = 0; fig.style.cursor = 'grab'; }
+fig.addEventListener('pointerup', release);
+fig.addEventListener('pointercancel', release);
+fig.addEventListener('wheel', event => { event.preventDefault(); state.distance = Math.min(600, Math.max(90, state.distance * Math.exp(event.deltaY * 0.001))); request(); }, {passive: false});
+fig.addEventListener('dblclick', () => { [state.yaw, state.pitch] = VIEWS.quarter; state.distance = 230; press('[data-view]', document.querySelector('[data-view=quarter]')); request(); });
+
+const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+function spin() {
+  if (!state.spin) return;
+  state.yaw += still.matches ? 0 : 0.4;
+  draw();
+  requestAnimationFrame(spin);
+}
+new MutationObserver(request).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+}
+</script>
+</body>
+</html>

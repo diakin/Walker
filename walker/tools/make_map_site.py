@@ -8,8 +8,8 @@ python3 walker/tools/make_map_site.py <данные игры> <папка ком
 Постамент под статую недостроен (01.12.2026: был жилой дом, но гигантские лестницы к дому были
 нелогичны): бетонный массив высотой 28 м, четыре парадные лестницы по 32 ступени, местами
 гранитная облицовка и карниз, строительные леса, на площадке анкерные болты под статую и штабели
-гранитных плит. Сама статуя - бронзовый бегун 20 м с венком (make_site_statue.py) - стоит на
-земле у северо-западной части поля и ждёт установки, над ней крюк башенного крана. По полю
+гранитных плит. Сама статуя - бронзовый теннисист 34 м перед подачей (make_site_statue.py) - стоит на
+земле у юго-восточной части поля и ждёт установки, над ней крюк башенного крана. По полю
 штабели бетонных блоков в рост робота, бетонные трубы, бетономешалки и экскаваторы. За
 металлическим забором - ровная земля и новостройки (башни 18-25 этажей с фасадами из текстур);
 холмов и светящейся стены по краю поля нет, роботов останавливает забор.
@@ -34,6 +34,8 @@ from PIL import Image, ImageDraw
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import make_map_beacons as mb          # подключает make_map_islands (sys.argv) и make_props
+import make_site_statue as statue_model  # размеры, столкновения и стропы статуи
+import make_site_surroundings as surroundings  # 02.12.2026: жилой район, поле и панорама за забором
 isl = mb.isl
 props = mb.props
 
@@ -66,14 +68,24 @@ mb.AMBIENT = 7
 mb.SUN_SHADOW = 0.32
 mb.TERRAIN_SAMPLE = 8
 isl.NO_SUN_LIGHT.add('pipe_inside')
+isl.MODEL_LIGHT_FLOOR['pipe_inside'] = 0.22   # полумрак в трубах (02.12.2026)
 isl.COARSE_CELL = 64            # отвалы радиусом 170-200: на сетке 128 их форма терялась
 # фасады новостроек далеко за забором: крупная карта освещения
 isl.LIGHTMAP_SAMPLE_SIZE.update({'facade_a': 32, 'facade_b': 32, 'facade_c': 32, 'tower_roof': 32, 'tower_wall': 32,
                                  'granite': 8})
 # новостройки без столкновений: роботы до них не доходят (невидимые стены у забора), а сплошные
 # башни ломали bspc - «entity reached from outside» при одной из башен, хотя оболочка цела
-TOWER_SHADERS = ('facade_a', 'facade_b', 'facade_c', 'tower_roof', 'tower_wall')
+TOWER_SHADERS = ('facade_a', 'facade_b', 'facade_c', 'tower_roof', 'tower_wall') + surroundings.SHADERS
 isl.SHADER_PARMS.update({name: ('surfaceparm nonsolid',) for name in TOWER_SHADERS})
+# 02.12.2026: окрестности (make_site_surroundings.py) - своё небо с панорамой, тени деревьев
+# запекает q3map, карта освещения улиц мельче фасадов
+isl.SKY_SHADER = 'site_sky'
+isl.make_sky = surroundings.make_sky
+mb.EXTRA_SHADERS = surroundings.sky_shader()
+isl.EXTRA_DEFINED.add('textures/walker/site_sky')
+isl.BAKED_SUN_SHADOW.update({'leaves', 'leaves_dark', 'bark', 'pole', 'wire'})
+isl.LIGHTMAP_SAMPLE_SIZE.update({'facade_d': 32, 'facade_e': 32, 'facade_f': 32, 'asphalt': 16, 'pavement': 16,
+                                 'road_line': 16, 'road_dash_x': 16, 'road_dash_y': 16})
 isl.CELL = 64
 
 Z0 = mb.BASE_Z                  # уровень земли на поле (24): от него всё, что в черновике стояло на 0
@@ -91,13 +103,16 @@ STAIR_STEPS = ROOF // STEP_RISE
 STAIR_RUN = STAIR_STEPS * STEP_RUN          # 192
 STAIR_WIDE = 128                # половина ширины лестниц с севера и юга
 STAIR_END = 100                 # половина ширины лестниц с торцов
-# статуя ждёт установки на земле (вместо штабеля блоков у маяка A), лицом к центру поля
-STATUE = (-505, 600)
-STATUE_ANGLE = 310
+STRINGER_RISE = 6               # бортик лестниц над линией ступеней (ниже шага робота 18 вместе со ступенью)
+RAMP_SHOULDER = 1.5             # насыпи у лестниц: откос за углом постамента (подъём на единицу в сторону)
+# статуя ждёт установки на земле (вместо штабеля блоков у маяка E), лицом к центру поля и к
+# солнцу (SUN_AZIMUTH 140): с другой стороны, у маяка A, она стояла бы к полю тёмным силуэтом
+STATUE = (505, -600)
+STATUE_ANGLE = 130
 # кран в настоящих пропорциях (01.12.2026): башня 2,2 м, высота 64 м, стрела 66 м, консоль 20 м;
-# стоит у статуи, стрела на запад, крюк над статуей (поднимать на постамент)
-CRANE_X, CRANE_Y = -330, 600
-CRANE_DIRECTION = -1            # стрела в сторону -x
+# стоит у статуи, стрела на восток, крюк над статуей (поднимать на постамент)
+CRANE_X, CRANE_Y = 330, -600
+CRANE_DIRECTION = 1             # стрела в сторону +x
 CRANE_HALF = 5
 CRANE_TOP = 290
 CRANE_JIB = 300
@@ -360,13 +375,17 @@ def make_textures():
         'facade_c': tex_facade(325, 'c'),
         'tower_roof': isl.TEXTURES['concrete'],
         'tower_wall': isl.TEXTURES['concrete_dark'],
-        # внутренность бетонных труб: тёмный бетон без прямого солнца (NO_SUN_LIGHT)
-        'pipe_inside': isl.TEXTURES['concrete_dark'],
+        # внутренность бетонных труб: бетон без прямого солнца (NO_SUN_LIGHT), полумрак -
+        # MODEL_LIGHT_FLOOR
+        'pipe_inside': isl.TEXTURES['concrete'],
+        # 02.12.2026: насыпи у лестниц постамента (ramps) - песок, как кучи на земле
+        'embankment': isl.TEXTURES['sand'],
         # ступени: тот же бетон под другим именем, без скругления рёбер (BEVEL_SHADERS): с
         # фасками на кромках ступеней боты не находили путь на крышу
         'step': isl.TEXTURES['concrete'],
         'step_dark': isl.TEXTURES['concrete_dark'],
     })
+    SITE_TEXTURES.update(surroundings.textures())
     for name, image in SITE_TEXTURES.items():
         isl.TEXTURES[name] = image
         isl.save_texture(f'textures/walker/{name}', image)
@@ -415,6 +434,10 @@ def coarse_height_map():
     weight = weight * weight * (3 - 2 * weight)
     height = height * (1 - weight) + Z0 * weight
     height += heap_field(grid_x, grid_y)
+    # 02.12.2026: за забором ровно (улицы, дома, поле - make_site_surroundings.py)
+    outside = np.maximum(np.abs(grid_x), np.abs(grid_y)) - (PLAY + 60)
+    weight = np.clip(outside / 60, 0, 1)
+    height = height * (1 - weight) + Z0 * weight
     # симметрия поворотом на 180°: сетка симметрична, поворот — переворот обеих осей
     height = 0.5 * (height + height[::-1, ::-1])
     # 01.12.2026: холмов за забором нет - ровная земля до новостроек
@@ -492,6 +515,14 @@ def site_colormap():
     outside = np.maximum(np.abs(world_x), np.abs(world_y)) - PLAY
     grass_color = mix(grass, grass2, isl.soft(0.4, 0.7, variety))
     color = mix(color, grass_color, isl.soft(70 + 30 * jitter, 160, outside))
+    # 02.12.2026: на юге и западе (поле) грунтовая дорога вдоль забора, две колеи
+    road_axis = surroundings.STREET - 10
+    field_side = (world_y < -PLAY - 40) | (world_x < -PLAY - 40)
+    to_road = np.minimum(np.where(world_y < 0, np.abs(-world_y - road_axis), 1e9), np.where(world_x < 0, np.abs(-world_x - road_axis), 1e9))
+    track = isl.soft(20 + 4 * jitter, 6, to_road) * field_side
+    color = mix(color, dirt2 * 0.95, track)
+    ruts = isl.soft(3.0, 1.5, np.abs(to_road - 8)) * field_side
+    color = color * (1 - 0.3 * ruts[..., None]) + np.array([60, 50, 40]) * 0.3 * ruts[..., None]
     color *= (0.93 + 0.07 * isl.normalize(gaussian_filter(jitter, 3)))[..., None]
     return isl.to_image(color)
 
@@ -558,13 +589,14 @@ def pedestal():
     # штабели гранитных плит на площадке у длинных краёв (там, где у дома были бетонные панели)
     for side in (1, -1):
         for start, end in ((-HOUSE_X + 12, -STAIR_WIDE - 28), (STAIR_WIDE + 28, HOUSE_X - 12)):
-            span = end - start
-            for share in (0.25, 0.75):
-                center = start + span * share
-                slab_stack(f'slabs_{side}_{int(center)}', center, side * (HOUSE_Y - 20), Z0 + ROOF + 3,
-                           int(center * side) % 97)
+            # один штабель посередине участка: по бокам проходы около 40 (робот 30 в ширину);
+            # было два, щели 11-18, и к длинным краям площадки было не подойти (02.12.2026)
+            center = (start + end) / 2
+            slab_stack(f'slabs_{side}_{int(center)}', center, side * (HOUSE_Y - 20), Z0 + ROOF + 3,
+                       int(center * side) % 97)
     scaffolding()
     stairs()
+    ramps()
 
 
 def slab_stack(name, x, y, base, seed):
@@ -612,13 +644,16 @@ def scaffolding():
 
 
 def stringer(x0, x1, y_near, y_far, along_y):
-    """бортик лестницы: призма с наклонным верхом от ROOF + 24 у дома до 24 у земли"""
+    """бортик лестницы: призма с наклонным верхом на STRINGER_RISE выше линии ступеней (02.12.2026:
+    было 24 - выше шага робота 18, с лестницы нельзя было сойти вбок и с площадки у её верха;
+    теперь бортик перешагивается)"""
+    high, low = Z0 + ROOF + STRINGER_RISE, Z0 + STRINGER_RISE
     if along_y:
         polygon = [(x0, min(y_near, y_far)), (x1, min(y_near, y_far)), (x1, max(y_near, y_far)), (x0, max(y_near, y_far))]
-        top = [(x0, y_near, Z0 + ROOF + 24), (x1, y_near, Z0 + ROOF + 24), (x0, y_far, Z0 + 24)]
+        top = [(x0, y_near, high), (x1, y_near, high), (x0, y_far, low)]
     else:
         polygon = [(min(y_near, y_far), x0), (max(y_near, y_far), x0), (max(y_near, y_far), x1), (min(y_near, y_far), x1)]
-        top = [(y_near, x0, Z0 + ROOF + 24), (y_near, x1, Z0 + ROOF + 24), (y_far, x0, Z0 + 24)]
+        top = [(y_near, x0, high), (y_near, x1, high), (y_far, x0, low)]
     isl.add_prism(polygon, Z0 - 16, None, 'concrete', 'concrete_dark', isl.CAULK, True, top)
 
 
@@ -641,6 +676,40 @@ def stairs():
             stringer(y - 8, y + 8, side * HOUSE_X, side * (HOUSE_X + STAIR_RUN), False)
         FOOTPRINTS.append(([(side * HOUSE_X, -STAIR_END - 16), (side * (HOUSE_X + STAIR_RUN), -STAIR_END - 16),
                             (side * (HOUSE_X + STAIR_RUN), STAIR_END + 16), (side * HOUSE_X, STAIR_END + 16)], (160, 156, 148)))
+
+
+def ramps():
+    """земляные насыпи у лестниц (02.12.2026): на постамент можно подняться и спуститься не только
+    по лестницам. Насыпь - у одного борта каждой лестницы, от её бортика до угла постамента: у
+    стены вровень с площадкой, вниз с уклоном лестницы (4/6, 34°), поперёк ровная; за углом
+    постамента - крутой откос (RAMP_SHOULDER, по нему не ходят). Поперёк ровная, потому что на
+    скате с поперечным уклоном шаг проецируется на плоскость по нормали и робот, идущий прямо
+    вверх, съезжает вбок (при уклоне 0,55 поперёк - на 16°, и робот сходил с насыпи за угол, не
+    дойдя до верха). Вертушкой: северная - к востоку, восточная - к югу, южная - к западу,
+    западная - к северу (пара с поворотом на 180°, мимо лесов у северо-западного и юго-восточного
+    углов)."""
+    reach = ROOF * STEP_RUN / STEP_RISE
+    shoulder = ROOF / RAMP_SHOULDER
+    # (ось лестницы, знак стены, знак сдвига вбок, край бортика, угол постамента)
+    for axis, side, lateral, edge, corner in (('y', 1, 1, STAIR_WIDE + 16, HOUSE_X), ('y', -1, -1, STAIR_WIDE + 16, HOUSE_X),
+                                              ('x', 1, -1, STAIR_END + 16, HOUSE_Y), ('x', -1, 1, STAIR_END + 16, HOUSE_Y)):
+        face = HOUSE_Y if axis == 'y' else HOUSE_X
+        width = corner - edge
+
+        def world(across, out):
+            first, second = lateral * (edge + across), side * (face + out)
+            return (first, second) if axis == 'y' else (second, first)
+
+        def prism(local, heights):
+            polygon = [world(across, out) for across, out in local]
+            area = sum(polygon[index][0] * polygon[(index + 1) % len(polygon)][1] - polygon[(index + 1) % len(polygon)][0] * polygon[index][1]
+                       for index in range(len(polygon)))
+            top = [world(*local[index]) + (Z0 + heights[index],) for index in range(3)]
+            polygon = polygon if area > 0 else polygon[::-1]
+            isl.add_prism(polygon, Z0 - 16, None, 'embankment', 'embankment', isl.CAULK, True, top)
+            FOOTPRINTS.append((polygon, (176, 152, 108)))
+        prism([(0, 0), (width, 0), (width, reach), (0, reach)], [ROOF, ROOF, 0])
+        prism([(width, 0), (width + shoulder, 0), (width, reach)], [ROOF, 0, 0])
 
 
 def beacon_c():
@@ -741,35 +810,45 @@ def crane():
     # тележка, канаты, крюковая обойма; стропы к плечам статуи
     hook = CRANE_HOOK
     cbox(jib, 'metal_dark', hook - 4, -5, jib_z - 2, hook + 4, 5, jib_z + 0.5, True)
-    statue_ground = isl.ground_min(STATUE[0] - 30, STATUE[1] - 30, STATUE[0] + 30, STATUE[1] + 30)
-    hook_top = statue_ground + 5 + 150
+    statue_ground = statue_ground_level()
+    hook_top = statue_ground + 5 + STATUE_TOP + 22
     for dy in (-1, 1):
         props.beam(jib, 'metal_dark', at(hook, dy, jib_z - 2), at(hook, dy, hook_top + 3), 0.25)
     cbox(jib, 'crane_yellow', hook - 2, -1.5, hook_top, hook + 2, 1.5, hook_top + 3, True)
     props.cylinder(jib, 'metal_dark', at(hook, 0, hook_top), at(hook, 0, hook_top - 2), 0.5, 8)
-    for shoulder in ((4.8, -11.0), (4.6, 11.0)):
-        sx, sy = local(STATUE, STATUE_ANGLE, *shoulder)
-        props.beam(jib, 'metal_dark', at(hook, 0, hook_top - 2), (sx, sy, statue_ground + 5 + 76), 0.2)
+    for sling_x, sling_y, sling_z in statue_model.SLINGS:
+        sx, sy = local(STATUE, STATUE_ANGLE, sling_x * STATUE_SCALE, sling_y * STATUE_SCALE)
+        props.beam(jib, 'metal_dark', at(hook, 0, hook_top - 2), (sx, sy, statue_ground + 5 + sling_z * STATUE_SCALE), 0.3)
     props.add_prop('crane_jib', jib)
 
 
 # ================================================================ статуя
 
+STATUE_SCALE = statue_model.SCALE
+STATUE_TOP = statue_model.TOP * STATUE_SCALE   # ракетка и поднятая рука, единицы карты (по позе, make_site_statue.TOP)
+
+
+def statue_ground_level():
+    reach = 30 * STATUE_SCALE
+    return isl.ground_min(STATUE[0] - reach, STATUE[1] - reach, STATUE[0] + reach, STATUE[1] + reach)
+
+
 def statue():
-    """бронзовый бегун (make_site_statue.py, модель misc_walker_model с запечёнными текстурами)
-    на земле у маяка A, вместо штабеля блоков; его пара с поворотом - штабель блоков такого же
-    размера (field). Плита статуи 51 × 24 лежит на земле. Столкновения: плита, ноги, корпус,
-    голова; поднятая рука с венком - без столкновения. Тени - те же объёмы."""
+    """бронзовый теннисист (make_site_statue.py, модель misc_walker_model с запечёнными
+    текстурами, игра увеличивает её в STATUE_SCALE раз) на земле у маяка E, вместо штабеля
+    блоков; его пара с поворотом - штабель блоков (field). Плита статуи лежит на земле.
+    Столкновения и тени - statue_model.COLLISION: плита, ноги, корпус, голова; поднятые руки и
+    ракетка без столкновений."""
     origin, angle = STATUE, STATUE_ANGLE
-    ground = isl.ground_min(origin[0] - 30, origin[1] - 30, origin[0] + 30, origin[1] + 30)
-    base = ground + 5
+    base = statue_ground_level() + 5
     MACHINE_ENTITIES.append({'classname': 'misc_walker_model', 'model': 'models/sitestatue/athlete.md3',
                              'origin': f'{origin[0]:.0f} {origin[1]:.0f} {base:.0f}', 'angle': f'{angle % 360:.0f}'})
-    pieces = [(-24, -11, 27, 13, -5, 0), (-20, -8, 22, 9, 0, 46), (-6, -13, 14, 13, 46, 78), (3, -5, 14, 5, 78, 90)]
-    for x0, y0, x1, y1, z0, z1 in pieces:
+    for x0, y0, x1, y1, z0, z1 in statue_model.COLLISION:
+        x0, y0, x1, y1, z0, z1 = (value * STATUE_SCALE for value in (x0, y0, x1, y1, z0, z1))
         clip_rect(origin, angle, x0, y0, x1, y1, base + z0 - (8 if z0 < 0 else 0), base + z1, None)
         caster_box(origin, angle, base, x0, y0, z0, x1, y1, z1)
-    FOOTPRINTS.append(([local(origin, angle, x, y) for x, y in ((-24, -11), (27, -11), (27, 13), (-24, 13))], (150, 106, 62)))
+    x0, y0, _, x1, y1, _ = (value * STATUE_SCALE for value in statue_model.BASE)
+    FOOTPRINTS.append(([local(origin, angle, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], (150, 106, 62)))
 
 
 # ================================================================ техника и материалы
@@ -971,9 +1050,9 @@ def field():
         (pipes, 'pipes', 808, 270, 90, ()),
         (mixer_truck, 'mixer', -640, -30, 0, ()),
     ]
-    # статуя у маяка A (statue) - её пара с поворотом: штабель блоков такого же размера у маяка E
+    # статуя у маяка E (statue) - её пара с поворотом: штабель блоков по плите статуи у маяка A
     sx, sy = rotated(*STATUE)
-    block_pile('stack_s', sx, sy, STATUE_ANGLE + 180, 48, 24, 7, 2150, stepped=False)
+    block_pile('stack_s', sx, sy, STATUE_ANGLE + 180, 84, 60, 9, 2150)
     for function, name, x, y, angle, extra in items:
         function(f'{name}_n', x, y, angle, *extra)
         rx, ry = rotated(x, y)
@@ -1014,30 +1093,6 @@ def fence():
 
 # новостройки за забором (01.12.2026): (центр x, центр y, ширина по x, глубина по y, этажей, фасад);
 # этаж 16 единиц (3,6 м), 18-25 этажей - 65-90 м; размеры и центры кратны 16 (пролёты фасада по 16)
-TOWERS = [
-    (-1168, 1392, 128, 48, 22, 'a'), (-880, 1456, 64, 64, 25, 'b'), (-560, 1376, 160, 48, 18, 'c'),
-    (-208, 1472, 96, 48, 21, 'a'), (288, 1424, 112, 48, 24, 'b'), (640, 1360, 64, 64, 20, 'c'), (992, 1440, 128, 48, 23, 'a'),
-    (-1056, -1424, 112, 48, 23, 'c'), (-640, -1376, 64, 64, 19, 'a'), (-256, -1456, 144, 48, 24, 'b'),
-    (176, -1392, 64, 64, 21, 'c'), (528, -1440, 128, 48, 18, 'a'), (928, -1376, 96, 48, 25, 'b'),
-    (1392, -768, 48, 128, 22, 'b'), (1456, -288, 64, 64, 24, 'a'), (1376, 208, 48, 112, 19, 'c'), (1440, 720, 64, 64, 23, 'b'),
-    (-1408, -816, 48, 112, 20, 'a'), (-1456, -320, 64, 64, 25, 'c'), (-1376, 224, 48, 128, 21, 'b'), (-1440, 768, 64, 64, 18, 'a'),
-]
-
-
-def skyline():
-    """новостройки за забором: башни с фасадами из текстур (facade_a/b/c, проекция по осям мира:
-    окна попадают в этажи от z = 0), плоская крыша с парапетом и машинным помещением. Вне игры:
-    без столкновений (шейдеры TOWER_SHADERS - nonsolid), карта освещения крупная."""
-    for x, y, width, depth, floors, style in TOWERS:
-        x0, x1 = x - width / 2, x + width / 2
-        y0, y1 = y - depth / 2, y + depth / 2
-        top = floors * 16
-        shader = f'facade_{style}'
-        isl.add_box(x0, y0, -16, x1, y1, top, shader, 'tower_wall', 'ao_side')
-        isl.add_box(x0, y0, top, x1, y1, top + 3, 'tower_roof', 'tower_wall', 'ao_side')
-        isl.add_box(x - 10, y - 8, top + 3, x + 10, y + 8, top + 14, 'tower_roof', 'tower_wall', 'ao_side')
-
-
 # ================================================================ расстановка и план
 
 def layout():
@@ -1052,7 +1107,7 @@ def layout():
     statue()
     field()
     fence()
-    skyline()
+    surroundings.build()
     return pads
 
 

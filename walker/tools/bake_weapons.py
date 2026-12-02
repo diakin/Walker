@@ -75,8 +75,8 @@ MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58
                    'interior': (56, 56, 58), 'seat': (30, 30, 32), 'grille': (26, 26, 28), 'glass_cab': (60, 80, 88),
                    'headlight': (236, 236, 228), 'tail_red': (176, 26, 22), 'lamp_amber': (228, 138, 24),
                    'track_steel': (72, 64, 56), 'dirt': (104, 86, 64), 'drum_inside': (92, 90, 86),
-                   # 01.12.2026: бронзовая статуя «Стройки» (make_site_statue.py)
-                   'bronze': (122, 86, 52)}
+                   # 01.12.2026: бронзовая статуя «Стройки» (make_site_statue.py); 03.12.2026 - светлее, полированная
+                   'bronze': (138, 94, 54)}
 PAINTED = {'paint', 'accent', 'steel_light', 'red_paint', 'frame', 'hazard',
            'machine_yellow', 'machine_orange', 'paint_white', 'chassis', 'rubber', 'interior', 'seat', 'headlight',
            'tail_red', 'lamp_amber', 'dirt', 'drum_inside'}
@@ -98,12 +98,13 @@ SPECULAR = {'gunmetal': 0.75, 'dark': 0.65, 'brass': 0.6, 'barrel': 0.7, 'paint'
             'steel_light': 0.55, 'red_paint': 0.55, 'frame': 0.45, 'hazard': 0.45, 'lens': 1.0,
             'machine_yellow': 0.5, 'machine_orange': 0.5, 'paint_white': 0.5, 'chassis': 0.3, 'rubber': 0.12,
             'chrome': 1.0, 'steel_bare': 0.6, 'interior': 0.15, 'seat': 0.2, 'grille': 0.3, 'headlight': 0.9,
-            'tail_red': 0.8, 'lamp_amber': 0.8, 'track_steel': 0.35, 'dirt': 0.05, 'drum_inside': 0.1, 'bronze': 0.55}
+            'tail_red': 0.8, 'lamp_amber': 0.8, 'track_steel': 0.35, 'dirt': 0.05, 'drum_inside': 0.1, 'bronze': 0.75}
 # 30.11.2026: отражение окружения (r маски) у металла, как у металла роботов: без него металл
 # оружия выглядел матовым рядом с роботом
 REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2, 'lens': 0.55, 'steel_light': 0.08, 'red_paint': 0.06,
               'chrome': 0.7, 'steel_bare': 0.25, 'headlight': 0.4, 'tail_red': 0.15, 'lamp_amber': 0.15,
-              'machine_yellow': 0.05, 'machine_orange': 0.05, 'paint_white': 0.05, 'bronze': 0.14}
+              'machine_yellow': 0.05, 'machine_orange': 0.05, 'paint_white': 0.05,
+              'bronze': 0.52}   # 03.12.2026: было 0,14 - металличность в шейдере 0,25, статуя выглядела матовой; 0,52 -> 0,95
 # стволы (материал 'barrel', 30.11.2026): блик от взгляда, как у штока (rod_shader.py), но слабее -
 # ствол не полирован: края темнее (минимум, степень), мягкий блеск и узкий блик (уровень, степень)
 BARREL_EDGE = (0.45, 1.4)
@@ -116,6 +117,7 @@ EDGE_ROLL_WIDTH = 0.16 * SCALE
 PAINT_THICKNESS = 0.01 * SCALE
 SCRATCH_DEPTH = 0.005 * SCALE
 BARE_COLOR = np.array([172.0, 174.0, 172.0])
+POLISHED_BRONZE = np.array([196.0, 150.0, 96.0])
 BARE_METAL = (0.45, 0.0, 0.85)          # r, g, b маски у голого металла
 GRIME_COLOR = np.array([38.0, 34.0, 28.0])
 DUST_COLOR = np.array([128.0, 118.0, 100.0])
@@ -506,7 +508,8 @@ class Weapon:
             phase = (self.sample_position[hazard] @ np.array([1.0, 1.0, 1.0])) / HAZARD_PERIOD
             stripe = smoothstep(0.46, 0.54, np.abs((phase % 1.0) - 0.5) * 2)
             base[hazard] = base[hazard] * stripe[:, None] + HAZARD_DARK * (1 - stripe[:, None])
-        color = base * (1 + (0.16 * mottle[:, None] + 0.08 * grain[:, None]) * np.where(bright, 0.4, 1.0)[:, None])
+        color = base * (1 + (0.16 * mottle[:, None] + 0.08 * grain[:, None])
+                        * np.where(material == 'bronze', 0.25, np.where(bright, 0.4, 1.0))[:, None])   # бронза ровнее (03.12.2026)
         color = self.apply_decals(color, self.sample_position, normal)
         # побежалость: соломенная дальше, синеватая у самого дула
         color = color * (1 - 0.35 * heat[:, None]) + HEAT_STRAW * 0.35 * heat[:, None]
@@ -514,6 +517,9 @@ class Weapon:
         bare = np.where(painted, np.clip(chips + spots * 0.8 + scratch * 0.7, 0, 1),
                         np.where(metal, np.clip(edge_light * 0.75 + scratch * 0.8, 0, 1), 0))
         bare_color = BARE_COLOR * (0.85 + 0.3 * grain[:, None])
+        # натёртая бронза на кромках - светлая бронза, не серая сталь (статуя «Стройки»)
+        polished = material == 'bronze'
+        bare_color[polished] = POLISHED_BRONZE * (0.96 + 0.08 * grain[polished, None])   # 03.12.2026: ровнее, литьё полировано
         color = color * (1 - bare[:, None]) + bare_color * bare[:, None]
         # тёмная кайма вокруг сколов краски (край краски)
         rim = np.clip(smoothstep(0.0, 1.0, (width * 1.8 - self.sample_convex) / soft) - chips, 0, 1) * painted * wear * CHIP_AMOUNT
@@ -546,6 +552,9 @@ class Weapon:
         # рельеф: скругление к выпуклым рёбрам, сколы, царапины
         roll = 1 - smoothstep(0.0, EDGE_ROLL_WIDTH, self.sample_convex)
         self.height = (-EDGE_ROLL * roll * roll - PAINT_THICKNESS * bare * painted - SCRATCH_DEPTH * scratch) * ~glowing
+        # 03.12.2026: полированная бронза без рельефа - на гладкой фигуре скругление кромок давало шум,
+        # а нормировка наклонов (write_bump) растягивала его до «чеканки»
+        self.height[material == 'bronze'] = 0.0
 
     def apply_decals(self, color, position, normal):
         """надписи и знаки (01.12.2026): asset.extras.walker_decals модели (make_robots.py,
@@ -591,7 +600,11 @@ class Weapon:
         color = Image.fromarray(np.round(self.to_image(self.color, 3)).astype(np.uint8), 'RGB')
         color.resize((self.resolution, self.resolution), Image.LANCZOS).save(os.path.join(FOLDER, f'{self.name}.jpg'), quality=90)
         mask = Image.fromarray(np.round(self.to_image(self.mask * 255, 4)).astype(np.uint8), 'RGBA')
-        mask.resize((self.resolution // 2, self.resolution // 2), Image.LANCZOS).save(os.path.join(FOLDER, f'{self.name}_mask.tga'))
+        # 03.12.2026: каждый канал отдельно - resize в режиме RGBA домножает цвет на альфу (у маски
+        # альфа - свечение, почти везде 0), и металл, блеск и стекло во всех масках были нулями
+        half = (self.resolution // 2, self.resolution // 2)
+        mask = Image.merge('RGBA', [band.resize(half, Image.LANCZOS) for band in mask.split()])
+        mask.save(os.path.join(FOLDER, f'{self.name}_mask.tga'))
 
     def write_bump(self):
         """<id>_bump.tga: наклоны рельефа по осям атласа (r - вдоль u, g - вдоль v; 128 - ровно,

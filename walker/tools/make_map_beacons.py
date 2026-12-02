@@ -37,6 +37,7 @@ BARRIER = None                  # светящаяся стена по краю 
 AMBIENT = 10                    # рассеянный свет q3map (worldspawn ambient)
 SUN_SHADOW = None               # яркость в тенях от построек и роботов (рендерер), None - 0.6
 TERRAIN_SAMPLE = None           # шаг карты освещения рельефа, None - 16 (q3map)
+EXTRA_SHADERS = ''              # 02.12.2026: шейдеры карты сверх общих (небо «Стройки»)
 
 isl.MAP_NAME = MAP
 isl.TERRAIN_SHADER = TERRAIN
@@ -272,7 +273,7 @@ def main():
     sample = f'\tq3map_lightmapsamplesize {TERRAIN_SAMPLE}\n' if TERRAIN_SAMPLE else ''
     text += TERRAIN_SHADER_TEXT.format(terrain=TERRAIN, colormap=COLORMAP, sx=1.0 / (2 * HALF), sy=-1.0 / (2 * HALF),
                                        detail=1.0 / isl.DETAIL_TILE, sample=sample)
-    text += isl.lightmapped_shaders() + isl.vertex_lit_shaders()
+    text += isl.lightmapped_shaders() + isl.vertex_lit_shaders() + EXTRA_SHADERS
     text = isl.mark_no_sun_shadow(text)
     counts = props.write_casters(os.path.join(isl.DATA, 'maps', MAP + '.casters'))
     print('shadow casters (both, simple only, full only):', counts)

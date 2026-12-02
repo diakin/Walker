@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Поза человека: углы суставов</title>
+<style>
+/* VOICE: рабочий инструмент для согласования поз, спокойный, без украшений
+   IDEA: манекен художника на подставке - фигура слева, винты суставов справа
+   PICTURE: сама фигура на холсте, крутится и тянется за кисть или стопу
+   COLOUR and TYPE: светлый серый фон, графит, зелень для целей, красный для пересечений; системный шрифт
+   LAYOUT: панель кнопок сверху, холст и ползунки рядом, ниже 900 px - друг под другом */
+:root{color-scheme:light dark;--bg:light-dark(#f6f6f4,#16181b);--ink:light-dark(#1d1f22,#e7e7e5);--muted:light-dark(#62666c,#a2a6ac);--line:light-dark(#d8dad6,#30343a);--btn:light-dark(#ffffff,#1f2226);--accent:light-dark(#2e8b57,#5cc08a);--warn:light-dark(#c0392b,#ff7b6b);--com:light-dark(#8e44ad,#c39bd3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+header{padding:16px max(3vw,14px) 4px}
+h1{font-size:clamp(22px,3vw,30px);line-height:1.1;margin:0 0 4px;font-weight:600}
+header p{margin:0;color:var(--muted);max-width:80ch}
+.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px max(3vw,14px)}
+.bar .label{color:var(--muted);font-size:13px;margin:0 2px 0 8px}
+button,select{font:inherit;font-size:14px;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--btn);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:12px;padding:0 max(3vw,14px) 24px}
+.fig{position:relative;height:min(80vh,900px);min-height:440px;border:1px solid var(--line);border-radius:10px;overflow:hidden;touch-action:none;cursor:grab}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.status{font-size:13px;color:var(--muted);padding:6px 2px;min-height:40px}
+.status b{color:var(--warn);font-weight:600}
+.panel{border:1px solid var(--line);border-radius:10px;max-height:min(80vh,900px);overflow-y:auto;padding:8px 10px}
+.io{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+textarea{width:100%;min-height:70px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;border:1px solid var(--line);border-radius:8px;background:var(--btn);color:var(--ink);padding:6px}
+details{border-top:1px solid var(--line);padding:4px 0}
+summary{cursor:pointer;padding:6px 0;font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:2px 8px;align-items:center;margin:2px 0 8px}
+.row label{font-size:13px;color:var(--muted);grid-column:1/3}
+.row input[type=range]{width:100%;accent-color:var(--accent);height:24px}
+.row input[type=number]{width:54px;font:13px system-ui;border:1px solid var(--line);border-radius:6px;background:var(--btn);color:var(--ink);padding:3px 4px;text-align:right}
+.row.limit label{color:var(--warn)}
+.note{font-size:12px;color:var(--muted);margin:8px 0 2px}
+@media(max-width:900px){.work{grid-template-columns:minmax(0,1fr)}.panel{max-height:none}.fig{height:min(70vh,135vw)}}
+</style>
+</head>
+<body>
+<header>
+<h1>Поза человека: углы суставов</h1>
+<p>Кинематическая модель: 21 сегмент, углы в пределах суставов. Двигайте ползунки или тяните кисть либо стопу прямо на фигуре (выберите, что тянуть); фигура крутится мышью и пальцем, колесо — приблизить.</p>
+</header>
+<div class="bar" id="bar">
+<span class="label">Поза</span><select id="preset" aria-label="Готовая поза"></select>
+<span class="label">Вид</span>
+<button data-view="front">Спереди</button><button data-view="side">Сбоку</button><button data-view="back">Сзади</button><button data-view="top">Сверху</button><button data-view="quarter" aria-pressed="true">В три четверти</button>
+<span class="label">Тянуть</span>
+<button data-drag="none" aria-pressed="true">Ничего</button><button data-drag="wrist_l">Кисть Л</button><button data-drag="wrist_r">Кисть П</button><button data-drag="ankle_l">Стопа Л</button><button data-drag="ankle_r">Стопа П</button>
+<span class="label">Показать</span>
+<button data-mode="solid" aria-pressed="true">Объём</button><button data-mode="wire">Проволока</button>
+<button data-toggle="racket" aria-pressed="true">Ракетка</button><button data-toggle="bones" aria-pressed="false">Скелет</button><button data-toggle="com" aria-pressed="true">Центр масс</button><button data-toggle="hits" aria-pressed="true">Пересечения</button>
+</div>
+<div class="work">
+<div>
+<div class="fig" id="fig"><canvas id="cv"></canvas></div>
+<div class="status" id="status"></div>
+</div>
+<div class="panel" id="panel">
+<div class="io"><button id="copy">Копировать позу</button><button id="apply">Применить из поля</button><button id="reset">Сбросить</button></div>
+<textarea id="poseText" spellcheck="false" aria-label="Поза: углы в градусах"></textarea>
+<p class="note">Поза — углы в градусах; не указанные равны нулю. Сдвиг таза — в сантиметрах (рост 180 см). Подъём ключицы считается по подъёму руки, если не задан.</p>
+<div id="sliders"></div>
+</div>
+</div>
+<script>
+{
+const DATA = /*DATA*/null;
+/*CORE-START*/
+const H = DATA.height;
+const DOFS = DATA.dofs, LIMITS = {}, DOFS_OF = {}, JOINTS_OF = {};
+for (const dof of DOFS) { LIMITS[dof.key] = [dof.low, dof.high]; (DOFS_OF[dof.joint] = DOFS_OF[dof.joint] || []).push(dof); }
+for (const joint of DATA.joints) (JOINTS_OF[joint.child] = JOINTS_OF[joint.child] || []).push(joint.name);
+const SEGMENT_OF = {}; for (const [name, parent, origin] of DATA.segments) SEGMENT_OF[name] = {parent, origin};
+const SHIFT = ['pelvis.x', 'pelvis.y', 'pelvis.z'];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]], sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = a => Math.hypot(a[0], a[1], a[2]), unit = a => mul(a, 1 / (norm(a) || 1));
+const matVec = (m, v) => [m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]];
+const matMul = (a, b) => a.map(row => [0, 1, 2].map(column => row[0] * b[0][column] + row[1] * b[1][column] + row[2] * b[2][column]));
+const column = (m, index) => [m[0][index], m[1][index], m[2][index]];
+const IDENTITY = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+function axisRotation(axis, degrees) {
+  const angle = degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
+  if (axis === 'x') return [[1, 0, 0], [0, c, -s], [0, s, c]];
+  if (axis === 'y') return [[c, 0, s], [0, 1, 0], [-s, 0, c]];
+  return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+}
+function jointRotation(joint, pose) {
+  let rotation = IDENTITY;
+  for (const dof of DOFS_OF[joint]) rotation = matMul(rotation, axisRotation(dof.axis, dof.sign * (pose[dof.key] || 0)));
+  return rotation;
+}
+function withRhythm(pose) {
+  const result = Object.assign({}, pose);
+  for (const side of ['l', 'r']) {
+    const key = `clavicle_${side}.elevation`;
+    if (key in pose) continue;
+    const arm = matVec(jointRotation(`shoulder_${side}`, pose), [0, 0, -1]);
+    const elevation = Math.acos(Math.max(-1, Math.min(1, -arm[2]))) * 180 / Math.PI;
+    result[key] = Math.min(LIMITS[key][1], DATA.rhythm.factor * Math.max(0, elevation - DATA.rhythm.start));
+  }
+  return result;
+}
+function forward(input) {
+  const pose = withRhythm(input || {});
+  let rootRotation = IDENTITY;
+  for (const root of DATA.root) rootRotation = matMul(rootRotation, axisRotation(root.axis, root.sign * (pose[root.key] || 0)));
+  const shift = SHIFT.map(key => pose[key] || 0);
+  const points = DATA.points, frames = {};
+  for (const [segment, parent, origin] of DATA.segments) {
+    const originZero = points[origin][1];
+    if (parent === null) { frames[segment] = {R: rootRotation, o: add(originZero, shift)}; continue; }
+    const parentFrame = frames[parent], parentZero = points[SEGMENT_OF[parent].origin][1];
+    let rotation = segment.startsWith('upper_arm_') ? frames.thorax.R : parentFrame.R;
+    for (const joint of JOINTS_OF[segment] || []) rotation = matMul(rotation, jointRotation(joint, pose));
+    frames[segment] = {R: rotation, o: add(parentFrame.o, matVec(parentFrame.R, sub(originZero, parentZero)))};
+  }
+  const world = {};
+  for (const name in points) {
+    const [segment, position] = points[name], frame = frames[segment];
+    world[name] = add(frame.o, matVec(frame.R, sub(position, points[SEGMENT_OF[segment].origin][1])));
+  }
+  return {frames, world, pose};
+}
+function centreOfMass(world) {
+  let total = 0, sum = [0, 0, 0];
+  const trunk = {pelvis: ['pelvis', 'lumbar'], abdomen: ['lumbar', 'thoracic'], thorax: ['thoracic', 'neck'], head: ['head', 'vertex']};
+  for (const name in trunk) { sum = add(sum, mul(add(world[trunk[name][0]], world[trunk[name][1]]), DATA.mass[name] / 2)); total += DATA.mass[name]; }
+  for (const side of ['l', 'r']) for (const name in DATA.centre) {
+    const [first, second, share] = DATA.centre[name], start = world[`${first}_${side}`];
+    sum = add(sum, mul(add(start, mul(sub(world[`${second}_${side}`], start), share)), DATA.mass[name])); total += DATA.mass[name];
+  }
+  return mul(sum, 1 / total);
+}
+function supportCentre(world) {
+  return mul(['heel_l', 'toe_tip_l', 'heel_r', 'toe_tip_r'].reduce((sum, name) => add(sum, world[name]), [0, 0, 0]), 0.25);
+}
+function capsuleEnds(capsule, frames, world) {
+  const frame = frames[capsule.segment], jointZero = DATA.points[SEGMENT_OF[capsule.segment].origin][1];
+  return capsule.ends.map(spec => typeof spec === 'string' ? world[spec] : add(frame.o, matVec(frame.R, sub(spec, jointZero))));
+}
+function closestDistance(startA, endA, startB, endB) {
+  const directionA = sub(endA, startA), directionB = sub(endB, startB), between = sub(startA, startB);
+  const lengthA = dot(directionA, directionA), lengthB = dot(directionB, directionB);
+  const mixed = dot(directionA, directionB), alongA = dot(directionA, between), alongB = dot(directionB, between);
+  const clamp = value => Math.max(0, Math.min(1, value)), denominator = lengthA * lengthB - mixed * mixed;
+  let shareA = denominator > 1e-12 && lengthA > 1e-12 ? clamp((mixed * alongB - lengthB * alongA) / denominator) : 0;
+  const shareB = lengthB > 1e-12 ? clamp((mixed * shareA + alongB) / lengthB) : 0;
+  if (lengthA > 1e-12) shareA = clamp((mixed * shareB - alongA) / lengthA);
+  return norm(sub(add(startA, mul(directionA, shareA)), add(startB, mul(directionB, shareB))));
+}
+function collisions(frames, world) {
+  const found = [];
+  for (const [first, second] of DATA.pairs) {
+    const capsuleA = DATA.capsules[first], capsuleB = DATA.capsules[second];
+    const [startA, endA] = capsuleEnds(capsuleA, frames, world), [startB, endB] = capsuleEnds(capsuleB, frames, world);
+    const depth = capsuleA.radius + capsuleB.radius - closestDistance(startA, endA, startB, endB);
+    if (depth > DATA.tolerance) found.push([capsuleA, capsuleB, depth]);
+  }
+  return found;
+}
+// обратная кинематика: цели {point, at} и {segment, axis, direction}; как inverse() в Python
+const ANGLE_WEIGHT = 0.15, REST_WEIGHT = 0.02, ANGLE_STEP = 8, BENT_START = 10;
+function residual(targets, state) {
+  const values = [];
+  for (const target of targets) {
+    if (target.point) values.push(...mul(sub(target.at, state.world[target.point]), 1 / H));
+    else {
+      const current = unit(matVec(state.frames[target.segment].R, target.axis));
+      values.push(...mul(sub(unit(target.direction), current), ANGLE_WEIGHT));
+    }
+  }
+  return values;
+}
+function solveLinear(matrix, vector) {
+  const size = vector.length, a = matrix.map((row, index) => row.concat([vector[index]]));
+  for (let pivot = 0; pivot < size; pivot++) {
+    let best = pivot;
+    for (let row = pivot + 1; row < size; row++) if (Math.abs(a[row][pivot]) > Math.abs(a[best][pivot])) best = row;
+    [a[pivot], a[best]] = [a[best], a[pivot]];
+    for (let row = 0; row < size; row++) if (row !== pivot) {
+      const factor = a[row][pivot] / a[pivot][pivot];
+      for (let index = pivot; index <= size; index++) a[row][index] -= factor * a[pivot][index];
+    }
+  }
+  return a.map((row, index) => row[size] / row[index]);
+}
+function inverse(targets, start, keys, iterations, rest) {
+  const pose = Object.assign({}, start);
+  for (const key of keys) if ((key.startsWith('knee_') || key.startsWith('elbow_')) && (pose[key] || 0) < BENT_START) pose[key] = BENT_START;
+  let best = Object.assign({}, pose), bestNorm = Infinity;
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    const error = residual(targets, forward(pose)), size = Math.hypot(...error);
+    if (size < bestNorm) { bestNorm = size; best = Object.assign({}, pose); }
+    if (size < 0.0008) break;
+    const columns = keys.map(key => {
+      const moved = Object.assign({}, pose); moved[key] = (pose[key] || 0) + 0.5;
+      const movedError = residual(targets, forward(moved));
+      return error.map((value, index) => (value - movedError[index]) / (0.5 * Math.PI / 180));
+    });
+    const rows = error.length, restRows = keys.map(key => REST_WEIGHT * ((rest[key] || 0) - (pose[key] || 0)) * Math.PI / 180);
+    const fullError = error.concat(restRows);
+    const jacobian = [];
+    for (let row = 0; row < rows; row++) jacobian.push(columns.map(columnValues => columnValues[row]));
+    keys.forEach((key, index) => jacobian.push(keys.map((other, otherIndex) => otherIndex === index ? REST_WEIGHT : 0)));
+    const gradient = keys.map((key, index) => jacobian.reduce((sum, row, rowIndex) => sum + row[index] * fullError[rowIndex], 0));
+    const active = keys.map((key, index) => index).filter(index => {
+      const [low, high] = LIMITS[keys[index]], value = pose[keys[index]] || 0;
+      return !((value <= low + 1e-6 && gradient[index] < 0) || (value >= high - 1e-6 && gradient[index] > 0));
+    });
+    if (!active.length) break;
+    const sub2 = jacobian.map(row => active.map(index => row[index]));
+    const product = sub2.map(rowA => sub2.map(rowB => rowA.reduce((sum, value, index) => sum + value * rowB[index], 0)));
+    product.forEach((row, index) => { row[index] += 0.03 * 0.03; });
+    const solved = solveLinear(product, fullError);
+    active.forEach((index, activeIndex) => {
+      const step = sub2.reduce((sum, row, rowIndex) => sum + row[activeIndex] * solved[rowIndex], 0) * 180 / Math.PI;
+      const key = keys[index], [low, high] = LIMITS[key];
+      pose[key] = Math.max(low, Math.min(high, (pose[key] || 0) + Math.max(-ANGLE_STEP, Math.min(ANGLE_STEP, step))));
+    });
+  }
+  return best;
+}
+/*CORE-END*/
+
+// ---------------------------------------------------------------- тело простыми формами
+const COLOURS = {torso: [40, 80, 150], head: [190, 40, 40], arm_ball: [60, 120, 40], arm_racket: [200, 110, 0], legs: [90, 70, 150], shoes: [70, 70, 70]};
+function perpendicular(direction) {
+  const helper = Math.abs(direction[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const first = unit(cross(direction, helper));
+  return [first, cross(direction, first)];
+}
+function Model() { this.quads = []; }
+Model.prototype.band = function (rings, group, segment, closed = true) {
+  for (let ring = 0; ring + 1 < rings.length; ring++) {
+    const first = rings[ring], second = rings[ring + 1], count = first.length;
+    for (let index = 0; index < (closed ? count : count - 1); index++) {
+      const next = (index + 1) % count;
+      this.quads.push({points: [first[index], first[next], second[next], second[index]], group, segment});
+    }
+  }
+};
+Model.prototype.tube = function (points, radii, group, segment, sides = 10, steps = 3) {
+  const rings = [];
+  for (let index = 0; index + 1 < points.length; index++) {
+    const start = points[index], end = points[index + 1], [sideA, sideB] = perpendicular(unit(sub(end, start)));
+    for (let step = 0; step <= steps; step++) {
+      if (index > 0 && step === 0) continue;
+      const share = step / steps, center = add(start, mul(sub(end, start), share)), radius = radii[index] + (radii[index + 1] - radii[index]) * share;
+      const ring = [];
+      for (let side = 0; side < sides; side++) {
+        const angle = 2 * Math.PI * side / sides;
+        ring.push(add(center, mul(add(mul(sideA, Math.cos(angle)), mul(sideB, Math.sin(angle))), radius)));
+      }
+      rings.push(ring);
+    }
+  }
+  this.band(rings, group, segment);
+};
+Model.prototype.ellipsoid = function (center, axes, radii, group, segment, latitudes = 8, longitudes = 12) {
+  const rings = [];
+  for (let level = 0; level <= latitudes; level++) {
+    const latitude = -Math.PI / 2 + Math.PI * level / latitudes, ring = [];
+    for (let index = 0; index < longitudes; index++) {
+      const longitude = 2 * Math.PI * index / longitudes;
+      ring.push(add(add(add(center, mul(axes[0], radii[0] * Math.cos(latitude) * Math.cos(longitude))), mul(axes[1], radii[1] * Math.cos(latitude) * Math.sin(longitude))), mul(axes[2], radii[2] * Math.sin(latitude))));
+    }
+    rings.push(ring);
+  }
+  this.band(rings, group, segment);
+};
+Model.prototype.block = function (start, end, up, width, height, group, segment, taper = 1) {
+  const along = unit(sub(end, start)), side = unit(cross(up, along)), top = cross(along, side), corners = [];
+  for (const [center, scale] of [[start, 1], [end, taper]]) {
+    corners.push([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => add(add(center, mul(side, sx * width * scale / 2)), mul(top, sz * height * scale / 2))));
+  }
+  this.band(corners, group, segment);
+  this.quads.push({points: corners[0].slice().reverse(), group, segment}, {points: corners[1], group, segment});
+};
+Model.prototype.loft = function (sections, group, segment, sides = 16) {
+  const rings = sections.map(([center, lateral, forwardAxis, halfWidth, halfDepth]) => {
+    const ring = [];
+    for (let index = 0; index < sides; index++) {
+      const angle = 2 * Math.PI * index / sides, c = Math.cos(angle), s = Math.sin(angle);
+      ring.push(add(add(center, mul(lateral, halfWidth * Math.sign(c) * Math.abs(c) ** 0.7)), mul(forwardAxis, halfDepth * Math.sign(s) * Math.abs(s) ** 0.8)));
+    }
+    return ring;
+  });
+  this.band(rings, group, segment);
+  for (const ring of [rings[0].slice().reverse(), rings[rings.length - 1]]) {
+    const middle = mul(ring.reduce((sum, point) => add(sum, point), [0, 0, 0]), 1 / ring.length);
+    for (let index = 0; index < ring.length; index++) this.quads.push({points: [middle, ring[index], ring[(index + 1) % ring.length], middle], group, segment});
+  }
+};
+function bodyModel(frames, world) {
+  const model = new Model(), scale = H, local = (frame, vector) => matVec(frame.R, vector);
+  const sections = [['pelvis', 'pelvis', -0.045, 0.085, 0.060], ['pelvis', 'pelvis', 0.010, 0.095, 0.062], ['abdomen', 'lumbar', 0.020, 0.078, 0.055],
+    ['thorax', 'thoracic', 0.000, 0.084, 0.060], ['thorax', 'thoracic', 0.070, 0.092, 0.064], ['thorax', 'thoracic', 0.130, 0.098, 0.058], ['thorax', 'thoracic', 0.170, 0.050, 0.040]]
+    .map(([segment, point, lift, halfWidth, halfDepth]) => {
+      const frame = frames[segment];
+      return [add(world[point], mul(local(frame, [segment !== 'pelvis' ? 0.022 : 0, 0, lift]), scale)), local(frame, [0, 1, 0]), local(frame, [1, 0, 0]), halfWidth * scale, halfDepth * scale];
+    });
+  model.loft(sections, 'torso', 'thorax');
+  model.tube([add(world.neck, mul(local(frames.neck, [0.02, 0, 0]), scale)), add(world.head, mul(local(frames.neck, [0.01, 0, 0]), scale))], [0.028 * scale, 0.026 * scale], 'head', 'neck');
+  const head = frames.head;
+  model.ellipsoid(add(world.vertex, mul(local(head, [0.012, 0, -0.068]), scale)), [column(head.R, 0), column(head.R, 1), column(head.R, 2)], [0.055 * scale, 0.043 * scale, 0.068 * scale], 'head', 'head');
+  model.block(add(world.eyes, mul(local(head, [0, 0, -0.025]), scale)), add(world.eyes, mul(local(head, [0.022, 0, -0.03]), scale)), column(head.R, 2), 0.012 * scale, 0.022 * scale, 'head', 'head', 0.6);
+  for (const side of ['l', 'r']) {
+    const arm = side === 'l' ? 'arm_ball' : 'arm_racket', point = name => world[`${name}_${side}`], frame = name => frames[`${name}_${side}`];
+    model.tube([point('clavicle'), point('shoulder')], [0.012 * scale, 0.014 * scale], 'torso', 'thorax', 8, 2);
+    const upper = frame('upper_arm').R;
+    model.ellipsoid(point('shoulder'), [column(upper, 0), column(upper, 1), column(upper, 2)], [0.03 * scale, 0.03 * scale, 0.03 * scale], arm, `upper_arm_${side}`, 6, 10);
+    model.tube([point('shoulder'), point('elbow')], [0.026 * scale, 0.019 * scale], arm, `upper_arm_${side}`);
+    model.tube([point('elbow'), point('wrist')], [0.019 * scale, 0.013 * scale], arm, `forearm_${side}`);
+    model.block(point('wrist'), point('fingertip'), local(frame('hand'), [1, 0, 0]), 0.045 * scale, 0.016 * scale, arm, `hand_${side}`, 0.8);
+    model.tube([point('hip'), point('knee')], [0.046 * scale, 0.030 * scale], 'legs', `thigh_${side}`);
+    model.tube([point('knee'), point('ankle')], [0.030 * scale, 0.016 * scale], 'legs', `shank_${side}`);
+    let up = local(frame('foot'), [0, 0, 1]);
+    model.block(add(point('heel'), mul(up, 0.018 * scale)), add(point('toes'), mul(up, 0.016 * scale)), up, DATA.foot_breadth, 0.04 * scale, 'shoes', `foot_${side}`, 0.9);
+    up = local(frame('toes'), [0, 0, 1]);
+    model.block(add(point('toes'), mul(up, 0.010 * scale)), add(point('toe_tip'), mul(up, 0.008 * scale)), up, DATA.foot_breadth * 0.9, 0.02 * scale, 'shoes', `foot_${side}`, 0.7);
+  }
+  return model;
+}
+
+// ---------------------------------------------------------------- состояние, вид, рисунок
+const fig = document.getElementById('fig'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const statusLine = document.getElementById('status'), poseText = document.getElementById('poseText');
+const probe = document.createElement('span'); probe.style.display = 'none'; document.body.append(probe);
+const VIEWS = {front: [0, 6], side: [90, 6], back: [180, 6], top: [0, 89], quarter: [35, 14]};
+const view = {yaw: 35, pitch: 14, distance: 430, mode: 'solid', bones: false, com: true, hits: true, racket: true, drag: 'none'};
+const TARGET = [0, 0, 100];
+let pose = {}, state = null, width = 0, height = 0, ratio = 1;
+const LIGHT = unit([0.5, -0.4, 0.8]);
+function camera() {
+  const yaw = view.yaw * Math.PI / 180, pitch = view.pitch * Math.PI / 180;
+  const back = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)];
+  let right = [-back[1], back[0], 0];
+  right = norm(right) < 1e-4 ? [-Math.sin(yaw), Math.cos(yaw), 0] : unit(right);
+  const up = cross(back, right), focal = Math.min(width * 1.3, height) * 1.6;
+  return {back, right, up, focal, project(point) {
+    const relative = sub(point, TARGET), depth = dot(relative, back), factor = focal / (view.distance - depth);
+    return [width / 2 + dot(relative, right) * factor, height / 2 - dot(relative, up) * factor, depth, factor];
+  }};
+}
+// цвет из переменной CSS: light-dark() холст не понимает - через вычисленный цвет скрытого элемента
+function colour(name) { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }
+function draw() {
+  if (!state) return;
+  const cam = camera(), {frames, world} = state;
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.lineWidth = 1; ctx.strokeStyle = colour('--line');
+  for (let value = -100; value <= 100; value += 20) for (const [start, end] of [[[value, -100, 0], [value, 100, 0]], [[-100, value, 0], [100, value, 0]]]) {
+    const first = cam.project(start), second = cam.project(end);
+    ctx.beginPath(); ctx.moveTo(first[0], first[1]); ctx.lineTo(second[0], second[1]); ctx.stroke();
+  }
+  const arrowA = cam.project([60, 0, 0]), arrowB = cam.project([100, 0, 0]);
+  ctx.strokeStyle = colour('--accent'); ctx.fillStyle = colour('--accent'); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(arrowA[0], arrowA[1]); ctx.lineTo(arrowB[0], arrowB[1]); ctx.stroke();
+  ctx.font = '12px system-ui, sans-serif'; ctx.fillText('вперёд (x)', arrowB[0] + 4, arrowB[1]);
+  const hit = new Set();
+  if (view.hits) for (const [first, second] of state.hits) { hit.add(first.segment); hit.add(second.segment); }
+  const items = bodyModel(frames, world).quads.map(quad => ({quad, screen: quad.points.map(cam.project)}));
+  for (const item of items) item.depth = (item.screen[0][2] + item.screen[1][2] + item.screen[2][2] + item.screen[3][2]) / 4;
+  items.sort((first, second) => first.depth - second.depth);
+  for (const {quad, screen} of items) {
+    const base = hit.has(quad.segment) ? [200, 40, 40] : COLOURS[quad.group];
+    ctx.beginPath(); ctx.moveTo(screen[0][0], screen[0][1]);
+    for (let index = 1; index < 4; index++) ctx.lineTo(screen[index][0], screen[index][1]);
+    ctx.closePath();
+    if (view.mode === 'solid') {
+      const [a, b, c, d] = quad.points;
+      let normal = unit(cross(sub(c, a), sub(d, b)));
+      if (dot(normal, cam.back) < 0) normal = mul(normal, -1);
+      const light = 0.45 + 0.55 * Math.max(0, dot(normal, LIGHT));
+      ctx.fillStyle = `rgb(${base.map(value => Math.round(Math.min(255, (value * 0.55 + 150) * light))).join(',')})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${base.join(',')},0.5)`; ctx.lineWidth = 0.5; ctx.stroke();
+    } else { ctx.strokeStyle = `rgba(${base.join(',')},0.75)`; ctx.lineWidth = 0.6; ctx.stroke(); }
+  }
+  if (view.racket) {
+    // ракетка в кулаке правой руки: ручка по оси кисти x (к большому пальцу), струны по ладони
+    const hand = frames.hand_r.R, along = column(hand, 0), face = column(hand, 1), across = cross(face, along), R = DATA.racket;
+    const fist = add(world.wrist_r, mul(sub(world.fingertip_r, world.wrist_r), R.grip));
+    const butt = sub(fist, mul(along, R.butt)), tip = add(butt, mul(along, R.length)), throat = sub(tip, mul(along, R.head));
+    const centre = sub(tip, mul(along, R.head / 2));
+    const stroke = (points, width) => { ctx.lineWidth = width; ctx.beginPath(); points.map(cam.project).forEach((point, index) => index ? ctx.lineTo(point[0], point[1]) : ctx.moveTo(point[0], point[1])); ctx.stroke(); };
+    ctx.strokeStyle = colour('--ink');
+    stroke([butt, throat], 3);
+    const rim = [];
+    for (let index = 0; index <= 48; index++) { const angle = 2 * Math.PI * index / 48; rim.push(add(add(centre, mul(along, Math.cos(angle) * R.head / 2)), mul(across, Math.sin(angle) * R.head_width / 2))); }
+    stroke(rim, 2.4);
+    ctx.strokeStyle = colour('--muted');
+    for (let share = -0.8; share <= 0.81; share += 0.2) {
+      const reach = Math.sqrt(1 - share * share);
+      stroke([add(add(centre, mul(across, share * R.head_width / 2)), mul(along, reach * R.head / 2 * 0.95)), add(add(centre, mul(across, share * R.head_width / 2)), mul(along, -reach * R.head / 2 * 0.95))], 0.6);
+      stroke([add(add(centre, mul(along, share * R.head / 2)), mul(across, reach * R.head_width / 2 * 0.95)), add(add(centre, mul(along, share * R.head / 2)), mul(across, -reach * R.head_width / 2 * 0.95))], 0.6);
+    }
+  }
+  if (view.bones) {
+    ctx.strokeStyle = colour('--ink'); ctx.lineWidth = 1.8;
+    for (const [first, second] of DATA.bones) { const a = cam.project(world[first]), b = cam.project(world[second]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  }
+  if (view.com) {
+    const centre = centreOfMass(world), top = cam.project(centre), bottom = cam.project([centre[0], centre[1], 0]), support = cam.project(supportCentre(world));
+    ctx.strokeStyle = colour('--com'); ctx.fillStyle = colour('--com'); ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(bottom[0], bottom[1]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(top[0], top[1], 5, 0, 2 * Math.PI); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(support[0] - 6, support[1] - 6); ctx.lineTo(support[0] + 6, support[1] + 6); ctx.moveTo(support[0] + 6, support[1] - 6); ctx.lineTo(support[0] - 6, support[1] + 6); ctx.stroke();
+  }
+  if (view.drag !== 'none') {
+    const handle = cam.project(dragTarget || world[view.drag]);
+    ctx.strokeStyle = colour('--accent'); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(handle[0], handle[1], 14, 0, 2 * Math.PI); ctx.stroke();
+  }
+}
+let queued = false;
+function request() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; draw(); }); } }
+function update(syncSliders = true) {
+  state = forward(pose);
+  state.hits = collisions(state.frames, state.world);
+  if (syncSliders) for (const dof of SLIDER_DOFS) setRow(dof.key);
+  poseText.value = JSON.stringify(compact(pose));
+  const centre = centreOfMass(state.world), support = supportCentre(state.world);
+  const offset = Math.hypot(centre[0] - support[0], centre[1] - support[1]);
+  const limited = DOFS.filter(dof => { const value = pose[dof.key] || 0; return value <= dof.low + 0.05 || value >= dof.high - 0.05; }).length;
+  const hits = state.hits.map(([first, second, depth]) => `${first.name} – ${second.name} (${depth.toFixed(1)} см)`);
+  statusLine.innerHTML = '';
+  const parts = [`центр масс от середины опоры: ${offset.toFixed(1)} см`, `степеней на пределе: ${limited}`];
+  statusLine.append(parts.join(' · '));
+  if (hits.length) { statusLine.append(' · '); const bold = document.createElement('b'); bold.textContent = 'пересечения: ' + hits.join(', '); statusLine.append(bold); }
+  request();
+}
+function compact(source) {
+  const result = {};
+  for (const key in source) if (Math.abs(source[key]) > 0.05) result[key] = Math.round(source[key] * 10) / 10;
+  return result;
+}
+
+// ---------------------------------------------------------------- ползунки
+const SLIDER_DOFS = DATA.root.map(root => ({key: root.key, low: -60, high: 60, label: root.label, joint: 'pelvis'}))
+  .concat([{key: 'pelvis.x', low: -80, high: 80, label: 'сдвиг вперёд, см', joint: 'pelvis'}, {key: 'pelvis.y', low: -80, high: 80, label: 'сдвиг влево, см', joint: 'pelvis'},
+           {key: 'pelvis.z', low: -90, high: 30, label: 'сдвиг вверх, см', joint: 'pelvis'}])
+  .concat(DOFS);
+const rows = {};
+function setRow(key) {
+  const row = rows[key]; if (!row) return;
+  const value = pose[key] || 0;
+  row.range.value = value; row.number.value = Math.round(value * 10) / 10;
+  row.element.classList.toggle('limit', key in LIMITS && (value <= LIMITS[key][0] + 0.05 || value >= LIMITS[key][1] - 0.05));
+}
+{
+  const container = document.getElementById('sliders'), groups = {pelvis: 'Таз (положение и поворот всей фигуры)'};
+  for (const joint of DATA.joints) groups[joint.name] = joint.label;
+  const order = ['pelvis'].concat(DATA.joints.map(joint => joint.name));
+  for (const joint of order) {
+    const dofs = SLIDER_DOFS.filter(dof => dof.joint === joint);
+    if (!dofs.length) continue;
+    const details = document.createElement('details'), summary = document.createElement('summary');
+    summary.textContent = groups[joint]; details.append(summary);
+    if (['shoulder_r', 'elbow_r', 'hip_l', 'knee_l'].includes(joint)) details.open = true;
+    for (const dof of dofs) {
+      const element = document.createElement('div'), label = document.createElement('label'), range = document.createElement('input'), number = document.createElement('input');
+      element.className = 'row';
+      const id = 'dof-' + dof.key.replace('.', '-');
+      label.htmlFor = id; label.textContent = `${dof.label} (${dof.low}…${dof.high})`;
+      Object.assign(range, {type: 'range', min: dof.low, max: dof.high, step: 0.5, id});
+      Object.assign(number, {type: 'number', min: dof.low, max: dof.high, step: 1});
+      number.setAttribute('aria-label', dof.label);
+      const change = value => { pose[dof.key] = Math.max(dof.low, Math.min(dof.high, Number(value) || 0)); update(false); setRow(dof.key); };
+      range.addEventListener('input', () => change(range.value));
+      number.addEventListener('change', () => change(number.value));
+      element.append(label, range, number); details.append(element);
+      rows[dof.key] = {element, range, number};
+    }
+    container.append(details);
+  }
+}
+
+// ---------------------------------------------------------------- готовые позы, кнопки, ввод
+const presetSelect = document.getElementById('preset');
+for (const name in DATA.presets) { const option = document.createElement('option'); option.value = name; option.textContent = name; presetSelect.append(option); }
+const START = Object.keys(DATA.presets).find(name => name.includes('трофея')) || 'Нулевая';
+presetSelect.value = START;
+presetSelect.addEventListener('change', () => { pose = Object.assign({}, DATA.presets[presetSelect.value]); update(); });
+function press(selector, active) { for (const button of document.querySelectorAll(selector)) button.setAttribute('aria-pressed', String(button === active)); }
+document.getElementById('bar').addEventListener('click', event => {
+  const button = event.target.closest('button'); if (!button) return;
+  if (button.dataset.view) { [view.yaw, view.pitch] = VIEWS[button.dataset.view]; press('[data-view]', button); }
+  else if (button.dataset.mode) { view.mode = button.dataset.mode; press('[data-mode]', button); }
+  else if (button.dataset.toggle) { const key = button.dataset.toggle; view[key] = !view[key]; button.setAttribute('aria-pressed', String(view[key])); }
+  else if (button.dataset.drag) { view.drag = button.dataset.drag; press('[data-drag]', button); }
+  request();
+});
+document.getElementById('reset').addEventListener('click', () => { pose = {}; presetSelect.value = 'Нулевая'; update(); });
+document.getElementById('copy').addEventListener('click', async () => {
+  const text = JSON.stringify(compact(pose));
+  try { await navigator.clipboard.writeText(text); statusLine.textContent = 'поза скопирована'; }
+  catch (error) { poseText.focus(); poseText.select(); statusLine.textContent = 'не удалось скопировать автоматически: текст выделен в поле, скопируйте его'; }
+});
+document.getElementById('apply').addEventListener('click', () => {
+  try {
+    const parsed = JSON.parse(poseText.value), next = {};
+    for (const key in parsed) {
+      const value = Number(parsed[key]);
+      if (!Number.isFinite(value)) continue;
+      if (key in LIMITS) next[key] = Math.max(LIMITS[key][0], Math.min(LIMITS[key][1], value));
+      else if (key.startsWith('pelvis.')) next[key] = value;
+    }
+    pose = next; update();
+  } catch (error) { statusLine.textContent = 'в поле не JSON: ожидается {"shoulder_r.flexion": 90, ...}'; }
+});
+
+// ---------------------------------------------------------------- мышь и палец: вращение, приближение, перетаскивание
+const CHAINS = {wrist_l: ['shoulder_l', 'elbow_l'], wrist_r: ['shoulder_r', 'elbow_r'], ankle_l: ['hip_l', 'knee_l', 'ankle_l'], ankle_r: ['hip_r', 'knee_r', 'ankle_r']};
+let dragTarget = null, dragRest = null, dragTargets = null;
+const pointers = new Map();
+let pinch = 0;
+fig.addEventListener('pointerdown', event => {
+  fig.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId, [event.clientX, event.clientY]);
+  if (view.drag !== 'none' && pointers.size === 1 && state) {
+    const rect = fig.getBoundingClientRect(), handle = camera().project(state.world[view.drag]);
+    if (Math.hypot(event.clientX - rect.left - handle[0], event.clientY - rect.top - handle[1]) < 26) {
+      dragTarget = state.world[view.drag].slice(); dragRest = Object.assign({}, pose);
+      dragTargets = [{point: view.drag, at: dragTarget}];
+      if (view.drag.startsWith('ankle')) {
+        const side = view.drag.slice(-1), foot = state.frames[`foot_${side}`].R;
+        dragTargets.push({segment: `foot_${side}`, axis: [0, 0, 1], direction: column(foot, 2)}, {segment: `foot_${side}`, axis: [1, 0, 0], direction: column(foot, 0)});
+      }
+    }
+  }
+  fig.style.cursor = 'grabbing';
+});
+fig.addEventListener('pointermove', event => {
+  if (!pointers.has(event.pointerId)) return;
+  const previous = pointers.get(event.pointerId);
+  pointers.set(event.pointerId, [event.clientX, event.clientY]);
+  const dx = event.clientX - previous[0], dy = event.clientY - previous[1];
+  if (dragTarget) {
+    const cam = camera(), factor = cam.project(dragTarget)[3];
+    const moved = add(dragTarget, add(mul(cam.right, dx / factor), mul(cam.up, -dy / factor)));
+    dragTarget[0] = moved[0]; dragTarget[1] = moved[1]; dragTarget[2] = moved[2];
+    const keys = CHAINS[view.drag].flatMap(joint => DOFS_OF[joint].map(dof => dof.key));
+    pose = inverse(dragTargets, pose, keys, 12, dragRest);
+    update();
+    return;
+  }
+  if (pointers.size === 2) {
+    const [first, second] = [...pointers.values()], span = Math.hypot(first[0] - second[0], first[1] - second[1]);
+    if (pinch) view.distance = Math.min(1200, Math.max(200, view.distance * pinch / span));
+    pinch = span;
+  } else {
+    view.yaw -= dx * 0.45;
+    view.pitch = Math.min(89, Math.max(-15, view.pitch + dy * 0.35));
+    press('[data-view]', null);
+  }
+  request();
+});
+function release(event) { pointers.delete(event.pointerId); pinch = 0; dragTarget = null; dragTargets = null; fig.style.cursor = 'grab'; request(); }
+fig.addEventListener('pointerup', release);
+fig.addEventListener('pointercancel', release);
+fig.addEventListener('wheel', event => { event.preventDefault(); view.distance = Math.min(1200, Math.max(200, view.distance * Math.exp(event.deltaY * 0.001))); request(); }, {passive: false});
+
+const resizer = new ResizeObserver(() => {
+  ratio = window.devicePixelRatio || 1; width = fig.clientWidth; height = fig.clientHeight;
+  cv.width = Math.round(width * ratio); cv.height = Math.round(height * ratio); request();
+});
+resizer.observe(fig);
+new MutationObserver(request).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+pose = Object.assign({}, DATA.presets[START]);
+update();
+}
+</script>
+</body>
+</html>
