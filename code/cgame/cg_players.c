@@ -2845,6 +2845,100 @@ static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
 	}
 }
 
+/*
+===============
+CG_ShieldBubble
+
+WALKER (03.12.2026): a hit on the shield - a transparent bubble round the robot, the half
+sphere towards the shooter (pe.shieldHitDir). Additive polygons: faint in the middle,
+brighter to the edge, a flash where the shot came; it fades in SHIELD_BUBBLE_TIME.
+The size from the bounding box of the robot (entityState solid)
+===============
+*/
+#define	SHIELD_BUBBLE_TIME		400
+#define	BUBBLE_RINGS			8
+#define	BUBBLE_SEGMENTS			20
+
+static void CG_ShieldBubble( centity_t *cent ) {
+	polyVert_t	verts[BUBBLE_RINGS * BUBBLE_SEGMENTS * 4];
+	vec3_t		points[BUBBLE_RINGS + 1][BUBBLE_SEGMENTS];
+	float		bright[BUBBLE_RINGS + 1];
+	vec3_t		centre, toward, side, up;
+	float		radius, fade;
+	int			since = cg.time - cent->pe.shieldHitTime;
+	int			solid = cent->currentState.solid;
+	int			ring, step, corner, count = 0;
+	float		half, below, above;
+
+	if ( cent->pe.shieldHitTime <= 0 || since < 0 || since >= SHIELD_BUBBLE_TIME ) {
+		return;
+	}
+	fade = 1.0f - (float)since / SHIELD_BUBBLE_TIME;
+	fade *= fade;
+	// the bounding box packed in solid (cg_predict.c): half width, below and above the origin
+	if ( solid && solid != SOLID_BMODEL ) {
+		half = solid & 255;
+		below = ( solid >> 8 ) & 255;
+		above = ( ( solid >> 16 ) & 255 ) - 32;
+	} else {
+		half = 15; below = 24; above = 32;
+	}
+	VectorCopy( cent->lerpOrigin, centre );
+	centre[2] += ( above - below ) * 0.5f;
+	radius = sqrt( half * half * 2 + ( above + below ) * ( above + below ) * 0.25f ) * 1.05f;
+
+	VectorCopy( cent->pe.shieldHitDir, toward );
+	if ( VectorNormalize( toward ) < 0.01f ) {
+		VectorSet( toward, 1, 0, 0 );
+	}
+	PerpendicularVector( side, toward );
+	CrossProduct( toward, side, up );
+
+	for ( ring = 0; ring <= BUBBLE_RINGS; ring++ ) {
+		float	theta = ( M_PI * 0.5f ) * ring / BUBBLE_RINGS;		// 0 - towards the shooter, 90 - the edge
+		float	along = cos( theta ), across = sin( theta );
+		float	edge = (float)ring / BUBBLE_RINGS;
+
+		// transparent: almost nothing in the middle, a thin bright edge, the flash of the hit
+		bright[ring] = 0.07f + 0.5f * edge * edge * edge;
+		if ( ring <= 2 ) {
+			bright[ring] += 0.35f * ( 1.0f - ring / 2.0f );
+		}
+		for ( step = 0; step < BUBBLE_SEGMENTS; step++ ) {
+			float	phi = 2 * M_PI * step / BUBBLE_SEGMENTS;
+			int		axis;
+
+			for ( axis = 0; axis < 3; axis++ ) {
+				points[ring][step][axis] = centre[axis] + radius * ( along * toward[axis]
+					+ across * ( cos( phi ) * side[axis] + sin( phi ) * up[axis] ) );
+			}
+		}
+	}
+	for ( ring = 0; ring < BUBBLE_RINGS; ring++ ) {
+		for ( step = 0; step < BUBBLE_SEGMENTS; step++ ) {
+			int		next = ( step + 1 ) % BUBBLE_SEGMENTS;
+
+			for ( corner = 0; corner < 4; corner++ ) {
+				int			cornerRing = ring + ( corner >= 2 );
+				int			cornerStep = ( corner == 1 || corner == 2 ) ? next : step;
+				polyVert_t	*vert = &verts[count++];
+				float		level = bright[cornerRing] * fade * 255;
+
+				if ( level > 255 ) {
+					level = 255;
+				}
+				VectorCopy( points[cornerRing][cornerStep], vert->xyz );
+				vert->st[0] = vert->st[1] = 0;
+				vert->modulate[0] = (byte)( level * 0.35f );
+				vert->modulate[1] = (byte)( level * 0.7f );
+				vert->modulate[2] = (byte)( level );
+				vert->modulate[3] = 255;
+			}
+		}
+	}
+	trap_R_AddPolysToScene( cgs.media.shieldBubbleShader, 4, verts, count / 4 );
+}
+
 void CG_Player( centity_t *cent ) {
 	clientInfo_t	*ci;
 	refEntity_t		legs;
@@ -2964,6 +3058,10 @@ void CG_Player( centity_t *cent ) {
 
 	Vector4Copy( ci->paintColor, torso.shaderRGBA );
 	CG_AddRefEntityWithPowerups( &torso, &cent->currentState, ci->team );
+	// WALKER 03.12.2026: the shield took a hit - the bubble (not round the own first person camera)
+	if ( !( cent->currentState.eFlags & EF_DEAD ) && !( renderfx & RF_THIRD_PERSON ) ) {
+		CG_ShieldBubble( cent );
+	}
 	if ( bg_robots[BG_RobotByModel( ci->modelName )].ability == ABILITY_DASH
 		&& !( cent->currentState.eFlags & EF_DEAD ) ) {
 		// WALKER: the dash (STRIZH): the flame, the nozzles hot inside, then cooling slowly

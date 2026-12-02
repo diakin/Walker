@@ -28,10 +28,12 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define TARGET_BOX_HALF			22		// frame around the robot: half width
 #define TARGET_BOX_BOTTOM		-24
 #define TARGET_BOX_TOP			60
+#define	DAMAGE_GLOW_TIME		600		// WALKER 03.12.2026: msec the damage number glows green after a hit
 
 static int		targetClient = -1;		// in the frame, -1 none
 static int		targetSeenTime;
 static int		targetDamage[MAX_CLIENTS];
+static int		targetDamageTime[MAX_CLIENTS];	// WALKER 03.12.2026: cg.time of the last rise: the number glows green
 static vec3_t	slotLabelOrigin[ROBOT_MAX_SLOTS];
 static int		slotLabelFrame[ROBOT_MAX_SLOTS];	// cg.clientFrame of the last placement
 
@@ -45,6 +47,9 @@ server command "dmg <client> <total>"
 */
 void CG_TargetDamage( int clientNum, int total ) {
 	if ( clientNum >= 0 && clientNum < MAX_CLIENTS ) {
+		if ( total > targetDamage[clientNum] ) {
+			targetDamageTime[clientNum] = cg.time;
+		}
 		targetDamage[clientNum] = total;
 	}
 }
@@ -450,7 +455,32 @@ void CG_DrawTarget( void ) {
 	}
 	if ( targetDamage[targetClient] > 0 ) {
 		const char	*damage = va( "DMG %i", targetDamage[targetClient] );
-		CG_DrawThinString( ( left + right ) * 0.5f - strlen( damage ) * 3, bottom + 14, damage, textColor, 6, 10 );
+		float		textX = ( left + right ) * 0.5f - strlen( damage ) * 3;
+		int			since = cg.time - targetDamageTime[targetClient];
+		vec4_t		color;
+
+		// WALKER 03.12.2026: hits - the number glows green, then back to the colour of the frame
+		Vector4Copy( textColor, color );
+		if ( targetDamageTime[targetClient] > 0 && since >= 0 && since < DAMAGE_GLOW_TIME ) {
+			static const float	green[3] = { 0.35f, 1.0f, 0.45f };
+			float	share = 1.0f - (float)since / DAMAGE_GLOW_TIME;
+			vec4_t	glow;
+			int		index;
+
+			share = share * share * ( 3 - 2 * share );		// smooth
+			for ( index = 0; index < 3; index++ ) {
+				color[index] = textColor[index] + ( green[index] - textColor[index] ) * share;
+				glow[index] = green[index];
+			}
+			color[3] = 1;
+			glow[3] = 0.35f * share;
+			// the glow: the number a pixel round it, faint
+			CG_DrawThinString( textX - 1, bottom + 14, damage, glow, 6, 10 );
+			CG_DrawThinString( textX + 1, bottom + 14, damage, glow, 6, 10 );
+			CG_DrawThinString( textX, bottom + 13, damage, glow, 6, 10 );
+			CG_DrawThinString( textX, bottom + 15, damage, glow, 6, 10 );
+		}
+		CG_DrawThinString( textX, bottom + 14, damage, color, 6, 10 );
 	}
 }
 

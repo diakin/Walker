@@ -940,6 +940,22 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		}
 		break;
 
+	case EV_SHIELD_HIT:		// WALKER 03.12.2026: the shield of a robot took a hit: the bubble (cg_players.c)
+		DEBUGNAME("EV_SHIELD_HIT");
+		if ( es->otherEntityNum >= 0 && es->otherEntityNum < MAX_CLIENTS ) {
+			vec3_t	shot;
+
+			ByteToDir( es->eventParm, shot );
+			VectorNegate( shot, shot );		// towards the shooter
+			cg_entities[es->otherEntityNum].pe.shieldHitTime = cg.time;
+			VectorCopy( shot, cg_entities[es->otherEntityNum].pe.shieldHitDir );
+			if ( cg.snap && es->otherEntityNum == cg.snap->ps.clientNum ) {
+				cg.predictedPlayerEntity.pe.shieldHitTime = cg.time;
+				VectorCopy( shot, cg.predictedPlayerEntity.pe.shieldHitDir );
+			}
+		}
+		break;
+
 	case EV_ROBOT_HIT:		// WALKER 29.11.2026: the beam of a railgun went through a robot
 		DEBUGNAME("EV_ROBOT_HIT");
 		if ( es->generic1 > 0 && es->generic1 <= RWEAPON_COUNT ) {

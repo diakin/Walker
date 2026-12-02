@@ -1256,6 +1256,18 @@ rocketFlame
 		rgbGen entity
 	}
 }
+walkerShieldBubble
+{
+	// WALKER 03.12.2026: the shield bubble of a robot hit (cg_players.c CG_ShieldBubble):
+	// a half sphere towards the shooter, the colour in the vertexes
+	cull none
+	nopicmip
+	{
+		map $whiteimage
+		blendfunc GL_ONE GL_ONE
+		rgbGen vertex
+	}
+}
 walkerNozzleHeat
 {
 	// WALKER 03.12.2026: the hot inside of the STRIZH nozzles (cg_players.c CG_NozzleHeat):

@@ -1066,6 +1066,7 @@ static void CG_RegisterGraphics( void ) {
 	cgs.media.rocketGlowShader = trap_R_RegisterShader( "rocketGlow" );
 	cgs.media.rocketFlameShader = trap_R_RegisterShader( "rocketFlame" );
 	cgs.media.nozzleHeatShader = trap_R_RegisterShader( "walkerNozzleHeat" );
+	cgs.media.shieldBubbleShader = trap_R_RegisterShader( "walkerShieldBubble" );
 	cgs.media.plasmaBoltShader = trap_R_RegisterShader( "plasmaBolt" );
 	// WALKER 02.12.2026: the sounds of the abilities of the space key (make_sounds.py)
 	{

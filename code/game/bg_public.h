@@ -482,7 +482,8 @@ typedef enum {
 	EV_TAUNT_PATROL,
 	EV_ROBOT_FIRE,			// WALKER: otherEntity fired the weapon s.weapon of slot eventParm
 	EV_ROBOT_HIT,			// WALKER 29.11.2026: a hit on robot eventParm, robot weapon generic1 - 1 (the flash)
-	EV_ABILITY				// WALKER 02.12.2026: the robot used its ability eventParm (robotAbility_t): the sound
+	EV_ABILITY,				// WALKER 02.12.2026: the robot used its ability eventParm (robotAbility_t): the sound
+	EV_SHIELD_HIT			// WALKER 03.12.2026: the shield of robot otherEntityNum took a hit from direction eventParm (DirToByte of the shot)
 
 } entity_event_t;
 

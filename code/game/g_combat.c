@@ -1008,6 +1008,24 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		int		shieldBefore = client->ps.stats[STAT_SHIELD];
 
 		take = G_RobotAbsorb( targ, take );
+		// WALKER 03.12.2026: the shield took it - a bubble on the side of the shot (cgame CG_ShieldBubble)
+		if ( client->ps.stats[STAT_SHIELD] < shieldBefore && targ->s.number < MAX_CLIENTS ) {
+			gentity_t	*bubble;
+			vec3_t		shot;
+			gentity_t	*source = inflictor ? inflictor : attacker;
+
+			if ( dir && VectorLength( dir ) > 0.01f ) {
+				VectorNormalize2( dir, shot );
+			} else if ( source && source != targ ) {
+				VectorSubtract( targ->r.currentOrigin, source->r.currentOrigin, shot );
+				VectorNormalize( shot );
+			} else {
+				VectorSet( shot, 1, 0, 0 );
+			}
+			bubble = G_TempEntity( targ->r.currentOrigin, EV_SHIELD_HIT );
+			bubble->s.otherEntityNum = targ->s.number;
+			bubble->s.eventParm = DirToByte( shot );
+		}
 		if ( attacker && attacker->client && attacker != targ && !OnSameTeam( targ, attacker ) ) {
 			int		dealt = shieldBefore - client->ps.stats[STAT_SHIELD] + ( take < targ->health ? take : targ->health );
 			attacker->client->pers.damageDealt += dealt * ROBOT_HEALTH_SCALE;
