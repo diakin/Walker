@@ -187,6 +187,10 @@ static void CG_General( centity_t *cent ) {
 	if (s1->number == cg.snap->ps.clientNum) {
 		ent.renderfx |= RF_THIRD_PERSON;	// only draw from mirrors
 	}
+	// WALKER: misc_walker_model - the sun shadow is the map's casters
+	if ( s1->generic1 & GENERAL_NO_SHADOW ) {
+		ent.renderfx |= RF_NOSHADOW;
+	}
 
 	// convert angles to axis
 	AnglesToAxis( cent->lerpAngles, ent.axis );

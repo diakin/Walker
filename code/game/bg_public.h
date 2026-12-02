@@ -286,6 +286,12 @@ typedef enum {
 #define EF_AWARD_DENIED		0x00040000		// denied
 #define EF_TEAMVOTED		0x00080000		// already cast a team vote
 
+// WALKER (02.12.2026): entityState generic1 of an ET_GENERAL - no stencil shadow volume.
+// The models of misc_walker_model (statues, machines of wk_site) have their sun shadow
+// from the casters of the map; the volume of the robots' kind (512 units, open end)
+// drew dark lines in the air from the hanging pelvis of the giant
+#define	GENERAL_NO_SHADOW	1
+
 // NOTE: may not have more than 16
 typedef enum {
 	PW_NONE,

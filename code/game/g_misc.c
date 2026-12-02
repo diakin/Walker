@@ -167,6 +167,7 @@ void SP_misc_walker_model( gentity_t *ent ) {
 		return;
 	}
 	ent->s.eType = ET_GENERAL;
+	ent->s.generic1 = GENERAL_NO_SHADOW;	// the shadow is the map's casters (bg_public.h)
 	ent->s.modelindex = G_ModelIndex( ent->model );
 	G_SetOrigin( ent, ent->s.origin );
 	VectorCopy( ent->s.angles, ent->s.apos.trBase );
