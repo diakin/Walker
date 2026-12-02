@@ -331,7 +331,9 @@ WALKER (02.12.2026): the ability of the robot on the jump key (space; bg_robots.
 robotAbility_t, ammo[ABILITY_AMMO_TYPE] set at the spawn by g_robots.c G_RobotSpawn).
 A press with the key released before (PMF_JUMP_HELD) spends a charge: the ability works
 for its duration (EF_ABILITY, the event EV_ABILITY for the sound). A spent charge comes back
-after the reload, one after another: with all spent one use per reload. The dash
+after the reload, one after another: with all spent one use per reload. 03.12.2026: every
+use starts the reload again from the full time (the time gathered is lost): a charge always
+takes the whole reload, never the rest of the previous one. The dash
 (ABILITY_DASH): the speed x speedScale in PM_CmdScale, with no move key forward. The robots
 do not jump: upmove > 0 is cleared (it lowered the walking speed in PM_CmdScale)
 ============
@@ -363,7 +365,7 @@ static void PM_Ability( void ) {
 		ammo[ABILITY_AMMO_RELOAD] -= pml.msec;
 		if ( ammo[ABILITY_AMMO_RELOAD] <= 0 ) {
 			ammo[ABILITY_AMMO_CHARGES]++;
-			ammo[ABILITY_AMMO_RELOAD] = ammo[ABILITY_AMMO_CHARGES] < info->charges ? ammo[ABILITY_AMMO_RELOAD] + info->reload : 0;
+			ammo[ABILITY_AMMO_RELOAD] = ammo[ABILITY_AMMO_CHARGES] < info->charges ? info->reload : 0;
 		}
 	} else {
 		ammo[ABILITY_AMMO_RELOAD] = 0;
@@ -377,6 +379,7 @@ static void PM_Ability( void ) {
 		if ( !( pm->ps->pm_flags & PMF_JUMP_HELD ) && ammo[ABILITY_AMMO_CHARGES] > 0 && ammo[ABILITY_AMMO_TIME] <= 0 ) {
 			ammo[ABILITY_AMMO_CHARGES]--;
 			ammo[ABILITY_AMMO_TIME] = info->duration;
+			ammo[ABILITY_AMMO_RELOAD] = info->reload;	// 03.12.2026: every use - the full reload again
 			BG_AddPredictableEventToPlayerstate( EV_ABILITY, type, pm->ps );
 		}
 		pm->ps->pm_flags |= PMF_JUMP_HELD;		// one use a press

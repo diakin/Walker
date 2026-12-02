@@ -166,6 +166,7 @@ typedef struct {
 
 	// WALKER: the leg animation runs on its own clock, faster or slower with the robot
 	// speed: a slower robot takes the same steps less often (CG_PlayerAnimation)
+	int				abilityTime;	// WALKER 03.12.2026: cg.time of the last EV_ABILITY (the burst of the dash)
 	int				legsClock;
 	int				legsClockReal;
 	float			legsClockFraction;

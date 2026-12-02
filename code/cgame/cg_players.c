@@ -1648,9 +1648,33 @@ static void CG_PlayerAngles( centity_t *cent, vec3_t legs[3], vec3_t torso[3], v
 	legsAngles[YAW] = headAngles[YAW] + movementOffsets[ dir ];
 	torsoAngles[YAW] = headAngles[YAW];	// WALKER: the torso stays on the aim (Q3: a quarter of the legs turn)
 
-	// torso
-	CG_SwingAngles( torsoAngles[YAW], 25, 90, cg_swingSpeed.value, &cent->pe.torso.yawAngle, &cent->pe.torso.yawing );
-	CG_SwingAngles( legsAngles[YAW], 40, 90, cg_swingSpeed.value, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
+	// WALKER 03.12.2026: the dash sideways or back - the whole robot turns to the way it goes,
+	// the nozzles on the back of the torso push it there; after the dash back to the aim
+	clientNum = cent->currentState.clientNum;
+	{
+		qboolean	dashRobot = clientNum >= 0 && clientNum < MAX_CLIENTS
+			&& bg_robots[BG_RobotByModel( cgs.clientinfo[clientNum].modelName )].ability == ABILITY_DASH;
+		float		*delta = cent->currentState.pos.trDelta;
+		float		clamp = 90;
+
+		if ( dashRobot && ( cent->currentState.eFlags & EF_ABILITY ) && !( cent->currentState.eFlags & EF_DEAD )
+			&& delta[0] * delta[0] + delta[1] * delta[1] > 40 * 40 ) {
+			float	moveYaw = AngleMod( atan2( delta[1], delta[0] ) * 180 / M_PI );
+
+			// the turn is quick but not a jump: 180 degrees in about 0.15 s
+			cent->pe.torso.yawing = cent->pe.legs.yawing = qtrue;
+			CG_SwingAngles( moveYaw, 0, 180, cg_swingSpeed.value * 2, &cent->pe.torso.yawAngle, &cent->pe.torso.yawing );
+			CG_SwingAngles( moveYaw, 0, 180, cg_swingSpeed.value * 2, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
+		} else {
+			// a second after the dash the way back to the aim is not cut to 90 degrees
+			if ( dashRobot && cent->pe.abilityTime > 0 && cg.time - cent->pe.abilityTime < bg_abilities[ABILITY_DASH].duration + 1000 ) {
+				clamp = 180;
+			}
+			// torso
+			CG_SwingAngles( torsoAngles[YAW], 25, clamp, cg_swingSpeed.value, &cent->pe.torso.yawAngle, &cent->pe.torso.yawing );
+			CG_SwingAngles( legsAngles[YAW], 40, clamp, cg_swingSpeed.value, &cent->pe.legs.yawAngle, &cent->pe.legs.yawing );
+		}
+	}
 
 	torsoAngles[YAW] = cent->pe.torso.yawAngle;
 	legsAngles[YAW] = cent->pe.legs.yawAngle;
@@ -2657,15 +2681,25 @@ The mouths in the torso model: make_robots.py nozzle() - centre y +-3, z 8, the 
 about x -17.4, the hull x1.35 (STRIZH_BODY_SCALE)
 ===============
 */
-static void CG_DashFlame( const refEntity_t *torso ) {
+#define	DASH_BURST_TIME		250		// msec of the burst at the start: the glow and the flame bigger
+
+static void CG_DashFlame( const refEntity_t *torso, int abilityTime ) {
 	static const float	nozzle[2][3] = { { -23.5f, 4.05f, 10.8f }, { -23.5f, -4.05f, 10.8f } };
 	static const float	flameBack[4] = { 1, 7, 14, 22 };		// units behind the mouth
 	static const float	flameRadius[4] = { 5.0f, 5.5f, 4.5f, 3.2f };
 	static const byte	flameColor[4][3] = { { 255, 235, 170 }, { 255, 185, 80 }, { 255, 115, 30 }, { 200, 60, 10 } };
+	// 03.12.2026: the glow inside the nozzle (the throat, 2.5 units in from the mouth)
+	static const float	throatDepth = 2.5f;
 	refEntity_t	flame;
 	vec3_t		mouth, back, middle;
 	int			side, index, axis;
 	float		stretch = 0.85f + 0.3f * random();		// the length flickers, both nozzles together
+	float		burst = 0;
+
+	if ( abilityTime > 0 && cg.time >= abilityTime && cg.time - abilityTime < DASH_BURST_TIME ) {
+		burst = 1.0f - (float)( cg.time - abilityTime ) / DASH_BURST_TIME;
+	}
+	stretch *= 1.0f + 0.5f * burst;
 
 	VectorNegate( torso->axis[0], back );
 	VectorNormalize( back );
@@ -2676,6 +2710,20 @@ static void CG_DashFlame( const refEntity_t *torso ) {
 			VectorMA( mouth, nozzle[side][axis], torso->axis[axis], mouth );
 		}
 		VectorMA( middle, 0.5f, mouth, middle );
+		// the glow inside: white-yellow, bigger and brighter in the burst
+		memset( &flame, 0, sizeof( flame ) );
+		flame.reType = RT_SPRITE;
+		VectorMA( mouth, -throatDepth, back, flame.origin );
+		VectorCopy( flame.origin, flame.oldorigin );
+		flame.radius = ( 3.2f + 2.0f * burst ) * ( 0.92f + 0.16f * random() );
+		flame.rotation = rand() % 360;
+		flame.customShader = cgs.media.rocketFlameShader;
+		flame.shaderRGBA[0] = 255;
+		flame.shaderRGBA[1] = 225 + (int)( 30 * burst );
+		flame.shaderRGBA[2] = 150 + (int)( 100 * burst );
+		flame.shaderRGBA[3] = 255;
+		flame.renderfx = torso->renderfx & ( RF_THIRD_PERSON | RF_FIRST_PERSON );
+		trap_R_AddRefEntityToScene( &flame );
 		for ( index = 0; index < 4; index++ ) {
 			memset( &flame, 0, sizeof( flame ) );
 			flame.reType = RT_SPRITE;
@@ -2693,7 +2741,7 @@ static void CG_DashFlame( const refEntity_t *torso ) {
 		}
 	}
 	VectorMA( middle, 16, back, middle );
-	trap_R_AddLightToScene( middle, 150 + ( rand() & 31 ), 1.0f, 0.55f, 0.2f );
+	trap_R_AddLightToScene( middle, 150 + 100 * burst + ( rand() & 31 ), 1.0f, 0.55f + 0.2f * burst, 0.2f + 0.2f * burst );
 }
 
 void CG_Player( centity_t *cent ) {
@@ -2817,7 +2865,7 @@ void CG_Player( centity_t *cent ) {
 	CG_AddRefEntityWithPowerups( &torso, &cent->currentState, ci->team );
 	if ( ( cent->currentState.eFlags & EF_ABILITY ) && !( cent->currentState.eFlags & EF_DEAD )
 		&& bg_robots[BG_RobotByModel( ci->modelName )].ability == ABILITY_DASH ) {
-		CG_DashFlame( &torso );		// WALKER: the dash (STRIZH)
+		CG_DashFlame( &torso, cent->pe.abilityTime );		// WALKER: the dash (STRIZH)
 	}
 
 #ifdef MISSIONPACK

@@ -933,6 +933,11 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		if ( es->eventParm > ABILITY_NONE && es->eventParm < ABILITY_COUNT && cgs.media.abilitySounds[es->eventParm] ) {
 			trap_S_StartSound( NULL, es->number, CHAN_ITEM, cgs.media.abilitySounds[es->eventParm] );
 		}
+		// the burst of the nozzles (CG_DashFlame); the own robot is drawn from the predicted entity
+		cg_entities[es->number].pe.abilityTime = cg.time;
+		if ( cg.snap && es->number == cg.snap->ps.clientNum ) {
+			cg.predictedPlayerEntity.pe.abilityTime = cg.time;
+		}
 		break;
 
 	case EV_ROBOT_HIT:		// WALKER 29.11.2026: the beam of a railgun went through a robot
