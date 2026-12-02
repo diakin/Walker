@@ -15,6 +15,8 @@ STAGE=${WALKER_STAGE:-/tmp/walker_site}
 rm -rf "$STAGE"
 # q3map finds the game directory by a "quake*" component in the path
 mkdir -p "$STAGE/map" "$STAGE/quake3/basewalker"
+# statues first (02.12.2026): the map takes their collision and the crane slings from statue_layout.json
+python3 "$TOOLS/make_site_statue.py" "$STAGE/map"
 python3 "$TOOLS/make_map_site.py" "$STAGE/map" "$STAGE/quake3/basewalker" | grep -v "^props:"
 # construction machines (01.12.2026): detailed models drawn by the game (misc_walker_model),
 # baked like the weapons: wear x6 wider, lighter chips, dirt from below; 1024 atlas since
@@ -23,9 +25,8 @@ python3 "$TOOLS/make_site_machines.py" "$STAGE/map"
 WALKER_BAKE_DIR=models/sitemachines WALKER_BAKE_SHADER=scripts/walker_site_machines.shader WALKER_BAKE_SCALE=6 \
 WALKER_BAKE_RESOLUTION=1024 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0.3 \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
-# bronze statue next to the pedestal (01.12.2026): one smooth body and a racket, the game draws it
-# 1.8 times larger (q3_scale); baked the same way, no wear, 2048 for its size
-python3 "$TOOLS/make_site_statue.py" "$STAGE/map"
+# bronze statues (02.12.2026): four small ones on the pedestal and the giant in parts, baked the
+# same way, no wear, 2048; the models are made before the map (statue_layout.json - collision)
 WALKER_BAKE_DIR=models/sitestatue WALKER_BAKE_SHADER=scripts/walker_site_statue.shader WALKER_BAKE_SCALE=6 \
 WALKER_BAKE_RESOLUTION=2048 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0 \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"

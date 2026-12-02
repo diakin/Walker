@@ -1,31 +1,29 @@
 #!/usr/bin/env python3
 """
-Бронзовая статуя теннисиста для «Стройки» (01.12.2026): ждёт установки рядом с недостроенным
-постаментом. Своя фигура (вымышленный спортсмен), не копия чьего-либо памятника.
+Бронзовые статуи теннисиста для «Стройки» (01.12.2026; с 02.12.2026 - малая статуя и гигант по
+частям). Своя фигура (вымышленный спортсмен), не копия чьего-либо памятника.
 
-    make_site_statue.py <папка данных>      -> models/sitestatue/athlete.glb и пустой
-                                             scripts/walker_site_statue.shader (запекание
-                                             bake_weapons.py, как у техники)
-    make_site_statue.py --preview <png>      виды спереди, сбоку и в три четверти
+    make_site_statue.py <папка данных>         -> models/sitestatue/*.glb, раскладка
+                                                statue_layout.json (столкновения слоями, низ и
+                                                верх, стропы таза) и пустой
+                                                scripts/walker_site_statue.shader (запекание
+                                                bake_weapons.py, как у техники)
+    make_site_statue.py --preview <png> [имена]  виды каждой модели и общий лист
 
-Поза (02.12.2026) - положение трофея из кинематической модели тела (human_kinematics.py,
-trophy_pose(): корпус задан углами, руки, ноги, голова и положение таза - обратной
-кинематикой; правила подачи проверены, walker/docs/human_trophy_check.png). Суставы, оси
-сегментов и ракетка берутся оттуда при росте 90; фигура повёрнута так, чтобы грудь смотрела
-в +x (как у прежней статуи - ориентация на карте не меняется), середина опоры - в начале
-координат. Плита, столкновения, точки строп и высота - по позе. Сложение мощное, как у
-монументальной скульптуры. Футболка и шорты - по краям рукавов, подолу и штанинам.
+Модели (MODELS): athlete - малая статуя целиком с плитой (SMALL = 0,75 от прежней, четыре на
+углах постамента); giant_legs, giant_pelvis, giant_torso, giant_head, giant_arm_l, giant_arm_r
+(с ракеткой) - гигант (GIANT = 2 от прежней) по частям: поле операций своих частей тела,
+обрезанное плоскостями по суставам; торс, голова и руки повёрнуты лёжа (на площадках команд).
 
-Размеры: фигура строится в своих единицах (рост 90 - человек 1,8 м), игра увеличивает её в
-SCALE раз (asset.extras.q3_scale): макушка около 150 единиц (34 м при 4,5 единицы на метр),
-поднятая рука 200, ракетка 205; робот - 65-75. Под ногами отлитая заодно бронзовая плита.
-Столкновения и тени на карте - COLLISION (make_map_site.py умножает на SCALE).
+Поза - положение трофея из кинематической модели тела (human_kinematics.py, trophy_pose();
+с 02.12.2026 широкая стойка: между ногами гиганта проходит робот). Суставы, оси сегментов и
+ракетка берутся оттуда при росте 90; фигура повёрнута грудью в +x, середина опоры - в начале
+координат. Игра увеличивает модели в q3_scale раз (asset.extras.q3_scale): 1,35 малая, 3,6 гигант.
 
 Форма тела - одно гладкое тело: поле расстояний из эллипсоидов и конических капсул, сглаженное
-объединение (как мышцы под кожей), поверхность - marching cubes (skimage), упрощение до
-TRIANGLES треугольников (meshoptimizer), нормали - по градиенту поля. Ракетка - отдельная сетка
-(обод, горло, ручка, струны тонкими стержнями: полем их не передать). Материал 'bronze'
-(bake_weapons.py: металл, износ 0).
+объединение, поверхность - marching cubes (skimage), упрощение (meshoptimizer), нормали - по
+градиенту поля. Ракетка - отдельная сетка (обод, горло, ручка, струны тонкими стержнями).
+Материал 'bronze' (bake_weapons.py: металл, износ 0).
 """
 import json
 import math
@@ -38,7 +36,8 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-VOXEL = 0.25            # мелкая сетка у поверхности (0,5 см при росте 1,8 м): черты лица, пальцы
+VOXEL = 0.5             # мелкая сетка у поверхности (1 см при росте 1,8 м); 02.12.2026: было 0,25 - части гиганта и
+                        # малая статуя по 16-40 тыс. треугольников, упрощение не сильнее прежнего; делит COARSE нацело
 SMOOTH = 2.2                    # радиус сглаживания стыков, единицы фигуры
 HEAD_SMOOTH = 0.8               # голова к шее и плечам - меньше: иначе тонет в плече
 TRIANGLES = 90000       # загрузчик игры: поверхности по 499 треугольников, не больше 256
@@ -206,9 +205,10 @@ class Sculpt:
     """список операций лепки: (вид, k, функция расстояния, центр, радиус охвата)"""
     def __init__(self):
         self.operations = []
+        self.part = 'trunk'         # часть тела текущих операций (PARTS: куда идёт при разрезе гиганта)
 
     def add(self, kind, k, function, centre, reach):
-        self.operations.append((kind, k, function, np.asarray(centre, dtype=float), float(reach)))
+        self.operations.append((kind, k, function, np.asarray(centre, dtype=float), float(reach), self.part))
 
     def ellipsoid(self, segment, offset, radii, k=1.0, kind='union'):
         centre, axes = at(segment, offset), axes_of(segment)
@@ -261,11 +261,14 @@ class Sculpt:
         for index in range(len(points) - 1):
             self.cone(points[index], points[index + 1], radius, radius, k, 'subtract')
 
-    def evaluate(self, points, field=None, margin=None):
-        """поле в точках; field - начальное значение (для уточнения у поверхности)"""
+    def evaluate(self, points, field=None, margin=None, parts=None):
+        """поле в точках; field - начальное значение (для уточнения у поверхности); parts -
+        только операции этих частей тела"""
         if field is None:
             field = np.full(len(points), 1e3)
-        for kind, k, function, centre, reach in self.operations:
+        for kind, k, function, centre, reach, part in self.operations:
+            if parts is not None and part not in parts:
+                continue
             limit = reach + (margin if margin is not None else 1e9)
             near = np.all(np.abs(points - centre) < limit, axis=1)
             if not near.any():
@@ -296,10 +299,13 @@ def sculpt():
     for side, sign in (('l', 1), ('r', -1)):
         s.ellipsoid('thorax', (4.2, sign * 4.4, 9.0), (3.4, 4.6, 3.6), 2.4)          # объём груди
         s.ellipsoid('pelvis', (-3.0, sign * 3.8, -1.0), (3.6, 3.8, 4.6), 2.0)       # ягодицы под шортами
+    s.part = 'neck'
     s.cone(at('neck', (1.6, 0, -1.4)), at('head', (1.4, 0, -0.8)), 3.1, 2.7, 2.0)
+    s.part = 'trunk'
     for side, sign in (('l', 1), ('r', -1)):
         s.cone(at('neck', (-0.6, sign * 1.4, 0.4)), at('thorax', (-1.2, sign * 9.8, 12.6)), 2.4, 1.8, 2.4)
     # ---- голова (оси головы: вперёд - лицо, влево, вверх; от затылочного сустава)
+    s.part = 'head'
     s.ellipsoid('head', (0.9, 0, 3.9), (5.0, 4.1, 4.4), 1.0)                 # череп
     s.ellipsoid('head', (3.6, 0, -0.6), (2.6, 3.3, 3.2), 0.9)                # лицевая часть
     s.ellipsoid('head', (4.7, 0, 3.4), (1.3, 3.1, 0.95), 0.5)                # надбровье
@@ -334,15 +340,18 @@ def sculpt():
         arm, fore, hand = f'upper_arm_{side}', f'forearm_{side}', f'hand_{side}'
         upper_length = DRILLIS_LENGTHS['upper_arm']
         fore_length = DRILLIS_LENGTHS['forearm']
+        s.part = f'shoulder_{side}'          # плечо: у торса гиганта остаётся до среза по плечевому суставу
         s.cone(at(arm, (0, 0, 0)), at(arm, (0, 0, -upper_length)), 2.9, 2.1, 1.8)
         s.ellipsoid(arm, (0.2, sign * 0.7, -2.6), (3.8, 3.5, 5.0), 2.0)                  # плечевой пояс
         s.ellipsoid(arm, (0, 0, -8.6), (2.7, 2.5, 6.0), 1.8)                             # объём плеча
+        s.part = f'arm_{side}'
         s.cone(at(fore, (0, 0, 0)), at(fore, (0, 0, -fore_length + 0.4)), 2.3, 1.4, 1.6)
         s.ellipsoid(fore, (0.2, 0, -3.6), (2.3, 2.2, 4.6), 1.6)                          # объём предплечья
         palm_side = -sign
         s.block(hand, (0, 0, -2.7), (1.9, 0.7, 2.6), 0.6, 0.6)
         s.ellipsoid(hand, (0.9, palm_side * 0.45, -2.3), (0.9, 0.7, 1.4), 0.5)
     # открытая кисть с мячом: пальцы вверх, слегка согнуты к ладони и разведены
+    s.part = 'arm_l'
     hand, palm_side = 'hand_l', -1
     for position, scale in ((1.35, 1.0), (0.45, 1.08), (-0.45, 1.02), (-1.3, 0.8)):
         point = at(hand, (position, 0, -5.1))
@@ -355,6 +364,7 @@ def sculpt():
         s.chain(points_chain, [0.44 * scale, 0.4 * scale, 0.36 * scale, 0.32 * scale], 0.25)
     s.chain([at(hand, (1.6, -0.4, -1.4)), at(hand, (2.6, -1.1, -3.3)), at(hand, (3.0, -1.5, -4.9))], [0.58, 0.48, 0.42], 0.3)
     # кулак с ракеткой: пальцы обхватывают ручку (ось ручки - ось кисти x) кольцом
+    s.part = 'arm_r'
     hand, palm_side = 'hand_r', 1
     grip_height = -DRILLIS_LENGTHS['hand'] * 0.40
     for position, radius in ((1.35, 0.46), (0.45, 0.48), (-0.45, 0.46), (-1.25, 0.4)):
@@ -368,6 +378,7 @@ def sculpt():
     s.cone(at('forearm_r', (0, 0, -DRILLIS_LENGTHS['forearm'] + 2.6)), at('forearm_r', (0, 0, -DRILLIS_LENGTHS['forearm'] + 0.9)),
            2.05, 2.0, 0.2, 'hard')                                                        # напульсник
     # ---- ноги: бедро, колено, голень - гладкие объёмы
+    s.part = 'legs'
     for side, sign in (('l', 1), ('r', -1)):
         thigh, shank = f'thigh_{side}', f'shank_{side}'
         thigh_length, shank_length = DRILLIS_LENGTHS['thigh'], DRILLIS_LENGTHS['shank']
@@ -379,19 +390,15 @@ def sculpt():
         s.sphere(at(shank, (0, 0, -shank_length + 0.6)), 1.6, 1.0)                         # лодыжка
     model.body_end = len(model.operations)
     # ---- одежда и обувь: обычное объединение, край читается
+    s.part = 'shorts'
     s.block('pelvis', (0.2, 0, -0.4), (6.4, 8.8, 4.9), 4.2, 0.0, 'hard')                  # шорты
-    band_centre, band_axes = at('pelvis', (0.2, 0, -0.4)), axes_of('pelvis')
-
-    def waistband(points, centre=band_centre, axes=band_axes):
-        """пояс: оболочка шорт на 0,35 толще, только у верхнего края"""
-        shell = oriented_box(points, centre, (6.75, 9.15, 5.25), axes, 4.55)
-        height = (points - centre) @ axes[2]
-        return np.maximum(shell, np.abs(height - 3.9) - 0.75)
-    s.add('hard', 0.0, waistband, band_centre, 12.0)
-    for sign in (1, -1):
-        s.cone(at('pelvis', (6.75, sign * 0.5, 3.5)), at('pelvis', (6.95, sign * 1.0, 1.9)), 0.22, 0.2, 0.0, 'hard')   # шнурок
+    # пояса шорт нет (02.12.2026): оболочка 0,35 тоньше шага сетки - ступенчатые чёрные полоски на поясе
+    # шнурка шорт нет (02.12.2026): стержни 0,2 тоньше шага сетки (0,25) - рваные треугольники,
+    # на статуе чёрные полоски на поясе
     for side in ('l', 'r'):
+        s.part = 'shorts_legs'
         s.cone(at(f'thigh_{side}', (0, 0, 1.0)), at(f'thigh_{side}', (0.4, 0, -9.0)), 6.1, 5.8, 0.0, 'hard')        # штанины
+        s.part = 'shoes'
         foot = f'foot_{side}'
         s.block(foot, (3.7, 0, -3.0), (7.4, 2.35, 0.55), 0.45, 0.0, 'hard')              # подошва
         s.block(foot, (7.0, 0, -3.0), (3.5, 2.6, 0.55), 0.45, 0.0, 'hard')
@@ -403,6 +410,7 @@ def sculpt():
             top = 0.3 - (along - 1.0) * 0.36
             s.cone(at(foot, (along, -0.9, top)), at(foot, (along, 0.9, top)), 0.2, 0.2, 0.0, 'hard')   # шнурки
     plate = BASE
+    s.part = 'plate'
     s.add('hard', 0.0, lambda points: box(points, *plate), ((plate[0] + plate[3]) / 2, (plate[1] + plate[4]) / 2, -2.5),
           max(plate[3] - plate[0], plate[4] - plate[1]) / 2 + 3)
     return model
@@ -472,6 +480,73 @@ SCULPT = None
 COARSE = 1.0            # грубая сетка: знак поля везде
 BAND = 1.6              # у поверхности (|поле| меньше BAND по грубой сетке) поле считается точно
 
+# ---------------------------------------------------------------- малая статуя и части гиганта (02.12.2026)
+#
+# Одна лепка - две статуи разного размера: малая (SMALL от прежней, целиком, с плитой; четыре
+# на углах постамента) и гигант (GIANT от прежней, без плиты, по частям: ноги стоят на
+# постаменте, таз висит на кране, торс, голова и руки лежат на площадках команд). Части - поле
+# операций своих частей тела (Sculpt.part), обрезанное плоскостями по суставам: таз - у
+# тазобедренных суставов (ось таза), талия - на середине поясницы, шея - на середине шеи, руки -
+# у плечевых суставов (поперёк плеча; у торса остаётся начало плеча до среза). Плоскость -
+# max(поле, расстояние до неё со знаком): срез плоский и закрытый.
+SMALL = 0.75
+GIANT = 2.0
+SMALL_SCALE = SCALE * SMALL         # q3_scale моделей
+GIANT_SCALE = SCALE * GIANT
+HIP_PLANE = ((POINTS['hip_l'] + POINTS['hip_r']) / 2, AXES['pelvis'][:, 2])
+WAIST_PLANE = (POINTS['lumbar'] + (POINTS['thoracic'] - POINTS['lumbar']) * 0.5, AXES['abdomen'][:, 2])
+# шея: голова запрокинута к мячу - срез ближе к основанию шеи, поперёк линии C7 - затылок (поперёк оси
+# шеи срезал лицо и подбородок)
+NECK_PLANE = (POINTS['neck'] + (POINTS['head'] - POINTS['neck']) * 0.3, unit(POINTS['head'] - POINTS['neck']))
+SHOULDER_PLANES = {side: (POINTS[f'shoulder_{side}'], unit(POINTS[f'elbow_{side}'] - POINTS[f'shoulder_{side}'])) for side in 'lr'}
+MODELS = {
+    # имя: (масштаб, треугольников, ракетка, лёжа - (ось фигуры вдоль x, ось фигуры вверх) или None,
+    #       шаг мелкой сетки - делит COARSE нацело: голове гиганта мельче, иначе лицо рваное)
+    'athlete': (SMALL_SCALE, 36000, True, None, 0.5),
+    'giant_legs': (GIANT_SCALE, 36000, False, None, 0.5),
+    'giant_pelvis': (GIANT_SCALE, 14000, False, None, 0.5),
+    'giant_torso': (GIANT_SCALE, 24000, False, ('thorax', 2, 'thorax', 0), 0.5),     # на спине, голова по +x
+    'giant_head': (GIANT_SCALE, 24000, False, ('head', 0, 'head', 1), 0.25),         # на правом ухе, лицо по +x
+    'giant_arm_l': (GIANT_SCALE, 12000, False, ('arm_l', None, 'forearm_l', 0), 0.5),
+    'giant_arm_r': (GIANT_SCALE, 16000, True, ('flat',), 0.5),   # плашмя: вверх - наименьший размер (рука с ракеткой не в одной плоскости)
+}
+
+
+def plane(points, place):
+    point, normal = place
+    return (points - point) @ normal          # больше нуля - по нормали от плоскости
+
+
+def part_field(name):
+    """поле модели name (MODELS): функция (точки, запас) -> значения"""
+    def evaluate(parts):
+        return lambda points, margin: SCULPT.evaluate(points.copy(), margin=margin, parts=parts)
+    if name == 'athlete':
+        return lambda points, margin: SCULPT.evaluate(points.copy(), margin=margin)
+    if name == 'giant_legs':
+        legs = evaluate({'legs', 'shoes', 'shorts_legs'})
+        return lambda points, margin: np.maximum(legs(points, margin), plane(points, HIP_PLANE))
+    if name == 'giant_pelvis':
+        pelvis = evaluate({'trunk', 'shorts', 'legs', 'shorts_legs'})
+        return lambda points, margin: np.maximum.reduce([pelvis(points, margin), -plane(points, HIP_PLANE),
+                                                         plane(points, WAIST_PLANE)])
+    if name == 'giant_torso':
+        trunk = evaluate({'trunk', 'neck'})
+        shoulders = {side: evaluate({f'shoulder_{side}'}) for side in 'lr'}
+
+        def torso(points, margin):
+            field = trunk(points, margin)
+            for side in 'lr':
+                field = smooth_union(field, np.maximum(shoulders[side](points, margin), plane(points, SHOULDER_PLANES[side])), 1.8)
+            return np.maximum.reduce([field, -plane(points, WAIST_PLANE), plane(points, NECK_PLANE)])
+        return torso
+    if name == 'giant_head':
+        head = evaluate({'head', 'neck'})
+        return lambda points, margin: np.maximum(head(points, margin), -plane(points, NECK_PLANE))
+    side = name[-1]
+    arm = evaluate({f'shoulder_{side}', f'arm_{side}'})
+    return lambda points, margin: np.maximum(arm(points, margin), -plane(points, SHOULDER_PLANES[side]))
+
 
 def loader_surfaces(faces):
     """сколько поверхностей сделает из сетки загрузчик glb игры (tr_model_glb.c: подряд по
@@ -487,37 +562,42 @@ def loader_surfaces(faces):
     return surfaces
 
 
-def surface():
-    """поверхность тела: поле на грубой сетке (COARSE), у поверхности - точно на мелкой (VOXEL),
-    marching cubes, упрощение до TRIANGLES, порядок треугольников - по месту (поверхности
-    загрузчика игры заполняются плотнее), нормали - по разностям поля"""
+def surface(name='athlete', triangles=None):
+    """поверхность модели: поле на грубой сетке (COARSE), у поверхности - точно на мелкой (VOXEL),
+    marching cubes, упрощение, порядок треугольников - по месту (поверхности загрузчика игры
+    заполняются плотнее), нормали - по разностям поля; ракетка - отдельной сеткой"""
     global SCULPT
     from skimage.measure import marching_cubes
     from scipy.ndimage import map_coordinates, zoom
     import meshoptimizer
-    SCULPT = sculpt()
+    if SCULPT is None:
+        SCULPT = sculpt()
+    scale, budget, with_racket, _, voxel = MODELS[name]
+    triangles = triangles or budget
+    field = part_field(name)
     stack = np.array(list(POINTS.values()))
     low = np.floor(np.minimum(stack.min(axis=0) - 8.0, np.array([BASE[0], BASE[1], BASE[2]]) - 2.0))
     high = np.ceil(np.maximum(stack.max(axis=0) + 8.0, np.array([BASE[3], BASE[4], 1.0]) + 2.0))
     axes = [np.arange(low[index], high[index] + COARSE / 2, COARSE) for index in range(3)]
     grid = np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1).reshape(-1, 3)
-    coarse = SCULPT.evaluate(grid, margin=BAND + 2 * COARSE + 2.0).reshape([len(axis) for axis in axes]).astype(np.float32)
-    ratio = int(round(COARSE / VOXEL))
+    coarse = field(grid, BAND + 2 * COARSE + 2.0).reshape([len(axis) for axis in axes]).astype(np.float32)
+    ratio = int(round(COARSE / voxel))
+    assert abs(ratio * voxel - COARSE) < 1e-9, 'шаг мелкой сетки должен делить COARSE нацело'
     shape = [(size - 1) * ratio + 1 for size in coarse.shape]
     volume = zoom(coarse, [target / size for target, size in zip(shape, coarse.shape)], order=1, grid_mode=False)
     assert list(volume.shape) == shape, (volume.shape, shape)
     band = np.nonzero(np.abs(volume) < BAND)
     for start in range(0, len(band[0]), 1500000):
         index = tuple(component[start:start + 1500000] for component in band)
-        points = low + np.stack(index, axis=1) * VOXEL
-        volume[index] = SCULPT.evaluate(points, margin=BAND + 2.5)
-    verts, faces, _, _ = marching_cubes(volume, 0.0, spacing=(VOXEL, VOXEL, VOXEL))
+        points = low + np.stack(index, axis=1) * voxel
+        volume[index] = field(points, BAND + 2.5)
+    verts, faces, _, _ = marching_cubes(volume, 0.0, spacing=(voxel, voxel, voxel))
     verts = verts + low
     full = len(faces)
     # обход marching_cubes уже наружу для поля «минус внутри»
     indices = faces.astype(np.uint32).ravel()
     destination = np.zeros_like(indices)
-    count = meshoptimizer.simplify(destination, indices, verts.astype(np.float32), target_index_count=TRIANGLES * 3,
+    count = meshoptimizer.simplify(destination, indices, verts.astype(np.float32), target_index_count=triangles * 3,
                                    target_error=0.01)
     simplified = destination[:count].copy()
     ordered = np.zeros_like(simplified)
@@ -529,7 +609,7 @@ def surface():
     remap[order] = np.arange(len(order))
     verts = verts[order]
     faces = remap[faces]
-    coords = ((verts - low) / VOXEL).T
+    coords = ((verts - low) / voxel).T
     normals = np.zeros_like(verts)
     for axis in range(3):
         step = np.zeros((3, 1))
@@ -539,14 +619,80 @@ def surface():
     triangle = verts[faces]
     winding = np.cross(triangle[:, 1] - triangle[:, 0], triangle[:, 2] - triangle[:, 0])
     agree = (np.einsum('ij,ij->i', winding, normals[faces[:, 0]]) > 0).mean()
-    assert agree > 0.95, f'обход треугольников против нормалей: {agree:.2f}'
-    racket_positions, racket_normals, _, racket_faces = racket_mesh()
-    faces = np.concatenate([faces, racket_faces + len(verts)])
-    verts = np.concatenate([verts, racket_positions])
-    normals = np.concatenate([normals, racket_normals])
-    print(f'statue: grid {shape}, band {len(band[0])} points, marching cubes {full} -> {len(faces)} triangles, '
+    assert agree > 0.95, f'{name}: обход треугольников против нормалей: {agree:.2f}'
+    if with_racket:
+        racket_positions, racket_normals, _, racket_faces = racket_mesh()
+        faces = np.concatenate([faces, racket_faces + len(verts)])
+        verts = np.concatenate([verts, racket_positions])
+        normals = np.concatenate([normals, racket_normals])
+    print(f'{name}: grid {shape}, band {len(band[0])} points, marching cubes {full} -> {len(faces)} triangles, '
           f'game surfaces {loader_surfaces(faces)} of 256')
     return verts, normals, faces
+
+
+def figure_axis(spec_segment, spec_index, verts):
+    """ось фигуры: столбец оси сегмента или (index None) главная ось вершин части"""
+    if spec_index is not None:
+        return AXES[spec_segment][:, spec_index]
+    centred = verts - verts.mean(axis=0)
+    values, vectors = np.linalg.eigh(centred.T @ centred)
+    return vectors[:, 2]
+
+
+def lying(name, verts, normals):
+    """части на площадках: поворот (ось вдоль - в x, ось вверх - в z; для руки с ракеткой ось
+    вверх - нормаль к плоскости руки), затем на z = 0 и серединой в начало координат"""
+    spec = MODELS[name][3]
+    if spec is None:
+        return verts, normals
+    if spec[0] == 'flat':                        # плашмя: вверх - наименьший размер, вдоль - наибольший
+        centred = verts - verts.mean(axis=0)
+        _, vectors = np.linalg.eigh(centred.T @ centred)
+        along, up = vectors[:, 2], vectors[:, 0]
+    else:
+        along = unit(figure_axis(spec[0], spec[1], verts))
+    if spec[0] == 'flat':
+        pass
+    elif spec[2] == 'forearm_l':
+        up = AXES['forearm_l'][:, 0]
+    else:
+        up = AXES[spec[2]][:, spec[3]]
+    up = unit(up - along * (up @ along))
+    rotation = np.array([along, np.cross(up, along), up])       # строки: новые x, y, z
+    verts, normals = verts @ rotation.T, normals @ rotation.T
+    low, high = verts.min(axis=0), verts.max(axis=0)
+    verts = verts - np.array([(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, low[2]])
+    return verts, normals
+
+
+def collision_slices(verts, step=12.0, cell=3.0):
+    """столкновения модели (единицы карты, оси модели): по горизонтальным слоям высотой step -
+    прямоугольники вокруг связных пятен вершин слоя (сетка cell, пятна через одну клетку
+    сливаются); слои двух соседних высот с одинаковым пятном не объединяются - кирпичики"""
+    from scipy import ndimage
+    boxes = []
+    low_z, high_z = verts[:, 2].min(), verts[:, 2].max()
+    z0 = low_z
+    while z0 < high_z - 0.5:
+        z1 = min(z0 + step, high_z)
+        layer = verts[(verts[:, 2] >= z0 - 1) & (verts[:, 2] <= z1 + 1)][:, :2]
+        if len(layer) >= 4:
+            origin = layer.min(axis=0) - cell
+            cells = np.floor((layer - origin) / cell).astype(int)
+            grid = np.zeros(cells.max(axis=0) + 3, bool)
+            grid[cells[:, 0], cells[:, 1]] = True
+            labels, count = ndimage.label(ndimage.binary_dilation(grid, iterations=1))
+            owner = labels[cells[:, 0], cells[:, 1]]
+            for label in range(1, count + 1):
+                points = layer[owner == label]
+                if len(points) < 6:
+                    continue
+                x0, y0 = points.min(axis=0)
+                x1, y1 = points.max(axis=0)
+                boxes.append([round(float(x0), 1), round(float(y0), 1), round(float(x1), 1), round(float(y1), 1),
+                              round(float(z0), 1), round(float(z1), 1)])
+        z0 = z1
+    return boxes
 
 
 def preview(path, verts, faces):
@@ -660,20 +806,20 @@ def closeups(path, verts, normals, faces):
     Image.fromarray(np.concatenate(rows, axis=0).astype(np.uint8)).save(path)
 
 
-def write(out, verts, normals, faces):
+def write(out, name, verts, normals, faces, scale):
     import make_robots as mr
     part = mr.Part()
     part.add('bronze', verts, normals, verts[:, [0, 2]] / 32.0, faces)
-    root = mr.Node('athlete', (0, 0, 0), part)
+    root = mr.Node(name, (0, 0, 0), part)
     folder = os.path.join(out, FOLDER)
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, 'athlete.glb')
+    path = os.path.join(folder, f'{name}.glb')
     mr.write_glb(path, root, [], 1.0, FOLDER)
     data = open(path, 'rb').read()
     length = struct.unpack('<I', data[12:16])[0]
     document = json.loads(data[20:20 + length])
     binary = data[20 + length + 8:]
-    document['asset'].setdefault('extras', {}).update({'walker_no_muzzle': True, 'walker_ground_dirt': 0, 'q3_scale': SCALE})
+    document['asset'].setdefault('extras', {}).update({'walker_no_muzzle': True, 'walker_ground_dirt': 0, 'q3_scale': scale})
     text = json.dumps(document, separators=(',', ':')).encode()
     text += b' ' * ((4 - len(text) % 4) % 4)
     with open(path, 'wb') as handle:
@@ -683,20 +829,68 @@ def write(out, verts, normals, faces):
     shader = os.path.join(out, 'scripts', 'walker_site_statue.shader')
     os.makedirs(os.path.dirname(shader), exist_ok=True)
     if not os.path.exists(shader):
-        open(shader, 'w').write('// WALKER: statue of wk_site (make_site_statue.py, bake_weapons.py)\n')
-    print(f'athlete: {len(faces)} triangles, height {verts[:, 2].max():.1f} x {SCALE} = {verts[:, 2].max() * SCALE:.0f} units')
+        open(shader, 'w').write('// WALKER: statues of wk_site (make_site_statue.py, bake_weapons.py)\n')
+    print(f'{name}: {len(faces)} triangles, height {verts[:, 2].max() - verts[:, 2].min():.1f} x {scale} = '
+          f'{(verts[:, 2].max() - verts[:, 2].min()) * scale:.0f} units')
+
+
+def layout_entry(name, verts, scale):
+    """раскладка модели для карты (единицы карты, оси модели): столкновения, низ и верх"""
+    mapped = verts * scale
+    entry = {'scale': scale, 'collision': collision_slices(mapped), 'low': round(float(mapped[:, 2].min()), 1),
+             'high': round(float(mapped[:, 2].max()), 1)}
+    if name == 'giant_legs':
+        entry['ankle_middle'] = [round(float(value), 1) for value in (POINTS['ankle_l'] + POINTS['ankle_r']) / 2 * scale]
+        entry['stance'] = [round(float(value), 4) for value in unit((POINTS['ankle_l'] - POINTS['ankle_r'])[:2])]
+        entry['hip_cut'] = round(float(HIP_PLANE[0][2] * scale), 1)
+    if name == 'giant_pelvis':
+        # стропы: четыре точки на срезе у талии (оси талии: вперёд, влево), середина среза
+        point, normal = WAIST_PLANE
+        forward = unit(AXES['abdomen'][:, 0] - normal * (AXES['abdomen'][:, 0] @ normal))
+        left = np.cross(normal, forward)
+        top = mapped[np.abs(plane(verts, WAIST_PLANE)) < 0.6]
+        centre = top.mean(axis=0) if len(top) else point * scale
+        entry['top_centre'] = [round(float(value), 1) for value in centre]
+        entry['slings'] = [[round(float(value), 1) for value in centre + (forward * dx + left * dy) * scale]
+                           for dx, dy in ((3.0, 4.5), (3.0, -4.5), (-3.0, 4.5), (-3.0, -4.5))]
+    return entry
+
+
+def build(out, names=None):
+    """модели в out/models/sitestatue и раскладка statue_layout.json"""
+    layout = {}
+    for name in names or MODELS:
+        scale = MODELS[name][0]
+        verts, normals, faces = surface(name)
+        verts, normals = lying(name, verts, normals)
+        write(out, name, verts, normals, faces, scale)
+        layout[name] = layout_entry(name, verts, scale)
+    with open(os.path.join(out, FOLDER, 'statue_layout.json'), 'w') as handle:
+        json.dump(layout, handle, indent=1)
+    return layout
 
 
 def main(argv):
-    if len(argv) == 3 and argv[1] == '--preview':
-        verts, normals, faces = surface()
-        preview(argv[2], verts, faces)
-        closeups(argv[2].replace('.png', '_close.png'), verts, normals, faces)
-        print(f'{len(faces)} triangles, bounds {verts.min(axis=0).round(1)} {verts.max(axis=0).round(1)}')
+    if len(argv) >= 3 and argv[1] == '--preview':
+        names = argv[3:] or list(MODELS)
+        tiles = []
+        from PIL import Image
+        for name in names:
+            verts, normals, faces = surface(name)
+            verts, normals = lying(name, verts, normals)
+            path = argv[2].replace('.png', f'_{name}.png')
+            preview(path, verts, faces)
+            tiles.append(Image.open(path))
+            print(f'{name}: {len(faces)} triangles, bounds {verts.min(axis=0).round(1)} {verts.max(axis=0).round(1)}')
+        sheet = Image.new('RGB', (max(tile.width for tile in tiles), sum(tile.height for tile in tiles)), 'white')
+        offset = 0
+        for tile in tiles:
+            sheet.paste(tile, (0, offset))
+            offset += tile.height
+        sheet.save(argv[2])
         return 0
     if len(argv) == 2:
-        verts, normals, faces = surface()
-        write(argv[1], verts, normals, faces)
+        build(argv[1])
         return 0
     print(__doc__)
     return 1

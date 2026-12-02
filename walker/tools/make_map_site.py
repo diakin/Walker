@@ -7,12 +7,13 @@ python3 walker/tools/make_map_site.py <данные игры> <папка ком
 красные у южного, пять маяков — четыре у углов и один на верхней площадке постамента в центре.
 Постамент под статую недостроен (01.12.2026: был жилой дом, но гигантские лестницы к дому были
 нелогичны): бетонный массив высотой 28 м, четыре парадные лестницы по 32 ступени, местами
-гранитная облицовка и карниз, строительные леса, на площадке анкерные болты под статую и штабели
-гранитных плит. Сама статуя - бронзовый теннисист 34 м перед подачей (make_site_statue.py) - стоит на
-земле у юго-восточной части поля и ждёт установки, над ней крюк башенного крана. По полю
-штабели бетонных блоков в рост робота, бетонные трубы, бетономешалки и экскаваторы. За
-металлическим забором - ровная земля и новостройки (башни 18-25 этажей с фасадами из текстур);
-холмов и светящейся стены по краю поля нет, роботов останавливает забор.
+гранитная облицовка и карниз, строительные леса, на площадке штабели гранитных плит. Статуи
+(02.12.2026, make_site_statue.py) - бронзовый теннисист перед подачей: четыре малые на углах
+площадки постамента; гигант (вдвое больше прежней статуи) собирается: ноги стоят на площадке,
+маяк C между ними, таз висит на крюке башенного крана, торс, голова и руки лежат на площадках
+команд у маяков A и E. По полю штабели бетонных блоков в рост робота, бетонные трубы,
+бетономешалки и экскаваторы. За металлическим забором - улицы, машины, поле и ЛЭП (деревьев и
+домов нет с 02.12.2026); холмов и светящейся стены по краю поля нет, роботов останавливает забор.
 
 Масштаб (01.12.2026): роботы ростом 65-75 единиц - около 15 м при 4,5 единицы на метр. Ступени
 0,9 м, кран, техника и новостройки - в настоящих размерах.
@@ -27,7 +28,7 @@ make_props.py и make_map_beacons.py, как у «Больших Маяков».
 
 Сборка: walker/tools/build_site.sh <q3map> <bspc>.
 """
-import math, os, sys
+import json, math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw
 
@@ -79,6 +80,8 @@ TOWER_SHADERS = ('facade_a', 'facade_b', 'facade_c', 'tower_roof', 'tower_wall')
 isl.SHADER_PARMS.update({name: ('surfaceparm nonsolid',) for name in TOWER_SHADERS})
 # 02.12.2026: окрестности (make_site_surroundings.py) - своё небо с панорамой, тени деревьев
 # запекает q3map, карта освещения улиц мельче фасадов
+# 02.12.2026: без деревьев и многоэтажек за забором (улицы, машины, поле, ЛЭП остаются)
+surroundings.TREES = surroundings.BUILDINGS = False
 isl.SKY_SHADER = 'site_sky'
 isl.make_sky = surroundings.make_sky
 mb.EXTRA_SHADERS = surroundings.sky_shader()
@@ -105,19 +108,28 @@ STAIR_WIDE = 128                # половина ширины лестниц �
 STAIR_END = 100                 # половина ширины лестниц с торцов
 STRINGER_RISE = 6               # бортик лестниц над линией ступеней (ниже шага робота 18 вместе со ступенью)
 RAMP_SHOULDER = 1.5             # насыпи у лестниц: откос за углом постамента (подъём на единицу в сторону)
-# статуя ждёт установки на земле (вместо штабеля блоков у маяка E), лицом к центру поля и к
-# солнцу (SUN_AZIMUTH 140): с другой стороны, у маяка A, она стояла бы к полю тёмным силуэтом
-STATUE = (505, -600)
-STATUE_ANGLE = 130
-# кран в настоящих пропорциях (01.12.2026): башня 2,2 м, высота 64 м, стрела 66 м, консоль 20 м;
-# стоит у статуи, стрела на восток, крюк над статуей (поднимать на постамент)
-CRANE_X, CRANE_Y = 330, -600
-CRANE_DIRECTION = 1             # стрела в сторону +x
+# статуи (02.12.2026): четыре малые на углах площадки постамента, гигант по частям - ноги у маяка
+# C, таз на кране, торс, голова и руки на площадках команд. Модели и раскладка (столкновения
+# срезами, низ, стропы таза) - make_site_statue.py, statue_layout.json; build_site.sh собирает их
+# до карты
+CORNER_ANGLES = {(-1, 1): 135, (1, 1): 45, (-1, -1): 225, (1, -1): 315}   # малые статуи лицом наружу
+GIANT_DIRECTION = 32            # линия ступней гиганта (от правой к левой): на северо-восток, по диагонали площадки
+PELVIS_LIFT = 40                # таз висит на кране над срезом ног
+# площадки команд: середина, поворот, части (имя модели, место на площадке, поворот); один набор
+# частей на две площадки, пара с поворотом на 180°
+PLATFORMS = {'blue': ((-430, 655), 180, [('giant_torso', (-55, 35), 0), ('giant_arm_r', (5, -45), 0)]),
+             'red': ((430, -655), 0, [('giant_head', (60, 35), 30), ('giant_arm_l', (-15, -40), 0)])}
+PLATFORM_HALF = (110, 85)
+PLATFORM_HEIGHT = 6             # ниже шага робота (18)
+# кран (02.12.2026): к югу от постамента, стрела на север, крюк над тазом гиганта; выше прежнего
+# (290 - 64 м): мог бы поставить на место и голову гиганта. Место по x, вылет крюка и длина стрелы -
+# по тазу (statues)
+CRANE_X, CRANE_Y = 0, -470
 CRANE_HALF = 5
-CRANE_TOP = 290
-CRANE_JIB = 300
-CRANE_COUNTER = 90
-CRANE_HOOK = 175                # от башни до крюка: над статуей
+CRANE_TOP = 540
+CRANE_COUNTER = 110
+PELVIS = {}                     # таз на кране: origin, angle, base, top, slings (statues -> crane)
+CRANE_LINE = []                 # стрела на плане сверху
 BLOCK = (24, 12, 12)            # бетонный блок штабеля: 5,3 × 2,7 × 2,7 м
 
 # отвалы на поле (x, y, радиус, высота, материал): каждый и его копия, повёрнутая на 180°
@@ -540,11 +552,13 @@ def pedestal():
     """недостроенный постамент под статую (01.12.2026, вместо жилого дома): бетонный массив
     540 × 340 высотой 128 (28 м) с фундаментной плитой, четыре парадные лестницы. Не закончен:
     гранитная облицовка низа и гранитный карниз - только на части фасадов, у северо-западного и
-    юго-восточного углов строительные леса, на площадке анкерные болты под статую и штабели
+    юго-восточного углов строительные леса, на площадке штабели
     гранитных плит (укрытия ниже робота). Всё, что влияет на игру, симметрично повороту на 180°."""
     box(-HOUSE_X - 16, -HOUSE_Y - 16, -16, HOUSE_X + 16, HOUSE_Y + 16, 6, 'concrete_dark', 'concrete')
     # массив: структурный браш (делит карту для видимости)
-    isl.add_box(-HOUSE_X, -HOUSE_Y, -16, HOUSE_X, HOUSE_Y, ROOF, 'concrete', 'concrete', isl.CAULK, detail=False)
+    # 02.12.2026: верх массива на Z0 + ROOF, как у лестниц и насыпей (был на ROOF - на 24 ниже: круг
+    # маяка C висел над площадкой, лестницы выходили выше неё)
+    isl.add_box(-HOUSE_X, -HOUSE_Y, -16, HOUSE_X, HOUSE_Y, Z0 + ROOF, 'concrete', 'concrete', isl.CAULK, detail=False)
     FOOTPRINTS.append(([(-HOUSE_X, -HOUSE_Y), (HOUSE_X, -HOUSE_Y), (HOUSE_X, HOUSE_Y), (-HOUSE_X, HOUSE_Y)], (178, 176, 168)))
     # открытые участки фасадов (между лестницами): (ось, знак, от, до)
     segments = []
@@ -578,21 +592,15 @@ def pedestal():
             position = piece_end
         if kind in (('y', 1), ('x', 1)):
             facade_box(axis, side, start, end, ROOF - 8, ROOF + 2, 3, 'granite')
-    # анкерные болты под статую в центре площадки и стальная рама по их кругу
-    mesh = props.Mesh()
-    for index in range(16):
-        angle = 2 * math.pi * index / 16
-        x, y = 34 * math.cos(angle), 34 * math.sin(angle)
-        props.cylinder(mesh, 'metal_rust', (x, y, Z0 + ROOF + 3), (x, y, Z0 + ROOF + 7), 0.7, 8)
-        props.cylinder(mesh, 'metal_dark', (x, y, Z0 + ROOF + 3), (x, y, Z0 + ROOF + 4), 1.4, 8)
-    props.add_prop('statue_anchors', mesh)
+    # анкерных болтов в центре нет (02.12.2026): там стоят ноги гиганта
     # штабели гранитных плит на площадке у длинных краёв (там, где у дома были бетонные панели)
     for side in (1, -1):
         for start, end in ((-HOUSE_X + 12, -STAIR_WIDE - 28), (STAIR_WIDE + 28, HOUSE_X - 12)):
             # один штабель посередине участка: по бокам проходы около 40 (робот 30 в ширину);
             # было два, щели 11-18, и к длинным краям площадки было не подойти (02.12.2026)
-            center = (start + end) / 2
-            slab_stack(f'slabs_{side}_{int(center)}', center, side * (HOUSE_Y - 20), Z0 + ROOF + 3,
+            # 02.12.2026: у лестницы, углы площадки - под малые статуи; на площадке, не над ней
+            center = start + 20 if start > 0 else end - 20
+            slab_stack(f'slabs_{side}_{int(center)}', center, side * (HOUSE_Y - 20), Z0 + ROOF,
                        int(center * side) % 97)
     scaffolding()
     stairs()
@@ -723,24 +731,24 @@ def beacon_c():
 # ================================================================ кран
 
 def crane():
-    """башенный кран в настоящих пропорциях (01.12.2026; роботы около 15 м, 4,5 единицы на метр):
-    решётчатая башня 2,2 м (10 единиц) высотой 64 м, поворотная часть с кабиной, стрела 66 м,
-    противовесная консоль 20 м с плитами противовеса, оголовок с тягами, тележка, канаты и крюк
-    со стропами к плечам статуи (кран готовится поднять её на постамент). Стоит у статуи, стрела
-    по CRANE_DIRECTION. Модели (три части: MD3 до ±511 единиц), столкновения - один брус по
-    башне (робот шире её проёмов, между стойками не пройти)."""
-    x0, y0, half = CRANE_X, CRANE_Y, CRANE_HALF
-    sign = CRANE_DIRECTION
+    """башенный кран (01.12.2026; 02.12.2026 - к югу от постамента, стрела на север, выше): решётчатая
+    башня 2,2 м (10 единиц) высотой CRANE_TOP, поворотная часть с кабиной, стрела до крюка над
+    тазом гиганта и ещё на 60, противовесная консоль с плитами противовеса, оголовок с тягами,
+    тележка, канаты и крюк со стропами к тазу (кран ставит таз на ноги). Модели (три части: MD3
+    до ±511 единиц от середины), столкновения - один брус по башне."""
+    # 02.12.2026: стрела на север (+y), башня под линией крюка, крюк над серединой таза гиганта
+    hook_x, hook_y = local(PELVIS['origin'], PELVIS['angle'], PELVIS['top'][0], PELVIS['top'][1])
+    x0, y0, half = hook_x, CRANE_Y, CRANE_HALF
     ground = isl.ground_min(x0 - 14, y0 - 14, x0 + 14, y0 + 14)
     base, top = ground + 6, Z0 + CRANE_TOP
 
     def at(dx, dy, z):
-        """точка в осях крана: dx - вдоль стрелы"""
-        return (x0 + sign * dx, y0 + dy, z)
+        """точка в осях крана: dx - вдоль стрелы (на север), dy - вбок (на запад)"""
+        return (x0 - dy, y0 + dx, z)
 
     def cbox(mesh, material, dx0, dy0, z0, dx1, dy1, z1, bottom=False):
-        xa, xb = sorted((x0 + sign * dx0, x0 + sign * dx1))
-        props.box(mesh, material, xa, y0 + dy0, z0, xb, y0 + dy1, z1, bottom=bottom)
+        (xa, ya, _), (xb, yb, _) = at(dx0, dy0, 0), at(dx1, dy1, 0)
+        props.box(mesh, material, min(xa, xb), min(ya, yb), z0, max(xa, xb), max(ya, yb), z1, bottom=bottom)
 
     corners = [(-half, -half), (half, -half), (half, half), (-half, half)]
     tower = props.Mesh()
@@ -768,6 +776,9 @@ def crane():
     head = props.Mesh()
     jib_z = top + 8
     counter = -CRANE_COUNTER
+    hook = hook_y - y0                      # вылет крюка
+    length = hook + 60
+    CRANE_LINE[:] = [at(counter, 0, 0)[:2], at(length, 0, 0)[:2]]
     props.cylinder(head, 'metal_dark', (x0, y0, top), (x0, y0, top + 2), 6.5, 16)
     cbox(head, 'crane_yellow', -6, -6, top + 2, 6, 6, jib_z, True)
     # кабина 2,4 × 2 × 2,5 м сбоку от башни, стёкла спереди и сбоку
@@ -788,14 +799,13 @@ def crane():
         span = 5 * (1 - (z - jib_z - 2) / 48)
         for first, second in (((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((1, 1), (-1, 1)), ((-1, 1), (-1, -1))):
             props.beam(head, 'crane_yellow', at(first[0] * span, first[1] * span, z), at(second[0] * span, second[1] * span, z), 0.6)
-    props.beam(head, 'metal_dark', apex, at(200, 0, jib_z + 7), 0.4)
+    props.beam(head, 'metal_dark', apex, at(length * 0.66, 0, jib_z + 7), 0.4)
     props.beam(head, 'metal_dark', apex, at(counter + 4, 0, jib_z + 2), 0.4)
     props.cylinder(head, 'beacon_red', at(0, 0, jib_z + 50), at(0, 0, jib_z + 52), 0.9, 8)
     props.add_prop('crane_head', head)
 
     # стрела: треугольное сечение 8 × 8 (1,8 м), пояса и раскосы через 12
     jib = props.Mesh()
-    length = CRANE_JIB
     for dy in (-4, 4):
         props.beam(jib, 'crane_yellow', at(6, dy, jib_z + 1), at(length, dy, jib_z + 1), 1.0)
     props.beam(jib, 'crane_yellow', at(6, 0, jib_z + 9), at(length - 4, 0, jib_z + 6), 1.0)
@@ -807,48 +817,97 @@ def crane():
         props.beam(jib, 'crane_yellow', at(dx, -4, jib_z + 1), at(dx, 4, jib_z + 1), 0.6)
     props.beam(jib, 'crane_yellow', at(length - 4, 0, jib_z + 6), at(length, -4, jib_z + 1), 0.8)
     props.beam(jib, 'crane_yellow', at(length - 4, 0, jib_z + 6), at(length, 4, jib_z + 1), 0.8)
-    # тележка, канаты, крюковая обойма; стропы к плечам статуи
-    hook = CRANE_HOOK
+    # тележка, канаты, крюковая обойма; стропы к тазу гиганта (02.12.2026)
     cbox(jib, 'metal_dark', hook - 4, -5, jib_z - 2, hook + 4, 5, jib_z + 0.5, True)
-    statue_ground = statue_ground_level()
-    hook_top = statue_ground + 5 + STATUE_TOP + 22
+    hook_top = PELVIS['base'] + PELVIS['top'][2] + 45
     for dy in (-1, 1):
         props.beam(jib, 'metal_dark', at(hook, dy, jib_z - 2), at(hook, dy, hook_top + 3), 0.25)
     cbox(jib, 'crane_yellow', hook - 2, -1.5, hook_top, hook + 2, 1.5, hook_top + 3, True)
     props.cylinder(jib, 'metal_dark', at(hook, 0, hook_top), at(hook, 0, hook_top - 2), 0.5, 8)
-    for sling_x, sling_y, sling_z in statue_model.SLINGS:
-        sx, sy = local(STATUE, STATUE_ANGLE, sling_x * STATUE_SCALE, sling_y * STATUE_SCALE)
-        props.beam(jib, 'metal_dark', at(hook, 0, hook_top - 2), (sx, sy, statue_ground + 5 + sling_z * STATUE_SCALE), 0.3)
+    for sling_x, sling_y, sling_z in PELVIS['slings']:
+        sx, sy = local(PELVIS['origin'], PELVIS['angle'], sling_x, sling_y)
+        props.beam(jib, 'metal_dark', at(hook, 0, hook_top - 2), (sx, sy, PELVIS['base'] + sling_z), 0.5)
     props.add_prop('crane_jib', jib)
 
 
-# ================================================================ статуя
+# ================================================================ статуи
 
-STATUE_SCALE = statue_model.SCALE
-STATUE_TOP = statue_model.TOP * STATUE_SCALE   # ракетка и поднятая рука, единицы карты (по позе, make_site_statue.TOP)
-
-
-def statue_ground_level():
-    reach = 30 * STATUE_SCALE
-    return isl.ground_min(STATUE[0] - reach, STATUE[1] - reach, STATUE[0] + reach, STATUE[1] + reach)
+def statue_layout():
+    with open(os.path.join(isl.DATA, statue_model.FOLDER, 'statue_layout.json')) as handle:
+        return json.load(handle)
 
 
-def statue():
-    """бронзовый теннисист (make_site_statue.py, модель misc_walker_model с запечёнными
-    текстурами, игра увеличивает её в STATUE_SCALE раз) на земле у маяка E, вместо штабеля
-    блоков; его пара с поворотом - штабель блоков (field). Плита статуи лежит на земле.
-    Столкновения и тени - statue_model.COLLISION: плита, ноги, корпус, голова; поднятые руки и
-    ракетка без столкновений."""
-    origin, angle = STATUE, STATUE_ANGLE
-    base = statue_ground_level() + 5
-    MACHINE_ENTITIES.append({'classname': 'misc_walker_model', 'model': 'models/sitestatue/athlete.md3',
+def statue_entity(name, origin, angle, base):
+    MACHINE_ENTITIES.append({'classname': 'misc_walker_model', 'model': f'{statue_model.FOLDER}/{name}.md3',
                              'origin': f'{origin[0]:.0f} {origin[1]:.0f} {base:.0f}', 'angle': f'{angle % 360:.0f}'})
-    for x0, y0, x1, y1, z0, z1 in statue_model.COLLISION:
-        x0, y0, x1, y1, z0, z1 = (value * STATUE_SCALE for value in (x0, y0, x1, y1, z0, z1))
-        clip_rect(origin, angle, x0, y0, x1, y1, base + z0 - (8 if z0 < 0 else 0), base + z1, None)
-        caster_box(origin, angle, base, x0, y0, z0, x1, y1, z1)
-    x0, y0, _, x1, y1, _ = (value * STATUE_SCALE for value in statue_model.BASE)
-    FOOTPRINTS.append(([local(origin, angle, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], (150, 106, 62)))
+
+
+CASTER_SHARE = 0.6              # тень статуи - кирпичик, ужатый к середине: объём тени внутри бронзы
+
+
+def model_collision(entry, origin, angle, base, clip=True):
+    """столкновения и тени модели по раскладке: кирпичики по слоям (единицы карты, оси модели).
+    Тень - по тем же кирпичикам, ужатым до CASTER_SHARE: кирпичик охватывает слой целиком и
+    выступает за поверхность, его объём тени затемнял саму статую угловатыми пятнами"""
+    for x0, y0, x1, y1, z0, z1 in entry['collision']:
+        if clip and (x1 - x0) * (y1 - y0) > 4:
+            clip_rect(origin, angle, x0, y0, x1, y1, base + z0, base + z1)
+        middle_x, middle_y = (x0 + x1) / 2, (y0 + y1) / 2
+        half_x, half_y = (x1 - x0) / 2 * CASTER_SHARE, (y1 - y0) / 2 * CASTER_SHARE
+        caster_box(origin, angle, base, middle_x - half_x, middle_y - half_y, z0, middle_x + half_x, middle_y + half_y, z1)
+
+
+def lowest_boxes(entry, height=14):
+    """прямоугольники нижнего слоя модели - для плана сверху"""
+    low = entry['collision'][0][4] if entry['collision'] else 0
+    return [box for box in entry['collision'] if box[4] < low + height]
+
+
+def statues():
+    """малые статуи на углах площадки постамента, ноги гиганта у маяка C, таз на кране (место -
+    для крана), площадки команд с торсом, головой и руками (02.12.2026)"""
+    layout = statue_layout()
+    top = Z0 + ROOF
+    small = layout['athlete']
+    plate = [(x * small['scale'], y * small['scale']) for x, y in
+             ((statue_model.BASE[0], statue_model.BASE[1]), (statue_model.BASE[3], statue_model.BASE[1]),
+              (statue_model.BASE[3], statue_model.BASE[4]), (statue_model.BASE[0], statue_model.BASE[4]))]
+    for (sign_x, sign_y), angle in CORNER_ANGLES.items():
+        # плита целиком на площадке, в 4 от края
+        turned = [local((0, 0), angle, x, y) for x, y in plate]
+        origin = (sign_x * (HOUSE_X - 4 - max(sign_x * x for x, _ in turned)),
+                  sign_y * (HOUSE_Y - 4 - max(sign_y * y for _, y in turned)))
+        base = top - small['low']
+        statue_entity('athlete', origin, angle, base)
+        model_collision(small, origin, angle, base)
+        FOOTPRINTS.append(([local(origin, angle, x, y) for x, y in plate], (150, 106, 62)))
+    legs = layout['giant_legs']
+    angle = GIANT_DIRECTION - math.degrees(math.atan2(legs['stance'][1], legs['stance'][0]))
+    middle_x, middle_y = local((0, 0), angle, legs['ankle_middle'][0], legs['ankle_middle'][1])
+    origin, base = (-middle_x, -middle_y), top + 1
+    statue_entity('giant_legs', origin, angle, base)
+    model_collision(legs, origin, angle, base)
+    for x0, y0, x1, y1, _, _ in lowest_boxes(legs):
+        FOOTPRINTS.append(([local(origin, angle, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], (150, 106, 62)))
+    pelvis = layout['giant_pelvis']
+    statue_entity('giant_pelvis', origin, angle, base + PELVIS_LIFT)
+    model_collision(pelvis, origin, angle, base + PELVIS_LIFT, clip=False)    # высоко над роботами: только тень
+    PELVIS.update(origin=origin, angle=angle, base=base + PELVIS_LIFT, top=pelvis['top_centre'], slings=pelvis['slings'])
+    for team, (centre, platform_angle, parts) in PLATFORMS.items():
+        half_x, half_y = PLATFORM_HALF
+        corners = [local(centre, platform_angle, x, y) for x, y in ((-half_x, -half_y), (half_x, -half_y), (half_x, half_y), (-half_x, half_y))]
+        ground = isl.ground_min(min(x for x, _ in corners), min(y for _, y in corners), max(x for x, _ in corners), max(y for _, y in corners))
+        isl.add_prism(corners, ground - 16, ground + PLATFORM_HEIGHT, 'concrete', 'concrete_dark')
+        FOOTPRINTS.append((corners, (186, 184, 176)))
+        surface = ground + PLATFORM_HEIGHT
+        for name, (x, y), yaw in parts:
+            entry = layout[name]
+            place, part_angle = local(centre, platform_angle, x, y), platform_angle + yaw
+            statue_entity(name, place, part_angle, surface - entry['low'])
+            model_collision(entry, place, part_angle, surface - entry['low'])
+            for x0, y0, x1, y1, _, _ in lowest_boxes(entry, 40):
+                FOOTPRINTS.append(([local(place, part_angle, px, py) for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))],
+                                   (150, 106, 62)))
 
 
 # ================================================================ техника и материалы
@@ -1043,21 +1102,22 @@ def block_row(name, x, y, angle, length, width, seed):
 
 
 def field():
-    """предметы поля парами с поворотом на 180° (расстановка черновика)"""
+    """предметы поля: штабели блоков и трубы - парами с поворотом на 180°; экскаватор и
+    бетономешалка (02.12.2026) - не парами: экскаватор, стоявший у маяка B, и бетономешалка у
+    восточной лестницы поменялись местами"""
     items = [
-        (excavator, 'excavator', 170, 580, 200, ()),
         (block_row, 'row', -790, 270, 90, (250, 36, 2200)),
         (pipes, 'pipes', 808, 270, 90, ()),
-        (mixer_truck, 'mixer', -640, -30, 0, ()),
     ]
-    # статуя у маяка E (statue) - её пара с поворотом: штабель блоков по плите статуи у маяка A
-    sx, sy = rotated(*STATUE)
-    block_pile('stack_s', sx, sy, STATUE_ANGLE + 180, 84, 60, 9, 2150)
     for function, name, x, y, angle, extra in items:
         function(f'{name}_n', x, y, angle, *extra)
         rx, ry = rotated(x, y)
         extra2 = tuple(value + 50 if isinstance(value, int) and value >= 2000 else value for value in extra)
         function(f'{name}_s', rx, ry, angle + 180, *extra2)
+    excavator('excavator_s', -170, -580, 20)
+    mixer_truck('mixer_n', -640, -30, 0)
+    excavator('excavator_n', 640, 30, 160)
+    mixer_truck('mixer_s', 170, 590, 200)
 
 
 def fence():
@@ -1103,8 +1163,8 @@ def layout():
         else:
             pads[letter] = (x, y, mb.beacon_pad(letter, x, y))
     pedestal()
+    statues()
     crane()
-    statue()
     field()
     fence()
     surroundings.build()
@@ -1124,8 +1184,7 @@ def levelshot():
     project = lambda px, py: ((px + PLAY) * scale, (PLAY - py) * scale)
     for polygon, color in FOOTPRINTS:
         draw.polygon([project(px, py) for px, py in polygon], fill=color, outline=tuple(int(value * 0.6) for value in color))
-    draw.line([project(CRANE_X - CRANE_DIRECTION * CRANE_COUNTER, CRANE_Y), project(CRANE_X + CRANE_DIRECTION * CRANE_JIB, CRANE_Y)],
-              fill=(206, 160, 38), width=3)
+    draw.line([project(*CRANE_LINE[0]), project(*CRANE_LINE[1])], fill=(206, 160, 38), width=3)
     for _, x, y in mb.BEACONS:
         radius = mb.BEACON_RADIUS * scale
         cx, cy = project(x, y)

@@ -226,9 +226,15 @@ def streets(side, to_map, height):
                  bottom='ao_side')
 
 
+TREES = True                    # make_map_site выключает деревья и дома (02.12.2026)
+BUILDINGS = True
+
+
 def building(to_map, u0, v0, u1, v1, floors, style):
     """дом: коробка с фасадом (окна в этажах от z = 0: размеры кратны 16), кровля, парапет,
     на башне - машинное помещение"""
+    if not BUILDINGS:
+        return
     top = floors * FLOOR
     flat_box(to_map, u0, v0, u1, v1, -16, top, f'facade_{style}', 'tower_wall')
     flat_box(to_map, u0, v0, u1, v1, top, top + 3, 'tower_roof', 'tower_wall')
@@ -239,6 +245,8 @@ def building(to_map, u0, v0, u1, v1, floors, style):
 
 def tree(mesh, x, y, height, radius, local_rng, dark=False, single=False):
     """дерево: ствол и одна-две кроны (икосаэдр из 80 треугольников, неровный)"""
+    if not TREES:
+        return
     props.cylinder(mesh, 'bark', (x, y, Z0 - 2), (x, y, Z0 + height * 0.45), max(1.2, radius * 0.12), 4, caps=False)
     blobs = 1 if single or local_rng.random() < 0.6 else 2
     sphere_points, sphere_faces = props.icosphere(1)
