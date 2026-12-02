@@ -675,7 +675,9 @@ TROPHY = {
     'racket_aim': (-0.067, -0.044, 0.300),
 }
 # ракетка в долях роста: длина 68,5 см при росте 1,8 м; головка 33 см
-RACKET = {'grip': 0.40, 'butt': 0.028, 'length': 0.381, 'head': 0.183, 'head_width': 0.144}
+# 02.12.2026: ручка лежит на ладони, а не в плоскости кисти - ось ручки сдвинута к ладони (ось кисти y)
+# на полтолщины ладони и радиус ручки (palm); иначе ручка проходила сквозь кисть и торчала с обеих сторон
+RACKET = {'grip': 0.40, 'butt': 0.028, 'length': 0.381, 'head': 0.183, 'head_width': 0.144, 'palm': 0.019}
 
 
 def trophy_targets(height=1.0):
@@ -701,6 +703,10 @@ def trophy_targets(height=1.0):
              {'point': 'wrist_r', 'near': 'shoulder_r', 'offset': tuple(wrist), 'frame': 'thorax'},
              {'segment': 'hand_r', 'axis': (1, 0, 0), 'near': 'vertex', 'offset': tuple(np.asarray(t['racket_aim']) * height),
               'frame': 'thorax', 'from': 'wrist_r', 'weight': 0.6},
+             # 02.12.2026 (замечание пользователя): ладонь с ракеткой смотрит вперёд, туда же, куда грудь, -
+             # сзади видна тыльная сторона кисти, а не пальцы на ручке (ладонь - ось кисти y)
+             {'segment': 'hand_r', 'axis': (0, 1, 0), 'near': 'wrist_r', 'offset': (height, 0, 0), 'frame': 'thorax',
+              'from': 'wrist_r', 'weight': 0.5},
              {'segment': 'head', 'axis': (1, 0, 0), 'at': ball, 'from': 'eyes', 'weight': 0.5}]), ball
 
 
@@ -709,7 +715,7 @@ def racket(frames, world, height):
     ось вдоль ракетки и нормаль струн (ручка - по оси кисти x, струны - по ладони)"""
     rotation, _ = frames['hand_r']
     along, face = rotation @ np.array([1.0, 0, 0]), rotation @ np.array([0, 1.0, 0])
-    fist = world['wrist_r'] + (world['fingertip_r'] - world['wrist_r']) * RACKET['grip']
+    fist = world['wrist_r'] + (world['fingertip_r'] - world['wrist_r']) * RACKET['grip'] + face * RACKET['palm'] * height
     butt = fist - along * RACKET['butt'] * height
     tip = butt + along * RACKET['length'] * height
     centre = tip - along * RACKET['head'] * height / 2

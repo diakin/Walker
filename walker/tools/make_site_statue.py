@@ -287,6 +287,11 @@ class Sculpt:
         return field
 
 
+def hk_racket_palm():
+    import human_kinematics as hk
+    return hk.RACKET.get('palm', 0.0)
+
+
 def sculpt():
     model = Sculpt()
     s = model
@@ -367,12 +372,15 @@ def sculpt():
     s.part = 'arm_r'
     hand, palm_side = 'hand_r', 1
     grip_height = -DRILLIS_LENGTHS['hand'] * 0.40
+    grip_offset = hk_racket_palm() * FIGURE_HEIGHT      # ось ручки - на ладони (human_kinematics.RACKET['palm'])
     for position, radius in ((1.35, 0.46), (0.45, 0.48), (-0.45, 0.46), (-1.25, 0.4)):
+        # пальцы кольцом вокруг ручки со стороны ладони: от тыльной стороны ладони через низ ручки,
+        # её наружную сторону и верх обратно к ладони; сзади пальцы закрывают ручку
         ring = []
-        for angle in (-35, 50, 120, 175):
+        for angle in (-10, 60, 130, 200, 255):
             rad = math.radians(angle)
-            ring.append(at(hand, (position, palm_side * 1.7 * math.sin(rad), grip_height - 1.7 * math.cos(rad))))
-        s.chain(ring, [radius, radius, radius * 0.92, radius * 0.85], 0.25)
+            ring.append(at(hand, (position, palm_side * (grip_offset + 1.6 * math.sin(rad)), grip_height - 1.6 * math.cos(rad))))
+        s.chain(ring, [radius, radius, radius * 0.95, radius * 0.9, radius * 0.85], 0.25)
     s.chain([at(hand, (1.7, palm_side * 0.5, -1.6)), at(hand, (2.3, palm_side * 1.6, -3.0)), at(hand, (1.5, palm_side * 2.0, -4.2))],
             [0.6, 0.5, 0.44], 0.3)
     s.cone(at('forearm_r', (0, 0, -DRILLIS_LENGTHS['forearm'] + 2.6)), at('forearm_r', (0, 0, -DRILLIS_LENGTHS['forearm'] + 0.9)),

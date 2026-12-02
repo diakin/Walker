@@ -479,7 +479,7 @@ function draw() {
   if (view.racket) {
     // ракетка в кулаке правой руки: ручка по оси кисти x (к большому пальцу), струны по ладони
     const hand = frames.hand_r.R, along = column(hand, 0), face = column(hand, 1), across = cross(face, along), R = DATA.racket;
-    const fist = add(world.wrist_r, mul(sub(world.fingertip_r, world.wrist_r), R.grip));
+    const fist = add(add(world.wrist_r, mul(sub(world.fingertip_r, world.wrist_r), R.grip)), mul(face, R.palm || 0));   // ручка на ладони
     const butt = sub(fist, mul(along, R.butt)), tip = add(butt, mul(along, R.length)), throat = sub(tip, mul(along, R.head));
     const centre = sub(tip, mul(along, R.head / 2));
     const stroke = (points, width) => { ctx.lineWidth = width; ctx.beginPath(); points.map(cam.project).forEach((point, index) => index ? ctx.lineTo(point[0], point[1]) : ctx.moveTo(point[0], point[1])); ctx.stroke(); };
