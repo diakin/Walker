@@ -244,6 +244,7 @@ slots point at weapons that exist, fit and are not mounted twice
 static void Account_Check( account_t *account ) {
 	accountRobot_t	*all[ROBOT_HANGAR_SIZE + ROBOT_STORAGE_SIZE];
 	int				count = 0, robot, slot, other, otherSlot;
+	int				removed[ROBOT_MAX_SLOTS], numRemoved, index;
 
 	for ( robot = 0; robot < account->numRobots; robot++ ) {
 		all[count++] = &account->robots[robot];
@@ -253,13 +254,19 @@ static void Account_Check( account_t *account ) {
 	}
 	for ( robot = 0; robot < count; robot++ ) {
 		accountRobot_t	*entry = all[robot];
+		numRemoved = 0;
 		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
 			int		weapon = entry->slots[slot];
 			if ( weapon < 0 ) {
 				continue;
 			}
-			if ( weapon >= account->numWeapons || !BG_WeaponFits( entry->type, slot, account->weapons[weapon].type ) ) {
+			if ( weapon >= account->numWeapons ) {
 				entry->slots[slot] = -1;
+				continue;
+			}
+			if ( !BG_WeaponFits( entry->type, slot, account->weapons[weapon].type ) ) {
+				entry->slots[slot] = -1;
+				removed[numRemoved++] = weapon;		// stays the pilot's, free
 				continue;
 			}
 			for ( other = 0; other <= robot; other++ ) {
@@ -267,6 +274,20 @@ static void Account_Check( account_t *account ) {
 					if ( ( other < robot || otherSlot < slot ) && all[other]->slots[otherSlot] == weapon ) {
 						entry->slots[slot] = -1;
 					}
+				}
+			}
+		}
+		// WALKER 02.12.2026: the slots of a robot changed (STRIZH: one light mount instead of
+		// medium + light) - an empty slot takes a weapon taken off this robot that fits it
+		for ( slot = 0; slot < bg_robots[entry->type].numSlots; slot++ ) {
+			if ( entry->slots[slot] >= 0 ) {
+				continue;
+			}
+			for ( index = 0; index < numRemoved; index++ ) {
+				if ( removed[index] >= 0 && BG_WeaponFits( entry->type, slot, account->weapons[removed[index]].type ) ) {
+					entry->slots[slot] = removed[index];
+					removed[index] = -1;
+					break;
 				}
 			}
 		}
