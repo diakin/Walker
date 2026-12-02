@@ -1121,9 +1121,11 @@ def field():
 
 def fence():
     """забор из профнастила за границей поля (роботы к нему не подходят): листы 64 по ходу
-    рельефа, столбы, по три модели на сторону"""
+    рельефа, столбы, по три модели на сторону. 03.12.2026: вчетверо ниже (было 70) - роботов
+    останавливают невидимые стены common/clip у края игровой зоны (make_map_islands.py, PLAY_X
+    = PLAY + 94, от низа карты почти до неба), а не забор"""
     distance = PLAY + 96
-    height = 70
+    height = 17.5
     for side_index, (axis_x, axis_y) in enumerate(((1, 0), (0, 1), (-1, 0), (0, -1))):
         normal = np.array([axis_y, -axis_x], dtype=float)         # наружу
         along = np.array([axis_x, axis_y], dtype=float)
