@@ -1460,6 +1460,12 @@ static void CG_PlayerAnimation( centity_t *cent, int *legsOld, int *legs, float 
 				}
 			}
 		}
+		// WALKER 02.12.2026: the dash flies on the thrust: the legs stop where they are
+		if ( ( cent->currentState.eFlags & EF_ABILITY )
+			&& bg_robots[BG_RobotByModel( ci->modelName )].ability == ABILITY_DASH ) {
+			rate = 0;
+			stalled = qfalse;
+		}
 		if ( cent->pe.legsClockReal == 0 || elapsed < 0 || elapsed > 1000 ) {
 			// first frame, or the entity was not drawn for a while
 			cent->pe.legsClock = cg.time;
@@ -2644,7 +2650,7 @@ CG_Player
 ===============
 CG_DashFlame
 
-WALKER (02.12.2026): the dash of STRIZH (EF_DASH, bg_pmove.c PM_Dash): flame from both
+WALKER (02.12.2026): the dash of STRIZH (EF_ABILITY, bg_pmove.c PM_Ability): flame from both
 nozzles backwards - bright sprites of the rocket flame along the axis, yellow at the mouth,
 red at the end, flickering - and an orange light behind the robot.
 The mouths in the torso model: make_robots.py nozzle() - centre y +-3, z 8, the mouth
@@ -2809,8 +2815,9 @@ void CG_Player( centity_t *cent ) {
 
 	Vector4Copy( ci->paintColor, torso.shaderRGBA );
 	CG_AddRefEntityWithPowerups( &torso, &cent->currentState, ci->team );
-	if ( ( cent->currentState.eFlags & EF_DASH ) && !( cent->currentState.eFlags & EF_DEAD ) ) {
-		CG_DashFlame( &torso );		// WALKER: only STRIZH dashes (robotInfo_t dashCharges)
+	if ( ( cent->currentState.eFlags & EF_ABILITY ) && !( cent->currentState.eFlags & EF_DEAD )
+		&& bg_robots[BG_RobotByModel( ci->modelName )].ability == ABILITY_DASH ) {
+		CG_DashFlame( &torso );		// WALKER: the dash (STRIZH)
 	}
 
 #ifdef MISSIONPACK

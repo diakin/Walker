@@ -401,6 +401,31 @@ def chime(notes, step=0.11, tail=0.35):
     return reverb(result, 0.25, 0.25)
 
 
+def dash_thrust(seed=707, seconds=1.0):
+    """рывок STRIZH (02.12.2026): пуск ракеты (rocket_launch_unit), растянутый на всю секунду
+    рывка ровно, без спада: хлопок и нарастание первые 0,04 с, дальше рёв 60-320 Гц с мягким
+    перегрузом, гул 40-140 Гц, свист 400-2500 Гц и шипение 2-7 кГц постоянной громкости
+    (лёгкое дрожание 11 Гц - пламя), спад только последние 0,04 с."""
+    generator = np.random.default_rng(seed)
+    size = int(seconds * RATE)
+    t = time(seconds)
+
+    def colored(low, high):
+        return band(generator.normal(0, 1, size), low, min(high, RATE / 2 - 100))
+
+    onset = np.clip(t / 0.04, 0, 1)
+    tail = np.clip((seconds - t) / 0.04, 0, 1)
+    flutter = 1 + 0.06 * np.sin(2 * np.pi * 11 * t + generator.random() * 6)
+    pop = colored(1000, 5000) * np.exp(-t / 0.008) * 0.45
+    roar = colored(60, 320)
+    roar = np.tanh(roar * 2.2) / 2.2 * 2.6
+    rumble = colored(40, 140) * 1.9
+    whoosh = colored(400, 2500) * 0.55
+    hiss = colored(2000, 7000) * 0.12
+    steady = (roar + rumble + whoosh + hiss) * onset * flutter
+    return (pop + steady) * tail
+
+
 def main():
     for index in range(1, 5):
         shot = cannon_shot(index)
@@ -501,6 +526,7 @@ def main():
         return first / np.max(np.abs(first)) + second / np.max(np.abs(second))
     save('weapons/robot/osa_pair.wav', pair(osa_shot, cannon_shot(1)), 0.95)
     save('weapons/robot/shmel_pair.wav', rocket_pod_pair(), 0.9)
+    save('abilities/dash.wav', dash_thrust(), 0.85)     # 02.12.2026: свой генератор, остальные не меняются
     count = sum(len(files) for _, _, files in os.walk(os.path.join(OUT, 'sound')))
     print('sounds:', count)
 

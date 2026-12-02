@@ -770,6 +770,7 @@ typedef struct {
 	qhandle_t	robotWeaponModels[RWEAPON_COUNT];	// WALKER: weapons in the robot slots
 	qhandle_t	robotWeaponBarrels[RWEAPON_COUNT];	// WALKER 29.11.2026: <id>_barrel, spinning on tag_barrel (0: none)
 	sfxHandle_t	robotWeaponSounds[RWEAPON_COUNT];
+	sfxHandle_t	abilitySounds[ABILITY_COUNT];	// WALKER 02.12.2026: sound/abilities/<id>.wav (0: none)
 	sfxHandle_t	robotWeaponPairSounds[RWEAPON_COUNT];	// two guns of a type together, 0 - none
 	qhandle_t	rocketGlowShader;	// WALKER: light rocket (SHMEL)
 	qhandle_t	rocketFlameShader;	// WALKER: rocket exhaust, rgbGen entity

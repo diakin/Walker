@@ -928,6 +928,13 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		CG_RobotFire( es );
 		break;
 
+	case EV_ABILITY:		// WALKER 02.12.2026: the ability of the space key (the dash: the thrust)
+		DEBUGNAME("EV_ABILITY");
+		if ( es->eventParm > ABILITY_NONE && es->eventParm < ABILITY_COUNT && cgs.media.abilitySounds[es->eventParm] ) {
+			trap_S_StartSound( NULL, es->number, CHAN_ITEM, cgs.media.abilitySounds[es->eventParm] );
+		}
+		break;
+
 	case EV_ROBOT_HIT:		// WALKER 29.11.2026: the beam of a railgun went through a robot
 		DEBUGNAME("EV_ROBOT_HIT");
 		if ( es->generic1 > 0 && es->generic1 <= RWEAPON_COUNT ) {

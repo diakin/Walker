@@ -266,8 +266,8 @@ typedef enum {
 #ifdef MISSIONPACK
 #define EF_TICKING			0x00000002		// used to make players play the prox mine ticking sound
 #else
-#define	EF_DASH				0x00000002		// WALKER 02.12.2026: the robot dashes (flame from the nozzles);
-											// the bit of EF_TICKING (the prox mine, MISSIONPACK only)
+#define	EF_ABILITY			0x00000002		// WALKER 02.12.2026: the ability of the robot works (the dash:
+											// flame); the bit of EF_TICKING (the prox mine, MISSIONPACK only)
 #endif
 #define	EF_TELEPORT_BIT		0x00000004		// toggled every time the origin abruptly changes
 #define	EF_AWARD_EXCELLENT	0x00000008		// draw an excellent sprite
@@ -481,7 +481,8 @@ typedef enum {
 	EV_TAUNT_GUARDBASE,
 	EV_TAUNT_PATROL,
 	EV_ROBOT_FIRE,			// WALKER: otherEntity fired the weapon s.weapon of slot eventParm
-	EV_ROBOT_HIT			// WALKER 29.11.2026: a hit on robot eventParm, robot weapon generic1 - 1 (the flash)
+	EV_ROBOT_HIT,			// WALKER 29.11.2026: a hit on robot eventParm, robot weapon generic1 - 1 (the flash)
+	EV_ABILITY				// WALKER 02.12.2026: the robot used its ability eventParm (robotAbility_t): the sound
 
 } entity_event_t;
 

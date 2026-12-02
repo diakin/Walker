@@ -498,28 +498,32 @@ void CG_DrawRobotStatus( void ) {
 		}
 		y += 17;
 	}
-	// WALKER 02.12.2026: the dash (STRIZH, space): a box a charge; the reload fills them all
+	// WALKER 02.12.2026: the ability of the space key (STRIZH: DASH): a box a charge; the
+	// charge coming back fills its box, the seconds to it beside
 	{
 		const playerState_t	*predicted = &cg.predictedPlayerState;
-		int		maxCharges = predicted->ammo[DASH_AMMO_MAX];
-		int		charges = predicted->ammo[DASH_AMMO_CHARGES];
-		int		reload = predicted->ammo[DASH_AMMO_RELOAD];
+		int		type = predicted->ammo[ABILITY_AMMO_TYPE];
+		int		maxCharges = type > ABILITY_NONE && type < ABILITY_COUNT ? bg_abilities[type].charges : 0;
+		int		charges = predicted->ammo[ABILITY_AMMO_CHARGES];
+		int		reload = predicted->ammo[ABILITY_AMMO_RELOAD];
 		vec4_t	dashColor = { 1.0f, 0.6f, 0.15f, 0.95f }, bright = { 1.0f, 0.9f, 0.5f, 1.0f };
 		float	boxX = x + 34, boxWidth = 16, gap = 3;
 
 		if ( maxCharges > 0 && maxCharges <= 8 ) {
-			CG_DrawStringExt( x, y, "DASH", white, qfalse, qfalse, 7, 10, 0 );
+			float	full = maxCharges * ( boxWidth + gap ) - gap;
+
+			CG_DrawStringExt( x, y, bg_abilities[type].title, white, qfalse, qfalse, 7, 10, 0 );
 			for ( index = 0 ; index < maxCharges ; index++ ) {
 				float	left = boxX + index * ( boxWidth + gap );
 				CG_FillRect( left, y + 1, boxWidth, 8, back );
 				if ( index < charges ) {
-					CG_FillRect( left, y + 1, boxWidth, 8, predicted->ammo[DASH_AMMO_TIME] > 0 ? bright : dashColor );
+					CG_FillRect( left, y + 1, boxWidth, 8, predicted->ammo[ABILITY_AMMO_TIME] > 0 ? bright : dashColor );
+				} else if ( index == charges && reload > 0 ) {
+					share = CG_Clamp01( 1.0f - (float)reload / bg_abilities[type].reload );
+					CG_FillRect( left, y + 7, boxWidth * share, 2, dashColor );
 				}
 			}
 			if ( reload > 0 ) {
-				float	full = maxCharges * ( boxWidth + gap ) - gap;
-				share = CG_Clamp01( 1.0f - (float)reload / DASH_RELOAD );
-				CG_FillRect( boxX, y + 7, full * share, 2, dashColor );
 				CG_DrawStringExt( boxX + full + 6, y, va( "%.1f", reload * 0.001f ), white, qfalse, qfalse, 7, 10, 0 );
 			}
 		}

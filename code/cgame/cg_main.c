@@ -1066,6 +1066,14 @@ static void CG_RegisterGraphics( void ) {
 	cgs.media.rocketGlowShader = trap_R_RegisterShader( "rocketGlow" );
 	cgs.media.rocketFlameShader = trap_R_RegisterShader( "rocketFlame" );
 	cgs.media.plasmaBoltShader = trap_R_RegisterShader( "plasmaBolt" );
+	// WALKER 02.12.2026: the sounds of the abilities of the space key (make_sounds.py)
+	{
+		int		ability;
+
+		for ( ability = ABILITY_NONE + 1; ability < ABILITY_COUNT; ability++ ) {
+			cgs.media.abilitySounds[ability] = trap_S_RegisterSound( va( "sound/abilities/%s.wav", bg_abilities[ability].id ), qfalse );
+		}
+	}
 	// WALKER: weapons of the robot slots (models: make_robots.py, sounds: make_sounds.py)
 	{
 		int		weapon;

@@ -94,7 +94,7 @@ typedef struct {
 	int			slotClass[ROBOT_MAX_SLOTS];		// weaponClass_t
 	int			defaultWeapon[ROBOT_MAX_SLOTS];	// a new robot comes with these
 	float		slotOffset[ROBOT_MAX_SLOTS][3];	// mount (tag_weaponN) from the eye: forward, left, up
-	int			dashCharges;	// WALKER 02.12.2026: charges of the dash (space), 0 - no dash
+	int			ability;		// WALKER 02.12.2026: robotAbility_t of the space key (ABILITY_NONE: none)
 } robotInfo_t;
 
 typedef struct {
@@ -123,16 +123,32 @@ typedef struct {
 #define	SLOT_TIME( slot )		( 9 + ( slot ) )	// msec to the next shot
 #define	WEAPON_IDLE_RELOAD		1000				// msec without firing: a part magazine starts reloading
 
-// WALKER (02.12.2026): the dash of STRIZH (space, the jump key): the speed x DASH_SPEED_SCALE
-// for DASH_TIME msec; robotInfo_t dashCharges charges, the last one spent - DASH_RELOAD msec
-// and all are back. The state in ammo[] beside the magazines (pmove: predicted, sent)
-#define	DASH_AMMO_CHARGES		12		// charges left
-#define	DASH_AMMO_TIME			13		// > 0 msec of the dash left
-#define	DASH_AMMO_RELOAD		14		// > 0 msec of the reload left
-#define	DASH_AMMO_MAX			15		// charges of the robot (robotInfo_t dashCharges), for the HUD
-#define	DASH_TIME				1000
-#define	DASH_RELOAD				8000
-#define	DASH_SPEED_SCALE		3.0f
+// WALKER (02.12.2026): the ability of the robot on the space key (the jump key): each robot
+// has its own (robotInfo_t ability) - STRIZH the dash, others later (a jump and so on).
+// A press spends a charge and the ability works for its duration; a spent charge comes back
+// after reload msec, one after another (with all spent: one use per reload). The state in
+// ammo[] beside the magazines (pmove: predicted, sent): bg_pmove.c PM_Ability
+typedef enum {
+	ABILITY_NONE,
+	ABILITY_DASH,			// the speed x speedScale (STRIZH: flame from the nozzles)
+	ABILITY_COUNT
+} robotAbility_t;
+
+typedef struct {
+	const char	*id;
+	const char	*title;			// the HUD
+	int			charges;
+	int			duration;		// msec of one use
+	int			reload;			// msec to bring back one charge
+	float		speedScale;		// ABILITY_DASH
+} abilityInfo_t;
+
+extern abilityInfo_t	bg_abilities[ABILITY_COUNT];
+
+#define	ABILITY_AMMO_CHARGES	12		// charges left
+#define	ABILITY_AMMO_TIME		13		// > 0 msec of the ability working left
+#define	ABILITY_AMMO_RELOAD		14		// > 0 msec to the next charge back
+#define	ABILITY_AMMO_TYPE		15		// robotAbility_t of the robot (G_RobotSpawn)
 int		BG_WeaponFireStep( int *ammo, int *reload, int *time, int weapon, int msec, qboolean attacking, int *offsets, int maxOffsets );
 int		BG_WeaponReloadLength( int weapon, int ammo );	// msec to fill the magazine from ammo
 float	BG_WeaponFireShare( int weapon );				// share of the time a weapon fires, firing without a stop

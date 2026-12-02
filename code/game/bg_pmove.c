@@ -314,8 +314,9 @@ static float PM_CmdScale( usercmd_t *cmd ) {
 	total = sqrt( cmd->forwardmove * cmd->forwardmove
 		+ cmd->rightmove * cmd->rightmove + cmd->upmove * cmd->upmove );
 	scale = (float)pm->ps->speed * max / ( 127.0 * total );
-	if ( pm->ps->ammo[DASH_AMMO_TIME] > 0 && pm->ps->pm_type == PM_NORMAL ) {
-		scale *= DASH_SPEED_SCALE;		// WALKER: the dash (PM_Dash)
+	if ( pm->ps->ammo[ABILITY_AMMO_TYPE] == ABILITY_DASH && pm->ps->ammo[ABILITY_AMMO_TIME] > 0
+		&& pm->ps->pm_type == PM_NORMAL ) {
+		scale *= bg_abilities[ABILITY_DASH].speedScale;		// WALKER: the dash (PM_Ability)
 	}
 
 	return scale;
@@ -324,56 +325,72 @@ static float PM_CmdScale( usercmd_t *cmd ) {
 
 /*
 ============
-PM_Dash
+PM_Ability
 
-WALKER (02.12.2026): the dash of STRIZH on the jump key (space): a press spends a charge
-and gives DASH_TIME msec of the speed x DASH_SPEED_SCALE (PM_CmdScale); the last charge
-spent starts DASH_RELOAD msec, then all charges are back. A dash with no move key goes
-forward. The robots do not jump: upmove is cleared (it lowered the walking speed in
-PM_CmdScale). State in ammo[DASH_AMMO_*], set at the spawn (g_robots.c G_RobotSpawn)
+WALKER (02.12.2026): the ability of the robot on the jump key (space; bg_robots.h
+robotAbility_t, ammo[ABILITY_AMMO_TYPE] set at the spawn by g_robots.c G_RobotSpawn).
+A press with the key released before (PMF_JUMP_HELD) spends a charge: the ability works
+for its duration (EF_ABILITY, the event EV_ABILITY for the sound). A spent charge comes back
+after the reload, one after another: with all spent one use per reload. The dash
+(ABILITY_DASH): the speed x speedScale in PM_CmdScale, with no move key forward. The robots
+do not jump: upmove > 0 is cleared (it lowered the walking speed in PM_CmdScale)
 ============
 */
-static void PM_Dash( void ) {
-	int		*ammo = pm->ps->ammo;
+static void PM_Ability( void ) {
+	int					*ammo = pm->ps->ammo;
+	int					type = ammo[ABILITY_AMMO_TYPE];
+	const abilityInfo_t	*info;
 
-	if ( ammo[DASH_AMMO_TIME] > 0 ) {
-		ammo[DASH_AMMO_TIME] -= pml.msec;
-		if ( ammo[DASH_AMMO_TIME] < 0 ) {
-			ammo[DASH_AMMO_TIME] = 0;
+	if ( type <= ABILITY_NONE || type >= ABILITY_COUNT ) {
+		if ( pm->ps->pm_type == PM_NORMAL && pm->cmd.upmove > 0 ) {
+			pm->cmd.upmove = 0;
+		}
+		pm->ps->eFlags &= ~EF_ABILITY;
+		return;
+	}
+	info = &bg_abilities[type];
+	if ( ammo[ABILITY_AMMO_TIME] > 0 ) {
+		ammo[ABILITY_AMMO_TIME] -= pml.msec;
+		if ( ammo[ABILITY_AMMO_TIME] < 0 ) {
+			ammo[ABILITY_AMMO_TIME] = 0;
 		}
 	}
-	if ( ammo[DASH_AMMO_RELOAD] > 0 ) {
-		ammo[DASH_AMMO_RELOAD] -= pml.msec;
-		if ( ammo[DASH_AMMO_RELOAD] <= 0 ) {
-			ammo[DASH_AMMO_RELOAD] = 0;
-			ammo[DASH_AMMO_CHARGES] = ammo[DASH_AMMO_MAX];
+	// the charges come back one by one
+	if ( ammo[ABILITY_AMMO_CHARGES] < info->charges ) {
+		if ( ammo[ABILITY_AMMO_RELOAD] <= 0 ) {
+			ammo[ABILITY_AMMO_RELOAD] = info->reload;
 		}
+		ammo[ABILITY_AMMO_RELOAD] -= pml.msec;
+		if ( ammo[ABILITY_AMMO_RELOAD] <= 0 ) {
+			ammo[ABILITY_AMMO_CHARGES]++;
+			ammo[ABILITY_AMMO_RELOAD] = ammo[ABILITY_AMMO_CHARGES] < info->charges ? ammo[ABILITY_AMMO_RELOAD] + info->reload : 0;
+		}
+	} else {
+		ammo[ABILITY_AMMO_RELOAD] = 0;
 	}
 	if ( pm->ps->pm_type != PM_NORMAL ) {
-		ammo[DASH_AMMO_TIME] = 0;
-		pm->ps->eFlags &= ~EF_DASH;
+		ammo[ABILITY_AMMO_TIME] = 0;
+		pm->ps->eFlags &= ~EF_ABILITY;
 		return;
 	}
 	if ( pm->cmd.upmove >= 10 ) {
-		if ( !( pm->ps->pm_flags & PMF_JUMP_HELD ) && ammo[DASH_AMMO_CHARGES] > 0 && ammo[DASH_AMMO_TIME] <= 0 ) {
-			ammo[DASH_AMMO_CHARGES]--;
-			ammo[DASH_AMMO_TIME] = DASH_TIME;
-			if ( ammo[DASH_AMMO_CHARGES] <= 0 ) {
-				ammo[DASH_AMMO_RELOAD] = DASH_RELOAD;
-			}
+		if ( !( pm->ps->pm_flags & PMF_JUMP_HELD ) && ammo[ABILITY_AMMO_CHARGES] > 0 && ammo[ABILITY_AMMO_TIME] <= 0 ) {
+			ammo[ABILITY_AMMO_CHARGES]--;
+			ammo[ABILITY_AMMO_TIME] = info->duration;
+			BG_AddPredictableEventToPlayerstate( EV_ABILITY, type, pm->ps );
 		}
-		pm->ps->pm_flags |= PMF_JUMP_HELD;		// one dash a press
+		pm->ps->pm_flags |= PMF_JUMP_HELD;		// one use a press
 	}
 	if ( pm->cmd.upmove > 0 ) {
 		pm->cmd.upmove = 0;
 	}
-	if ( ammo[DASH_AMMO_TIME] > 0 ) {
-		pm->ps->eFlags |= EF_DASH;
-		if ( !pm->cmd.forwardmove && !pm->cmd.rightmove ) {
+	if ( ammo[ABILITY_AMMO_TIME] > 0 ) {
+		pm->ps->eFlags |= EF_ABILITY;
+		if ( type == ABILITY_DASH && !pm->cmd.forwardmove && !pm->cmd.rightmove ) {
 			pm->cmd.forwardmove = 127;
 		}
 	} else {
-		pm->ps->eFlags &= ~EF_DASH;
+		pm->ps->eFlags &= ~EF_ABILITY;
 	}
 }
 
@@ -2027,7 +2044,7 @@ void PmoveSingle (pmove_t *pmove) {
 		pm->cmd.upmove = 0;
 	}
 
-	PM_Dash();		// WALKER: the dash of STRIZH (space)
+	PM_Ability();		// WALKER: the ability of the robot (space: the dash of STRIZH)
 
 	if ( pm->ps->pm_type == PM_SPECTATOR ) {
 		PM_CheckDuck ();
