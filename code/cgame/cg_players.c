@@ -2640,6 +2640,56 @@ int CG_LightVerts( vec3_t normal, int numVerts, polyVert_t *verts )
 CG_Player
 ===============
 */
+/*
+===============
+CG_DashFlame
+
+WALKER (02.12.2026): the dash of STRIZH (EF_DASH, bg_pmove.c PM_Dash): flame from both
+nozzles backwards - bright sprites of the rocket flame along the axis, yellow at the mouth,
+red at the end, flickering - and an orange light behind the robot.
+The mouths in the torso model: make_robots.py nozzle() - centre y +-3, z 8, the mouth
+about x -17.4, the hull x1.35 (STRIZH_BODY_SCALE)
+===============
+*/
+static void CG_DashFlame( const refEntity_t *torso ) {
+	static const float	nozzle[2][3] = { { -23.5f, 4.05f, 10.8f }, { -23.5f, -4.05f, 10.8f } };
+	static const float	flameBack[4] = { 1, 7, 14, 22 };		// units behind the mouth
+	static const float	flameRadius[4] = { 5.0f, 5.5f, 4.5f, 3.2f };
+	static const byte	flameColor[4][3] = { { 255, 235, 170 }, { 255, 185, 80 }, { 255, 115, 30 }, { 200, 60, 10 } };
+	refEntity_t	flame;
+	vec3_t		mouth, back, middle;
+	int			side, index, axis;
+	float		stretch = 0.85f + 0.3f * random();		// the length flickers, both nozzles together
+
+	VectorNegate( torso->axis[0], back );
+	VectorNormalize( back );
+	VectorClear( middle );
+	for ( side = 0; side < 2; side++ ) {
+		VectorCopy( torso->origin, mouth );
+		for ( axis = 0; axis < 3; axis++ ) {
+			VectorMA( mouth, nozzle[side][axis], torso->axis[axis], mouth );
+		}
+		VectorMA( middle, 0.5f, mouth, middle );
+		for ( index = 0; index < 4; index++ ) {
+			memset( &flame, 0, sizeof( flame ) );
+			flame.reType = RT_SPRITE;
+			VectorMA( mouth, flameBack[index] * stretch, back, flame.origin );
+			VectorCopy( flame.origin, flame.oldorigin );
+			flame.radius = flameRadius[index] * ( 0.85f + 0.3f * random() );
+			flame.rotation = rand() % 360;
+			flame.customShader = cgs.media.rocketFlameShader;
+			flame.shaderRGBA[0] = flameColor[index][0];
+			flame.shaderRGBA[1] = flameColor[index][1];
+			flame.shaderRGBA[2] = flameColor[index][2];
+			flame.shaderRGBA[3] = 255;
+			flame.renderfx = torso->renderfx & ( RF_THIRD_PERSON | RF_FIRST_PERSON );
+			trap_R_AddRefEntityToScene( &flame );
+		}
+	}
+	VectorMA( middle, 16, back, middle );
+	trap_R_AddLightToScene( middle, 150 + ( rand() & 31 ), 1.0f, 0.55f, 0.2f );
+}
+
 void CG_Player( centity_t *cent ) {
 	clientInfo_t	*ci;
 	refEntity_t		legs;
@@ -2759,6 +2809,9 @@ void CG_Player( centity_t *cent ) {
 
 	Vector4Copy( ci->paintColor, torso.shaderRGBA );
 	CG_AddRefEntityWithPowerups( &torso, &cent->currentState, ci->team );
+	if ( ( cent->currentState.eFlags & EF_DASH ) && !( cent->currentState.eFlags & EF_DEAD ) ) {
+		CG_DashFlame( &torso );		// WALKER: only STRIZH dashes (robotInfo_t dashCharges)
+	}
 
 #ifdef MISSIONPACK
 	if ( cent->currentState.eFlags & EF_KAMIKAZE ) {

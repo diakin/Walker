@@ -94,6 +94,7 @@ typedef struct {
 	int			slotClass[ROBOT_MAX_SLOTS];		// weaponClass_t
 	int			defaultWeapon[ROBOT_MAX_SLOTS];	// a new robot comes with these
 	float		slotOffset[ROBOT_MAX_SLOTS][3];	// mount (tag_weaponN) from the eye: forward, left, up
+	int			dashCharges;	// WALKER 02.12.2026: charges of the dash (space), 0 - no dash
 } robotInfo_t;
 
 typedef struct {
@@ -121,6 +122,17 @@ typedef struct {
 #define	SLOT_RELOAD( slot )		( 6 + ( slot ) )	// > 0 msec of reloading left; <= 0 minus msec without firing
 #define	SLOT_TIME( slot )		( 9 + ( slot ) )	// msec to the next shot
 #define	WEAPON_IDLE_RELOAD		1000				// msec without firing: a part magazine starts reloading
+
+// WALKER (02.12.2026): the dash of STRIZH (space, the jump key): the speed x DASH_SPEED_SCALE
+// for DASH_TIME msec; robotInfo_t dashCharges charges, the last one spent - DASH_RELOAD msec
+// and all are back. The state in ammo[] beside the magazines (pmove: predicted, sent)
+#define	DASH_AMMO_CHARGES		12		// charges left
+#define	DASH_AMMO_TIME			13		// > 0 msec of the dash left
+#define	DASH_AMMO_RELOAD		14		// > 0 msec of the reload left
+#define	DASH_AMMO_MAX			15		// charges of the robot (robotInfo_t dashCharges), for the HUD
+#define	DASH_TIME				1000
+#define	DASH_RELOAD				8000
+#define	DASH_SPEED_SCALE		3.0f
 int		BG_WeaponFireStep( int *ammo, int *reload, int *time, int weapon, int msec, qboolean attacking, int *offsets, int maxOffsets );
 int		BG_WeaponReloadLength( int weapon, int ammo );	// msec to fill the magazine from ammo
 float	BG_WeaponFireShare( int weapon );				// share of the time a weapon fires, firing without a stop

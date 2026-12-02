@@ -235,13 +235,18 @@ void G_RobotSpawn( gentity_t *ent ) {
 			client->ps.ammo[SLOT_TIME( slot )] = 0;
 		}
 	}
+	// the dash (02.12.2026, bg_pmove.c PM_Dash): all charges
+	client->ps.ammo[DASH_AMMO_MAX] = info->dashCharges;
+	client->ps.ammo[DASH_AMMO_CHARGES] = info->dashCharges;
+	client->ps.ammo[DASH_AMMO_TIME] = 0;
+	client->ps.ammo[DASH_AMMO_RELOAD] = 0;
+	client->ps.eFlags &= ~EF_DASH;
 	ent->flags |= FL_NO_KNOCKBACK;		// bullets do not push a walking robot
 
 	// the HUD and the bots see one Quake weapon; the real ones are in the slots
 	client->ps.stats[STAT_WEAPONS] = ( 1 << WP_MACHINEGUN );
 	client->ps.ammo[WP_MACHINEGUN] = -1;
 	client->ps.weapon = WP_MACHINEGUN;
-	(void)info;
 }
 
 

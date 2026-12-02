@@ -27,7 +27,7 @@ robotInfo_t bg_robots[ROBOT_COUNT] = {
 	{ "k7", "K7", "Medium walker, two light mounts", "walker",
 		65000, 40, 6000, 40, 3000,
 		2, { WCLASS_LIGHT, WCLASS_LIGHT, 0 }, { RWEAPON_OSA, RWEAPON_OSA, -1 },
-		{ { -6, -19.5f, -10.5f }, { -6, 19.5f, -10.5f }, { 0, 0, 0 } } },
+		{ { -6, -19.5f, -10.5f }, { -6, 19.5f, -10.5f }, { 0, 0, 0 } }, 0 },
 	// 02.12.2026: one light mount (was medium TOPOR + light OSA): the fast scout, the user's
 	// call; the slot is tag_weapon1 (where TOPOR was), old accounts move OSA there (ui_account.c)
 	{ "strizh", "STRIZH", "Light scout, strong shield", "strizh",
@@ -35,18 +35,19 @@ robotInfo_t bg_robots[ROBOT_COUNT] = {
 		1, { WCLASS_LIGHT, 0, 0 }, { RWEAPON_OSA, -1, -1 },
 		// 29.11.2026: the hull x1.35 and lower (hip_z -4.9, torso_z 1, tags x1.35, make_robots.py):
 		// tag (2.03, -17.55, 11.48) + 1 - 4.9 - the eye 26
-		{ { 2.03f, -17.55f, -18.42f }, { 0, 0, 0 }, { 0, 0, 0 } } },
+		{ { 2.03f, -17.55f, -18.42f }, { 0, 0, 0 }, { 0, 0, 0 } },
+		3 },		// 02.12.2026: the dash, 3 charges
 	{ "molot", "MOLOT", "Heavy assault, thick armor", "molot",
 		125000, 150, 0, 26, 9000,
 		1, { WCLASS_HEAVY, 0, 0 }, { RWEAPON_TARAN, -1, -1 },
 		// 29.11.2026: the pelvis 6 higher (hip_z 2, make_robots.py: the knee lay on the ground)
-		{ { 0, -16, 2.5f }, { 0, 0, 0 }, { 0, 0, 0 } } },
+		{ { 0, -16, 2.5f }, { 0, 0, 0 }, { 0, 0, 0 } }, 0 },
 	// blockout of a new robot (28.11.2026): the characteristics of K7 for now, the slots on
 	// the sides of the torso (tag_weapon1/2 of models/players/mech)
 	{ "mech", "MECH", "New walker, blockout for testing", "mech",
 		65000, 40, 6000, 40, 3000,
 		2, { WCLASS_LIGHT, WCLASS_LIGHT, 0 }, { RWEAPON_OSA, RWEAPON_OSA, -1 },
-		{ { -1.4f, -6.4f, -17.1f }, { -1.4f, 6.4f, -17.1f }, { 0, 0, 0 } } },
+		{ { -1.4f, -6.4f, -17.1f }, { -1.4f, 6.4f, -17.1f }, { 0, 0, 0 } }, 0 },
 };
 
 // damage and structure are real values: the game divides them by ROBOT_HEALTH_SCALE

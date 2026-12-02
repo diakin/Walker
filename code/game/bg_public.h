@@ -265,6 +265,9 @@ typedef enum {
 #define	EF_DEAD				0x00000001		// don't draw a foe marker over players with EF_DEAD
 #ifdef MISSIONPACK
 #define EF_TICKING			0x00000002		// used to make players play the prox mine ticking sound
+#else
+#define	EF_DASH				0x00000002		// WALKER 02.12.2026: the robot dashes (flame from the nozzles);
+											// the bit of EF_TICKING (the prox mine, MISSIONPACK only)
 #endif
 #define	EF_TELEPORT_BIT		0x00000004		// toggled every time the origin abruptly changes
 #define	EF_AWARD_EXCELLENT	0x00000008		// draw an excellent sprite
