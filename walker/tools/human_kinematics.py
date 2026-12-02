@@ -8,7 +8,7 @@
     human_kinematics.py --ik-figure <out.png>  проверочные задачи обратной кинематики
     human_kinematics.py --trophy <out.png> <фото...>  положение трофея рядом с образцами,
                                              проверка правил подачи
-    human_kinematics.py --viewer <out.html>  страница: ползунки углов, готовые позы, перетаскивание
+    human_kinematics.py --viewer <out.html>  страница: кости (data/human_skeleton.json), ползунки углов, готовые позы, перетаскивание
                                              кисти или стопы (обратная кинематика в браузере)
 
 Скелет - дерево жёстких сегментов от таза; в суставах - степени свободы с анатомическими
@@ -63,15 +63,19 @@ MASS = {'head': 0.0694, 'thorax': 0.1596, 'abdomen': 0.1633, 'pelvis': 0.1117,
 CENTRE = {'thigh': ('hip', 'knee', 0.4095), 'shank': ('knee', 'ankle', 0.4459), 'foot': ('heel', 'toe_tip', 0.4415),
           'upper_arm': ('shoulder', 'elbow', 0.5), 'forearm': ('elbow', 'wrist', 0.5), 'hand': ('wrist', 'fingertip', 0.5)}
 
-# допущения модели (доли роста): положения, которых нет в таблице Drillis & Contini
+# допущения модели (доли роста): положения, которых нет в таблице Drillis & Contini.
+# 02.12.2026: центры тазобедренных и плечевых суставов по ширине и высота L5/S1 - по скелету
+# OpenSim Rajagopal 2016 (human_skeleton.py --measure): у Drillis ширина плеч - между
+# акромионами, центр сустава глубже на 5 см
 ASSUMED = {
-    'hip_joint_half': 0.050,        # половина расстояния между центрами тазобедренных суставов
-    'lumbar_joint': (-0.020, 0.575),     # L5/S1: (вперёд, высота)
+    'hip_joint_half': 0.046,        # половина расстояния между центрами тазобедренных суставов
+    'shoulder_joint_half': 0.102,   # центр плечевого сустава от средней линии
+    'lumbar_joint': (-0.020, 0.606),     # L5/S1: (вперёд, высота)
     'thoracic_joint': (-0.025, 0.680),   # T12/L1
     'neck_joint': (-0.030, 0.860),       # C7/T1
     'head_joint': (-0.012, 0.915),       # затылочно-атлантный
-    'sternoclavicular': (0.030, 0.016, 0.805),   # (вперёд, вбок, высота)
-    'shoulder_back': -0.010,        # центр плечевого сустава чуть позади грудины
+    'sternoclavicular': (-0.013, 0.010, 0.822),  # (вперёд, вбок, высота): от C7/T1 как у OpenSim, чуть выше центра плеча
+    'shoulder_back': -0.021,        # центр плечевого сустава: на 0,009 впереди C7/T1, как у OpenSim
     'heel_back': 0.035,             # пятка позади лодыжки
     'toe_joint': 0.080,             # плюснефаланговый сустав впереди лодыжки
     'eye_forward': 0.050,
@@ -158,7 +162,7 @@ def zero_points(height=1.0):
         'eyes': ('head', (a['eye_forward'], 0, (d['vertex'] + d['chin']) / 2 + 0.005 * height)),
     }
     for side, sign in (('l', 1), ('r', -1)):
-        shoulder_y = sign * d['shoulder_width'] / 2
+        shoulder_y = sign * a['shoulder_joint_half']
         hip_y = sign * a['hip_joint_half']
         sternoclavicular = a['sternoclavicular']
         points.update({
@@ -288,9 +292,11 @@ def check(pose):
 
 # капсулы сегментов: (имя, сегмент, начало, конец, радиус) - в нулевой позе, доли роста.
 # Туловище - по две капсулы на отдел (оно шире, чем толще); голова - шар.
-CAPSULES = [('pelvis', 'pelvis', (0, -0.045, 0.530), (0, 0.045, 0.530), 0.060),
-            ('abdomen_l', 'abdomen', (0.005, 0.035, 0.590), (0.005, 0.035, 0.675), 0.055),
-            ('abdomen_r', 'abdomen', (0.005, -0.035, 0.590), (0.005, -0.035, 0.675), 0.055),
+# 02.12.2026: таз и живот уже на 1-2 см - центры плечевых суставов по скелету OpenSim ближе к средней
+# линии, свисающие руки в нулевой позе только касаются капсул
+CAPSULES = [('pelvis', 'pelvis', (0, -0.030, 0.530), (0, 0.030, 0.530), 0.058),
+            ('abdomen_l', 'abdomen', (0.005, 0.029, 0.600), (0.005, 0.029, 0.675), 0.055),
+            ('abdomen_r', 'abdomen', (0.005, -0.029, 0.600), (0.005, -0.029, 0.675), 0.055),
             ('thorax_l', 'thorax', (0.010, 0.045, 0.695), (0.010, 0.045, 0.790), 0.060),
             ('thorax_r', 'thorax', (0.010, -0.045, 0.695), (0.010, -0.045, 0.790), 0.060),
             ('neck', 'neck', (-0.015, 0, 0.860), (-0.010, 0, 0.905), 0.028),
@@ -914,10 +920,19 @@ def viewer_data(height=180.0):
     }
 
 
+SKELETON_DATA = 'data/human_skeleton.json'     # кости по сегментам (human_skeleton.py), рост 180 см
+
+
 def viewer_page(out_path, height=180.0):
     import json, os
-    template = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'human_pose_viewer.html'), encoding='utf-8').read()
-    data = json.dumps(viewer_data(height), ensure_ascii=False, separators=(',', ':'))
+    folder = os.path.dirname(os.path.abspath(__file__))
+    template = open(os.path.join(folder, 'human_pose_viewer.html'), encoding='utf-8').read()
+    data = viewer_data(height)
+    skeleton = os.path.join(folder, SKELETON_DATA)
+    if os.path.exists(skeleton) and height == 180.0:
+        with open(skeleton) as handle:
+            data['skeleton'] = json.load(handle)
+    data = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
     with open(out_path, 'w', encoding='utf-8') as handle:
         handle.write(template.replace('/*DATA*/null', data))
 

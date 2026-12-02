@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Поза человека: углы суставов</title>
+<title>Скелет человека: углы суставов</title>
 <style>
 /* VOICE: рабочий инструмент для согласования поз, спокойный, без украшений
    IDEA: манекен художника на подставке - фигура слева, винты суставов справа
@@ -43,8 +43,8 @@ summary{cursor:pointer;padding:6px 0;font-weight:600}
 </head>
 <body>
 <header>
-<h1>Поза человека: углы суставов</h1>
-<p>Кинематическая модель: 21 сегмент, углы в пределах суставов. Двигайте ползунки или тяните кисть либо стопу прямо на фигуре (выберите, что тянуть); фигура крутится мышью и пальцем, колесо — приблизить.</p>
+<h1>Скелет человека: углы суставов</h1>
+<p>Кинематическая модель: 21 сегмент, углы в пределах суставов, кости — сетки модели OpenSim Rajagopal 2016, разложенные по сегментам. Двигайте ползунки или тяните кисть либо стопу прямо на фигуре (выберите, что тянуть); фигура крутится мышью и пальцем, колесо — приблизить.</p>
 </header>
 <div class="bar" id="bar">
 <span class="label">Поза</span><select id="preset" aria-label="Готовая поза"></select>
@@ -53,12 +53,13 @@ summary{cursor:pointer;padding:6px 0;font-weight:600}
 <span class="label">Тянуть</span>
 <button data-drag="none" aria-pressed="true">Ничего</button><button data-drag="wrist_l">Кисть Л</button><button data-drag="wrist_r">Кисть П</button><button data-drag="ankle_l">Стопа Л</button><button data-drag="ankle_r">Стопа П</button>
 <span class="label">Показать</span>
-<button data-mode="solid" aria-pressed="true">Объём</button><button data-mode="wire">Проволока</button>
-<button data-toggle="racket" aria-pressed="true">Ракетка</button><button data-toggle="bones" aria-pressed="false">Скелет</button><button data-toggle="com" aria-pressed="true">Центр масс</button><button data-toggle="hits" aria-pressed="true">Пересечения</button>
+<button data-mode="skeleton" aria-pressed="true">Кости</button><button data-mode="solid">Объём</button><button data-mode="wire">Проволока</button>
+<button data-toggle="joints" aria-pressed="true">Суставы</button><button data-toggle="axes" aria-pressed="false">Оси</button><button data-toggle="bones" aria-pressed="false">Звенья</button>
+<button data-toggle="racket" aria-pressed="false">Ракетка</button><button data-toggle="com" aria-pressed="true">Центр масс</button><button data-toggle="hits" aria-pressed="true">Пересечения</button>
 </div>
 <div class="work">
 <div>
-<div class="fig" id="fig"><canvas id="cv"></canvas></div>
+<div class="fig" id="fig"><canvas id="back"></canvas><canvas id="gl"></canvas><canvas id="cv"></canvas></div>
 <div class="status" id="status"></div>
 </div>
 <div class="panel" id="panel">
@@ -332,10 +333,11 @@ function bodyModel(frames, world) {
 
 // ---------------------------------------------------------------- состояние, вид, рисунок
 const fig = document.getElementById('fig'), cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const backCanvas = document.getElementById('back'), backCtx = backCanvas.getContext('2d'), glCanvas = document.getElementById('gl');
 const statusLine = document.getElementById('status'), poseText = document.getElementById('poseText');
 const probe = document.createElement('span'); probe.style.display = 'none'; document.body.append(probe);
 const VIEWS = {front: [0, 6], side: [90, 6], back: [180, 6], top: [0, 89], quarter: [35, 14]};
-const view = {yaw: 35, pitch: 14, distance: 430, mode: 'solid', bones: false, com: true, hits: true, racket: true, drag: 'none'};
+const view = {yaw: 35, pitch: 14, distance: 430, mode: DATA.skeleton ? 'skeleton' : 'solid', bones: false, joints: true, axes: false, com: true, hits: true, racket: false, drag: 'none'};
 const TARGET = [0, 0, 100];
 let pose = {}, state = null, width = 0, height = 0, ratio = 1;
 const LIGHT = unit([0.5, -0.4, 0.8]);
@@ -350,25 +352,113 @@ function camera() {
     return [width / 2 + dot(relative, right) * factor, height / 2 - dot(relative, up) * factor, depth, factor];
   }};
 }
+// ---------------------------------------------------------------- кости (WebGL)
+// вершина привязана к сегменту: в шейдер - поворот и начало каждого сегмента, проекция - та же,
+// что у camera().project (перспектива, focal, distance)
+const JOINT_MARKS = [['head', 'C1'], ['neck', 'C7/T1'], ['thoracic', 'T12/L1'], ['lumbar', 'L5/S1'], ['pelvis', 'таз'],
+  ['clavicle_r', 'ключица П'], ['clavicle_l', 'ключица Л'], ['shoulder_r', 'плечо П'], ['shoulder_l', 'плечо Л'],
+  ['elbow_r', 'локоть П'], ['elbow_l', 'локоть Л'], ['wrist_r', 'запястье П'], ['wrist_l', 'запястье Л'],
+  ['hip_r', 'бедро П'], ['hip_l', 'бедро Л'], ['knee_r', 'колено П'], ['knee_l', 'колено Л'],
+  ['ankle_r', 'голеностоп П'], ['ankle_l', 'голеностоп Л'], ['toes_r', 'пальцы П'], ['toes_l', 'пальцы Л']];
+const skeleton = (() => {
+  if (!DATA.skeleton) return null;
+  const gl = glCanvas.getContext('webgl2', {antialias: true, premultipliedAlpha: true}) || glCanvas.getContext('webgl', {antialias: true});
+  if (!gl) return null;
+  const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
+  if (!webgl2 && !gl.getExtension('OES_element_index_uint')) return null;
+  const bytes = text => Uint8Array.from(atob(text), character => character.charCodeAt(0));
+  const S = DATA.skeleton, count = S.segment_names.length;
+  const vertexSource = `
+    attribute vec3 position; attribute vec3 normal; attribute float segment;
+    uniform mat3 rotations[${count}]; uniform vec4 origins[${count}];
+    uniform vec3 target, right, up, back; uniform float focal, distance; uniform vec2 size;
+    varying vec3 vNormal; varying float vHit;
+    void main() {
+      int index = int(segment + 0.5);
+      vec3 world = rotations[index] * (position * 0.01) + origins[index].xyz;
+      vNormal = rotations[index] * normal; vHit = origins[index].w;
+      vec3 relative = world - target;
+      float depth = distance - dot(relative, back), near = 5.0, far = 4000.0;
+      gl_Position = vec4(dot(relative, right) * focal / (size.x * 0.5), dot(relative, up) * focal / (size.y * 0.5),
+                         depth * (far + near) / (far - near) - 2.0 * far * near / (far - near), depth);
+    }`;
+  const fragmentSource = `
+    precision mediump float;
+    uniform vec3 viewBack, light, bone, hitColour;
+    varying vec3 vNormal; varying float vHit;
+    void main() {
+      vec3 normal = normalize(vNormal);
+      if (dot(normal, viewBack) < 0.0) normal = -normal;
+      float diffuse = max(dot(normal, light), 0.0), facing = max(dot(normal, viewBack), 0.0);
+      vec3 base = mix(bone, hitColour, vHit);
+      gl_FragColor = vec4(base * (0.32 + 0.55 * diffuse + 0.18 * facing) + vec3(0.12) * pow(facing, 12.0), 1.0);
+    }`;
+  const compile = (kind, source) => { const shader = gl.createShader(kind); gl.shaderSource(shader, source); gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader)); return shader; };
+  const program = gl.createProgram();
+  try {
+    gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSource)); gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  } catch (error) { console.warn('скелет: шейдер не собран', error); return null; }
+  const buffer = (data, target = gl.ARRAY_BUFFER) => { const handle = gl.createBuffer(); gl.bindBuffer(target, handle); gl.bufferData(target, data, gl.STATIC_DRAW); return handle; };
+  const positions = buffer(new Int16Array(bytes(S.positions).buffer)), normals = buffer(new Int8Array(bytes(S.normals).buffer));
+  const owners = buffer(new Float32Array(bytes(S.segments))), indices = buffer(new Uint32Array(bytes(S.triangles).buffer), gl.ELEMENT_ARRAY_BUFFER);
+  const location = name => gl.getUniformLocation(program, name);
+  const uniforms = {rotations: location('rotations'), origins: location('origins'), target: location('target'), right: location('right'), up: location('up'),
+    back: location('back'), viewBack: location('viewBack'), focal: location('focal'), distance: location('distance'), size: location('size'), light: location('light'),
+    bone: location('bone'), hitColour: location('hitColour')};
+  const attributes = [['position', positions, 3, gl.SHORT, false], ['normal', normals, 3, gl.BYTE, true], ['segment', owners, 1, gl.FLOAT, false]]
+    .map(([name, handle, size, type, normalized]) => ({index: gl.getAttribLocation(program, name), handle, size, type, normalized}));
+  return {gl, program, uniforms, attributes, indices, count: S.triangle_count * 3, names: S.segment_names};
+})();
+function drawSkeleton(cam, frames, hit) {
+  if (!skeleton) return;
+  const {gl, program, uniforms, attributes, indices, count, names} = skeleton;
+  gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (view.mode !== 'skeleton') return;
+  gl.enable(gl.DEPTH_TEST); gl.useProgram(program);
+  const rotations = new Float32Array(names.length * 9), origins = new Float32Array(names.length * 4);
+  names.forEach((name, index) => {
+    const frame = frames[name];
+    for (let columnIndex = 0; columnIndex < 3; columnIndex++) for (let row = 0; row < 3; row++) rotations[index * 9 + columnIndex * 3 + row] = frame.R[row][columnIndex];
+    origins.set([frame.o[0], frame.o[1], frame.o[2], hit.has(name) ? 0.65 : 0], index * 4);
+  });
+  gl.uniformMatrix3fv(uniforms.rotations, false, rotations); gl.uniform4fv(uniforms.origins, origins);
+  gl.uniform3fv(uniforms.target, TARGET); gl.uniform3fv(uniforms.right, cam.right); gl.uniform3fv(uniforms.up, cam.up); gl.uniform3fv(uniforms.back, cam.back); gl.uniform3fv(uniforms.viewBack, cam.back);
+  gl.uniform1f(uniforms.focal, cam.focal); gl.uniform1f(uniforms.distance, view.distance); gl.uniform2f(uniforms.size, width, height);
+  gl.uniform3fv(uniforms.light, LIGHT); gl.uniform3fv(uniforms.bone, [0.93, 0.89, 0.80]); gl.uniform3fv(uniforms.hitColour, [0.85, 0.25, 0.2]);
+  for (const attribute of attributes) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, attribute.handle); gl.enableVertexAttribArray(attribute.index);
+    gl.vertexAttribPointer(attribute.index, attribute.size, attribute.type, attribute.normalized, 0, 0);
+  }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+}
 // цвет из переменной CSS: light-dark() холст не понимает - через вычисленный цвет скрытого элемента
 function colour(name) { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; }
 function draw() {
   if (!state) return;
   const cam = camera(), {frames, world} = state;
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  ctx.clearRect(0, 0, width, height);
-  ctx.lineWidth = 1; ctx.strokeStyle = colour('--line');
+  // пол и стрелка «вперёд» - на нижнем холсте, кости (WebGL) - над ним, остальное - на верхнем
+  backCtx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  backCtx.clearRect(0, 0, width, height);
+  backCtx.lineWidth = 1; backCtx.strokeStyle = colour('--line');
   for (let value = -100; value <= 100; value += 20) for (const [start, end] of [[[value, -100, 0], [value, 100, 0]], [[-100, value, 0], [100, value, 0]]]) {
     const first = cam.project(start), second = cam.project(end);
-    ctx.beginPath(); ctx.moveTo(first[0], first[1]); ctx.lineTo(second[0], second[1]); ctx.stroke();
+    backCtx.beginPath(); backCtx.moveTo(first[0], first[1]); backCtx.lineTo(second[0], second[1]); backCtx.stroke();
   }
   const arrowA = cam.project([60, 0, 0]), arrowB = cam.project([100, 0, 0]);
-  ctx.strokeStyle = colour('--accent'); ctx.fillStyle = colour('--accent'); ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(arrowA[0], arrowA[1]); ctx.lineTo(arrowB[0], arrowB[1]); ctx.stroke();
-  ctx.font = '12px system-ui, sans-serif'; ctx.fillText('вперёд (x)', arrowB[0] + 4, arrowB[1]);
+  backCtx.strokeStyle = colour('--accent'); backCtx.fillStyle = colour('--accent'); backCtx.lineWidth = 2;
+  backCtx.beginPath(); backCtx.moveTo(arrowA[0], arrowA[1]); backCtx.lineTo(arrowB[0], arrowB[1]); backCtx.stroke();
+  backCtx.font = '12px system-ui, sans-serif'; backCtx.fillText('вперёд (x)', arrowB[0] + 4, arrowB[1]);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, width, height);
   const hit = new Set();
   if (view.hits) for (const [first, second] of state.hits) { hit.add(first.segment); hit.add(second.segment); }
-  const items = bodyModel(frames, world).quads.map(quad => ({quad, screen: quad.points.map(cam.project)}));
+  drawSkeleton(cam, frames, hit);
+  const items = view.mode === 'skeleton' && skeleton ? [] : bodyModel(frames, world).quads.map(quad => ({quad, screen: quad.points.map(cam.project)}));
   for (const item of items) item.depth = (item.screen[0][2] + item.screen[1][2] + item.screen[2][2] + item.screen[3][2]) / 4;
   items.sort((first, second) => first.depth - second.depth);
   for (const {quad, screen} of items) {
@@ -408,6 +498,38 @@ function draw() {
   if (view.bones) {
     ctx.strokeStyle = colour('--ink'); ctx.lineWidth = 1.8;
     for (const [first, second] of DATA.bones) { const a = cam.project(world[first]), b = cam.project(world[second]); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  }
+  if (view.axes) {
+    // оси сегментов в их суставах: x вперёд - красная, y влево - зелёная, z вверх - синяя
+    const length = 0.035 * H;
+    for (const [segment] of DATA.segments) {
+      const frame = frames[segment], start = cam.project(frame.o);
+      [[0, '#d63a2f'], [1, '#2e9a48'], [2, '#2f63d6']].forEach(([index, stroke]) => {
+        const end = cam.project(add(frame.o, mul(column(frame.R, index), length)));
+        ctx.strokeStyle = stroke; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(start[0], start[1]); ctx.lineTo(end[0], end[1]); ctx.stroke();
+      });
+    }
+  }
+  if (view.joints) {
+    // центры суставов - начала сегментов (как J1...J17 на схемах), подписи - номер и название
+    ctx.font = '11px system-ui, sans-serif'; ctx.lineWidth = 1.6;
+    const placed = [], marks = JOINT_MARKS.map(([point, label], index) => ({at: cam.project(world[point]), text: `J${index + 1} ${label}`}));
+    for (const {at} of marks) {
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#1d1f22';
+      ctx.beginPath(); ctx.arc(at[0], at[1], 4.5, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+      placed.push([at[0] - 5, at[1] - 5, at[0] + 5, at[1] + 5]);
+    }
+    // подпись - справа или слева от точки, где не налезает на другие подписи и точки; иначе не пишется
+    ctx.fillStyle = colour('--ink');
+    for (const {at, text} of marks) {
+      const textWidth = ctx.measureText(text).width, preferRight = at[0] >= width / 2;
+      for (const right of preferRight ? [true, false] : [false, true]) {
+        const left = right ? at[0] + 8 : at[0] - 8 - textWidth, box = [left, at[1] - 8, left + textWidth, at[1] + 6];
+        if (placed.some(other => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1])) continue;
+        placed.push(box); ctx.fillText(text, left, at[1] + 4); break;
+      }
+    }
   }
   if (view.com) {
     const centre = centreOfMass(world), top = cam.project(centre), bottom = cam.project([centre[0], centre[1], 0]), support = cam.project(supportCentre(world));
@@ -556,7 +678,7 @@ fig.addEventListener('pointermove', event => {
   }
   if (pointers.size === 2) {
     const [first, second] = [...pointers.values()], span = Math.hypot(first[0] - second[0], first[1] - second[1]);
-    if (pinch) view.distance = Math.min(1200, Math.max(200, view.distance * pinch / span));
+    if (pinch) view.distance = Math.min(1200, Math.max(90, view.distance * pinch / span));
     pinch = span;
   } else {
     view.yaw -= dx * 0.45;
@@ -568,14 +690,19 @@ fig.addEventListener('pointermove', event => {
 function release(event) { pointers.delete(event.pointerId); pinch = 0; dragTarget = null; dragTargets = null; fig.style.cursor = 'grab'; request(); }
 fig.addEventListener('pointerup', release);
 fig.addEventListener('pointercancel', release);
-fig.addEventListener('wheel', event => { event.preventDefault(); view.distance = Math.min(1200, Math.max(200, view.distance * Math.exp(event.deltaY * 0.001))); request(); }, {passive: false});
+fig.addEventListener('wheel', event => { event.preventDefault(); view.distance = Math.min(1200, Math.max(90, view.distance * Math.exp(event.deltaY * 0.001))); request(); }, {passive: false});
 
 const resizer = new ResizeObserver(() => {
   ratio = window.devicePixelRatio || 1; width = fig.clientWidth; height = fig.clientHeight;
-  cv.width = Math.round(width * ratio); cv.height = Math.round(height * ratio); request();
+  for (const canvas of [cv, backCanvas, glCanvas]) { canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio); }
+  request();
 });
 resizer.observe(fig);
 new MutationObserver(request).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+if (!skeleton) {          // нет данных скелета или WebGL - объёмная фигура
+  document.querySelector('[data-mode=skeleton]').hidden = true;
+  view.mode = 'solid'; press('[data-mode]', document.querySelector('[data-mode=solid]'));
+}
 pose = Object.assign({}, DATA.presets[START]);
 update();
 }
