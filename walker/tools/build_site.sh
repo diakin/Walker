@@ -31,6 +31,9 @@ WALKER_BAKE_RESOLUTION=1024 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0.3 \
 WALKER_BAKE_DIR=models/sitestatue WALKER_BAKE_SHADER=scripts/walker_site_statue.shader WALKER_BAKE_SCALE=6 \
 WALKER_BAKE_RESOLUTION=2048 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0 WALKER_BAKE_KEYWORDS=receiveNoShadows \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
+# ready DDS (02.12.2026): the colour atlases DXT1, the relief of the machines BC5 - no JPG
+# decoding and no mipmaps on the processor while the map loads (renderer/tr_image.c)
+python3 "$TOOLS/make_dds.py" --folders "$STAGE/map/models/sitestatue" "$STAGE/map/models/sitemachines"
 cd "$STAGE/quake3/basewalker/maps"
 "$Q3MAP" wk_site.map > "$STAGE/q3map_bsp.log" 2>&1
 "$Q3MAP" -vis wk_site.map > "$STAGE/q3map_vis.log" 2>&1

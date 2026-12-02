@@ -617,6 +617,12 @@ class Weapon:
         slope_u = np.zeros_like(image); slope_v = np.zeros_like(image)
         slope_u[:, 1:-1] = (image[:, 2:] - image[:, :-2]) * 0.5
         slope_v[1:-1, :] = (image[2:, :] - image[:-2, :]) * 0.5
+        if not np.any(slope_u) and not np.any(slope_v):
+            # 02.12.2026: ровная поверхность (статуи без износа) - ни файла, ни materialBump:
+            # семь однотонных карт 2048 x 2048 грузились при каждой загрузке карты
+            self.bump_range = None
+            print(f'  {self.name}: no relief, no bump map')
+            return
         self.bump_range = max(float(np.percentile(np.abs(np.concatenate([slope_u.ravel(), slope_v.ravel()])), 99.5)), 0.002)
         red = 128 + 127 * np.clip(slope_u / self.bump_range, -1, 1)
         green = 128 + 127 * np.clip(slope_v / self.bump_range, -1, 1)
@@ -733,9 +739,10 @@ class Weapon:
                          f'\t{{\n\t\tmap {ENV_SHINE}\n\t\ttcGen environment\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n'
                          f'\t\trgbGen const ( {shine:.2f} {shine:.2f} {shine:.2f} )\n\t\talphaGen lightingSpecular\n\t}}\n')
             text.append(f'{prefix}_{klass}\n{{\n{body}}}\n')
+        bump = f'\tmaterialBump {prefix}_bump.tga {self.bump_range:.5f}\n' if self.bump_range else ''
         text.append(f'{pass_name}\n{{\n{KEYWORDS}\tmaterialImages {prefix}_mask.tga {ENV_SHINE} '
                     f'{GLOW_WAVE[0]:g} {GLOW_WAVE[1]:g} {GLOW_WAVE[2]:g} {GLOW_WAVE[3]:g}\n'
-                    f'\tmaterialBump {prefix}_bump.tga {self.bump_range:.5f}\n'
+                    f'{bump}'
                     f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen lightingDiffuse\n\t}}\n}}\n')
         return text
 

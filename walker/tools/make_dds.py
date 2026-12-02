@@ -8,6 +8,8 @@ levels to the video card as they are: no JPG decoding, no mipmaps on the process
 no compression by the driver. The shaders keep the old names.
 
     make_dds.py <data folder>                 convert the atlases in place (build_all.sh)
+    make_dds.py --folders <folder> ...        the same in these folders (build_site.sh: the statues
+                                              and machines of wk_site, 02.12.2026)
     make_dds.py --file <in> <out.dds> bc1|bc3|bc5 one file
     make_dds.py --check <in> bc1|bc3|bc5          quality: PSNR of the top level
 
@@ -317,12 +319,13 @@ def kind_of(path):
     return None
 
 
-def convert_folder(data):
-    folders = []
-    players = os.path.join(data, 'models', 'players')
-    if os.path.isdir(players):
-        folders += [os.path.join(players, name) for name in sorted(os.listdir(players))]
-    folders.append(os.path.join(data, 'models', 'robotweapons'))
+def convert_folder(data, folders=None):
+    if folders is None:
+        folders = []
+        players = os.path.join(data, 'models', 'players')
+        if os.path.isdir(players):
+            folders += [os.path.join(players, name) for name in sorted(os.listdir(players))]
+        folders.append(os.path.join(data, 'models', 'robotweapons'))
     count = 0
     before = after = 0
     for folder in folders:
@@ -347,6 +350,8 @@ def main(argv):
         write_dds(argv[2], argv[3], argv[4])
     elif len(argv) == 4 and argv[1] == '--check':
         check(argv[2], argv[3])
+    elif len(argv) >= 3 and argv[1] == '--folders':
+        convert_folder(None, argv[2:])
     elif len(argv) == 2:
         convert_folder(argv[1])
     else:
