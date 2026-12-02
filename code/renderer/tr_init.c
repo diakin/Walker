@@ -318,7 +318,16 @@ vidmode_t r_vidModes[] =
     { "Mode  8: 1280x1024",		1280,	1024,	1 },
     { "Mode  9: 1600x1200",		1600,	1200,	1 },
     { "Mode 10: 2048x1536",		2048,	1536,	1 },
-    { "Mode 11: 856x480 (wide)",856,	480,	1 }
+    { "Mode 11: 856x480 (wide)",856,	480,	1 },
+    // WALKER: 16:9 and 16:10 screens (q3_ui/ui_video.c lists them in the same order)
+    { "Mode 12: 1280x720",		1280,	720,	1 },
+    { "Mode 13: 1366x768",		1366,	768,	1 },
+    { "Mode 14: 1600x900",		1600,	900,	1 },
+    { "Mode 15: 1920x1080",		1920,	1080,	1 },
+    { "Mode 16: 1280x800",		1280,	800,	1 },
+    { "Mode 17: 1440x900",		1440,	900,	1 },
+    { "Mode 18: 1680x1050",		1680,	1050,	1 },
+    { "Mode 19: 1920x1200",		1920,	1200,	1 }
 };
 static int	s_numVidModes = ( sizeof( r_vidModes ) / sizeof( r_vidModes[0] ) );
 

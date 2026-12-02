@@ -1960,9 +1960,11 @@ static void CG_DrawCrosshair(void) {
 		h *= ( 1 + f );
 	}
 
-	x = cg_crosshairX.integer;
-	y = cg_crosshairY.integer;
-	CG_AdjustFrom640( &x, &y, &w, &h );
+	// offsets from the middle of the view: scaled, without the shift of CG_AdjustFrom640
+	x = cg_crosshairX.integer * cgs.screenXScale;
+	y = cg_crosshairY.integer * cgs.screenYScale;
+	w *= cgs.screenXScale;
+	h *= cgs.screenYScale;
 
 	ca = cg_drawCrosshair.integer;
 	if (ca < 0) {
@@ -2547,7 +2549,9 @@ static void CG_Draw2D( void ) {
 				CG_DrawTimedMenus();
 			}
 #else
+			CG_SetScreenAnchor( SCREEN_ANCHOR_LEFT );
 			CG_DrawRobotStatus();		// WALKER: instead of the Q3 status bar (cg_beacons.c)
+			CG_SetScreenAnchor( SCREEN_ANCHOR_CENTER );
 #endif
       
 			CG_DrawAmmoWarning();
@@ -2560,7 +2564,9 @@ static void CG_Draw2D( void ) {
 			CG_DrawWeaponSelect();
 
 #ifndef MISSIONPACK
+			CG_SetScreenAnchor( SCREEN_ANCHOR_RIGHT );
 			CG_DrawHoldableItem();
+			CG_SetScreenAnchor( SCREEN_ANCHOR_CENTER );
 #else
 			//CG_DrawPersistantPowerup();
 #endif
@@ -2569,7 +2575,9 @@ static void CG_Draw2D( void ) {
     
 		if ( cgs.gametype >= GT_TEAM ) {
 #ifndef MISSIONPACK
+			CG_SetScreenAnchor( SCREEN_ANCHOR_LEFT );
 			CG_DrawTeamInfo();
+			CG_SetScreenAnchor( SCREEN_ANCHOR_CENTER );
 #endif
 		}
 	}
@@ -2582,6 +2590,7 @@ static void CG_Draw2D( void ) {
 	CG_DrawWeaponLabels();
 	CG_DrawBeacons();		// WALKER: beacon capture
 
+	CG_SetScreenAnchor( SCREEN_ANCHOR_RIGHT );
 	CG_DrawLagometer();
 
 #ifdef MISSIONPACK
@@ -2594,8 +2603,10 @@ static void CG_Draw2D( void ) {
 
 #ifndef MISSIONPACK
 	CG_DrawLowerRight();
+	CG_SetScreenAnchor( SCREEN_ANCHOR_LEFT );
 	CG_DrawLowerLeft();
 #endif
+	CG_SetScreenAnchor( SCREEN_ANCHOR_CENTER );
 
 	if ( !CG_DrawFollow() ) {
 		CG_DrawWarmup();

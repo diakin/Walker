@@ -521,9 +521,17 @@ static int CG_CalcFov( void ) {
 		}
 	}
 
-	x = cg.refdef.width / tan( fov_x / 360 * M_PI );
-	fov_y = atan2( cg.refdef.height, x );
-	fov_y = fov_y * 360 / M_PI;
+	if ( cg.refdef.width * 3 > cg.refdef.height * 4 ) {
+		// WALKER: a screen wider than 4:3 sees more to the sides (Hor+): cg_fov is the
+		// horizontal angle of the 4:3 picture, the vertical angle stays as on 4:3
+		x = ( cg.refdef.height * 4.0f / 3.0f ) / tan( fov_x / 360 * M_PI );
+		fov_y = atan2( cg.refdef.height, x ) * 360 / M_PI;
+		fov_x = atan2( cg.refdef.width, x ) * 360 / M_PI;
+	} else {
+		x = cg.refdef.width / tan( fov_x / 360 * M_PI );
+		fov_y = atan2( cg.refdef.height, x );
+		fov_y = fov_y * 360 / M_PI;
+	}
 
 	// warp if underwater
 	contents = CG_PointContents( cg.refdef.vieworg, -1 );

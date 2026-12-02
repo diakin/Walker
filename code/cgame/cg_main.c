@@ -1960,6 +1960,13 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 	trap_GetGlconfig( &cgs.glconfig );
 	cgs.screenXScale = cgs.glconfig.vidWidth / 640.0;
 	cgs.screenYScale = cgs.glconfig.vidHeight / 480.0;
+	cgs.screenXBias = 0;
+	// WALKER: a screen wider than 4:3 (1600x900) - the HUD is not stretched sideways,
+	// the 640 x 480 stands in the middle and the corner blocks keep to the edges
+	if ( cgs.glconfig.vidWidth * 480 > cgs.glconfig.vidHeight * 640 ) {
+		cgs.screenXScale = cgs.screenYScale;
+		cgs.screenXBias = 0.5f * ( cgs.glconfig.vidWidth - 640 * cgs.screenXScale );
+	}
 
 	// get the gamestate from the client system
 	trap_GetGameState( &cgs.gameState );

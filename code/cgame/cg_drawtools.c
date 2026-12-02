@@ -30,17 +30,59 @@ CG_AdjustFrom640
 Adjusted for resolution and screen aspect ratio
 ================
 */
-void CG_AdjustFrom640( float *x, float *y, float *w, float *h ) {
-#if 0
-	// adjust for wide screens
-	if ( cgs.glconfig.vidWidth * 480 > cgs.glconfig.vidHeight * 640 ) {
-		*x += 0.5 * ( cgs.glconfig.vidWidth - ( cgs.glconfig.vidHeight * 640 / 480 ) );
+static screenAnchor_t	screenAnchor = SCREEN_ANCHOR_CENTER;
+
+/*
+================
+CG_SetScreenAnchor
+
+WALKER: on a screen wider than 4:3 the virtual 640 x 480 keeps its proportions
+(cg_main.c: screenXScale == screenYScale) and stands in the middle; the blocks
+of the corners move out to the edges of the screen
+================
+*/
+void CG_SetScreenAnchor( screenAnchor_t anchor ) {
+	screenAnchor = anchor;
+}
+
+float CG_ScreenAnchorShift( void ) {
+	switch ( screenAnchor ) {
+	case SCREEN_ANCHOR_LEFT:
+		return 0;
+	case SCREEN_ANCHOR_RIGHT:
+		return 2 * cgs.screenXBias;
+	default:
+		return cgs.screenXBias;
 	}
-#endif
-	// scale for screen sizes
-	*x *= cgs.screenXScale;
+}
+
+/*
+================
+CG_ProjectionScaleX / Y
+
+WALKER: virtual 640 x 480 units per unit of the view plane at the distance 1
+(a point of the world: x = 320 - across / forward * CG_ProjectionScaleX())
+================
+*/
+float CG_ProjectionScaleX( void ) {
+	return 0.5f * cg.refdef.width / tan( cg.refdef.fov_x / 360.0f * M_PI ) / cgs.screenXScale;
+}
+
+float CG_ProjectionScaleY( void ) {
+	return 0.5f * cg.refdef.height / tan( cg.refdef.fov_y / 360.0f * M_PI ) / cgs.screenYScale;
+}
+
+void CG_AdjustFrom640( float *x, float *y, float *w, float *h ) {
+	if ( cgs.screenXBias > 0 && *x <= 0 && *x + *w >= 640 ) {
+		// across the whole width (fades, the level shot) - stretched to the edges
+		float	stretch = cgs.glconfig.vidWidth / 640.0f;
+		*x *= stretch;
+		*w *= stretch;
+	} else {
+		*x = *x * cgs.screenXScale + CG_ScreenAnchorShift();
+		*w *= cgs.screenXScale;
+	}
 	*y *= cgs.screenYScale;
-	*w *= cgs.screenXScale;
 	*h *= cgs.screenYScale;
 }
 
@@ -642,7 +684,7 @@ static void UI_DrawBannerString2( int x, int y, const char* str, vec4_t color )
 	// draw the colored text
 	trap_R_SetColor( color );
 	
-	ax = x * cgs.screenXScale + cgs.screenXBias;
+	ax = x * cgs.screenXScale + CG_ScreenAnchorShift();
 	ay = y * cgs.screenXScale;
 
 	s = str;
@@ -752,7 +794,7 @@ static void UI_DrawProportionalString2( int x, int y, const char* str, vec4_t co
 	// draw the colored text
 	trap_R_SetColor( color );
 	
-	ax = x * cgs.screenXScale + cgs.screenXBias;
+	ax = x * cgs.screenXScale + CG_ScreenAnchorShift();
 	ay = y * cgs.screenXScale;
 
 	s = str;

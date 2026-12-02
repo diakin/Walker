@@ -1273,6 +1273,16 @@ void CG_DrawActiveFrame( int serverTime, stereoFrame_t stereoView, qboolean demo
 // cg_drawtools.c
 //
 void CG_AdjustFrom640( float *x, float *y, float *w, float *h );
+// WALKER: the edge a block of the HUD keeps to on a screen wider than 4:3
+typedef enum {
+	SCREEN_ANCHOR_CENTER,	// the 4:3 middle of the screen (the default)
+	SCREEN_ANCHOR_LEFT,
+	SCREEN_ANCHOR_RIGHT
+} screenAnchor_t;
+void CG_SetScreenAnchor( screenAnchor_t anchor );
+float CG_ScreenAnchorShift( void );
+float CG_ProjectionScaleX( void );
+float CG_ProjectionScaleY( void );
 void CG_FillRect( float x, float y, float width, float height, const float *color );
 void CG_DrawPic( float x, float y, float width, float height, qhandle_t hShader );
 void CG_DrawString( float x, float y, const char *string, 

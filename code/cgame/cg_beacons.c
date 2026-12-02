@@ -615,8 +615,8 @@ void CG_DrawHealthBars( void ) {
 		return;
 	}
 	myTeam = cg.snap->ps.persistant[PERS_TEAM];
-	scaleX = 320.0f / tan( cg.refdef.fov_x / 360.0f * M_PI );
-	scaleY = 240.0f / tan( cg.refdef.fov_y / 360.0f * M_PI );
+	scaleX = CG_ProjectionScaleX();
+	scaleY = CG_ProjectionScaleY();
 	for ( index = 0 ; index < cg.snap->numEntities ; index++ ) {
 		state = &cg.snap->entities[index];
 		if ( state->eType != ET_PLAYER || ( state->eFlags & EF_DEAD ) || state->clientNum == cg.snap->ps.clientNum ) {

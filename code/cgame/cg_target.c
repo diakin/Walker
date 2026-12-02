@@ -339,8 +339,9 @@ static qboolean CG_WorldToScreen( const vec3_t point, float *screenX, float *scr
 	if ( forward < 4 ) {
 		return qfalse;
 	}
-	*screenX = 320 - DotProduct( delta, cg.refdef.viewaxis[1] ) / forward * ( 320.0f / tan( cg.refdef.fov_x / 360.0f * M_PI ) );
-	*screenY = 240 - DotProduct( delta, cg.refdef.viewaxis[2] ) / forward * ( 240.0f / tan( cg.refdef.fov_y / 360.0f * M_PI ) );
+	// in the virtual 640 x 480 of CG_AdjustFrom640 (on a wide screen x goes beyond 0..640)
+	*screenX = 320 - DotProduct( delta, cg.refdef.viewaxis[1] ) / forward * CG_ProjectionScaleX();
+	*screenY = 240 - DotProduct( delta, cg.refdef.viewaxis[2] ) / forward * CG_ProjectionScaleY();
 	return qtrue;
 }
 
