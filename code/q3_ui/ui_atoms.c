@@ -1285,6 +1285,30 @@ void UI_Refresh( int realtime )
 
 	UI_UpdateCvars();
 
+	// WALKER 02.12.2026: the bands outside the 640x480 menu (top and bottom on screens
+	// narrower than 4:3, sides on wide ones) - nothing draws there, and outside a battle no
+	// one clears the frame: the cursor left a trail and the old picture stayed. Black every
+	// frame; in a battle the 3D view of the game covers them
+	if ( uis.activemenu && ( uis.bias > 0 || uis.yBias > 0 ) ) {
+		uiClientState_t	state;
+
+		trap_GetClientState( &state );
+		if ( state.connState != CA_ACTIVE ) {
+			float	width = uis.glconfig.vidWidth, height = uis.glconfig.vidHeight;
+
+			trap_R_SetColor( colorBlack );
+			if ( uis.yBias > 0 ) {
+				trap_R_DrawStretchPic( 0, 0, width, uis.yBias, 0, 0, 0, 0, uis.whiteShader );
+				trap_R_DrawStretchPic( 0, height - uis.yBias, width, uis.yBias, 0, 0, 0, 0, uis.whiteShader );
+			}
+			if ( uis.bias > 0 ) {
+				trap_R_DrawStretchPic( 0, 0, uis.bias, height, 0, 0, 0, 0, uis.whiteShader );
+				trap_R_DrawStretchPic( width - uis.bias, 0, uis.bias, height, 0, 0, 0, 0, uis.whiteShader );
+			}
+			trap_R_SetColor( NULL );
+		}
+	}
+
 	if ( uis.activemenu )
 	{
 		if (uis.activemenu->fullscreen)

@@ -1427,20 +1427,24 @@ COLOR paint: 24 ready colours and the R, G, B sliders. The robot takes the colou
 saved on a swatch, and for a slider when the button is let go
 =================
 */
-#define PICKER_COLUMNS		6
-#define PICKER_ROWS			4
+// WALKER 02.12.2026: a narrow tall panel (60 wide instead of 111) - it took the room of the
+// model: swatches in 3 columns, the R, G, B sliders vertical under them
+#define PICKER_COLUMNS		3
+#define PICKER_ROWS			8
 #define PICKER_CELL			14
 #define PICKER_GAP			3
 #define PICKER_W			( PICKER_COLUMNS * ( PICKER_CELL + PICKER_GAP ) - PICKER_GAP )
 #define PICKER_X			( PREVIEW_X + PREVIEW_W - PICKER_W - 12 )
-#define PICKER_Y			( PREVIEW_Y + 52 )		// the swatches; the title above them, under the hints
-#define PICKER_SLIDER_Y		( PICKER_Y + PICKER_ROWS * ( PICKER_CELL + PICKER_GAP ) + 6 )
-#define PICKER_SLIDER_STEP	13
-#define PICKER_SLIDER_X		( PICKER_X + 10 )
-#define PICKER_SLIDER_W		( PICKER_W - 10 - 22 )
+#define PICKER_Y			( PREVIEW_Y + 62 )		// the swatches; the title and the colour above them, under the hints
+#define PICKER_TOP			( PICKER_Y - 29 )		// the panel
+#define PICKER_SLIDER_Y		( PICKER_Y + PICKER_ROWS * ( PICKER_CELL + PICKER_GAP ) + 14 )	// top of the bars
+#define PICKER_SLIDER_H		88
+#define PICKER_SLIDER_COLUMN	( ( PICKER_W + PICKER_GAP ) / 3 )
+#define PICKER_SLIDER_X( channel )	( PICKER_X + PICKER_SLIDER_COLUMN * ( channel ) + ( PICKER_SLIDER_COLUMN - PICKER_GAP ) / 2 - 3 )
+#define PICKER_SLIDER_WIDTH	6
 #define PICKER_NONE			0
 #define PICKER_RED			1		// the sliders: PICKER_RED + channel
-#define PICKER_BOTTOM		( PICKER_SLIDER_Y + 2 * PICKER_SLIDER_STEP + SLIDER_H + 6 )
+#define PICKER_BOTTOM		( PICKER_SLIDER_Y + PICKER_SLIDER_H + 16 )
 
 // military tones first, then bright ones, greys last
 static const int hangarPalette[PICKER_COLUMNS * PICKER_ROWS] = {
@@ -1472,11 +1476,11 @@ static void Hangar_DrawColorPicker( void ) {
 	if ( !Hangar_PickerShown() ) {
 		return;
 	}
-	UI_FillRect( PICKER_X - 6, PICKER_Y - 17, PICKER_W + 12, PICKER_BOTTOM - ( PICKER_Y - 17 ), hangarPanelColor );
-	Hangar_Text( PICKER_X, PICKER_Y - 14, "COLOR", UI_LEFT, hangarTextColor );
-	Hangar_ColorToVec( robot->color, swatch );
-	UI_FillRect( PICKER_X + PICKER_W - 26, PICKER_Y - 14, 26, 9, swatch );
-	UI_DrawRect( PICKER_X + PICKER_W - 26, PICKER_Y - 14, 26, 9, hangarBorderColor );
+	UI_FillRect( PICKER_X - 6, PICKER_TOP, PICKER_W + 12, PICKER_BOTTOM - PICKER_TOP, hangarPanelColor );
+	Hangar_Text( PICKER_X, PICKER_TOP + 3, "COLOR", UI_LEFT, hangarTextColor );
+	Hangar_ColorToVec( robot->color, swatch );		// the current colour: a bar under the title
+	UI_FillRect( PICKER_X, PICKER_Y - 15, PICKER_W, 9, swatch );
+	UI_DrawRect( PICKER_X, PICKER_Y - 15, PICKER_W, 9, hangarBorderColor );
 	for ( index = 0 ; index < PICKER_COLUMNS * PICKER_ROWS ; index++ ) {
 		int		x = PICKER_X + ( index % PICKER_COLUMNS ) * ( PICKER_CELL + PICKER_GAP );
 		int		y = PICKER_Y + ( index / PICKER_COLUMNS ) * ( PICKER_CELL + PICKER_GAP );
@@ -1490,19 +1494,19 @@ static void Hangar_DrawColorPicker( void ) {
 		}
 	}
 	for ( channel = 0 ; channel < 3 ; channel++ ) {
-		int		y = PICKER_SLIDER_Y + channel * PICKER_SLIDER_STEP;
+		int		x = PICKER_SLIDER_X( channel ), centre = x + PICKER_SLIDER_WIDTH / 2;
 		int		value = ( robot->color >> ( 16 - 8 * channel ) ) & 255;
-		float	share = value / 255.0f;
+		float	filled = PICKER_SLIDER_H * value / 255.0f;
 		vec4_t	fill = { 0.25f, 0.25f, 0.25f, 1.0f };
 
 		fill[channel] = 0.95f;
-		Hangar_Text( PICKER_X, y - 3, channelNames[channel], UI_LEFT, hangarDimColor );
-		UI_FillRect( PICKER_SLIDER_X, y, PICKER_SLIDER_W, SLIDER_H, hangarBarColor );
-		UI_FillRect( PICKER_SLIDER_X, y, PICKER_SLIDER_W * share, SLIDER_H,
+		Hangar_Text( centre, PICKER_SLIDER_Y - 11, channelNames[channel], UI_CENTER, hangarDimColor );
+		UI_FillRect( x, PICKER_SLIDER_Y, PICKER_SLIDER_WIDTH, PICKER_SLIDER_H, hangarBarColor );
+		UI_FillRect( x, PICKER_SLIDER_Y + PICKER_SLIDER_H - filled, PICKER_SLIDER_WIDTH, filled,
 			hangarMenuInfo.pickerControl == PICKER_RED + channel ? colorWhite : fill );
-		UI_DrawRect( PICKER_SLIDER_X, y, PICKER_SLIDER_W, SLIDER_H, hangarBorderColor );
-		UI_FillRect( PICKER_SLIDER_X + PICKER_SLIDER_W * share - 1.5f, y - 2, 3, SLIDER_H + 4, colorWhite );
-		Hangar_Text( PICKER_X + PICKER_W, y - 3, va( "%i", value ), UI_RIGHT, hangarDimColor );
+		UI_DrawRect( x, PICKER_SLIDER_Y, PICKER_SLIDER_WIDTH, PICKER_SLIDER_H, hangarBorderColor );
+		UI_FillRect( x - 2, PICKER_SLIDER_Y + PICKER_SLIDER_H - filled - 1.5f, PICKER_SLIDER_WIDTH + 4, 3, colorWhite );
+		Hangar_Text( centre, PICKER_SLIDER_Y + PICKER_SLIDER_H + 5, va( "%i", value ), UI_CENTER, hangarDimColor );
 	}
 }
 
@@ -1528,7 +1532,7 @@ static void Hangar_UpdatePicker( void ) {
 		return;
 	}
 	channel = hangarMenuInfo.pickerControl - PICKER_RED;
-	share = Com_Clamp( 0, 1, ( uis.cursorx - PICKER_SLIDER_X ) / (float)PICKER_SLIDER_W );
+	share = Com_Clamp( 0, 1, ( PICKER_SLIDER_Y + PICKER_SLIDER_H - uis.cursory ) / (float)PICKER_SLIDER_H );	// up - more
 	value = (int)( share * 255 + 0.5f );
 	shift = 16 - 8 * channel;
 	if ( ( ( robot->color >> shift ) & 255 ) != value ) {
@@ -1549,7 +1553,7 @@ static qboolean Hangar_PickerClick( void ) {
 		return qfalse;
 	}
 	if ( uis.cursorx < PICKER_X - 6 || uis.cursorx > PICKER_X + PICKER_W + 6 ||
-		uis.cursory < PICKER_Y - 17 || uis.cursory > PICKER_BOTTOM ) {
+		uis.cursory < PICKER_TOP || uis.cursory > PICKER_BOTTOM ) {
 		return qfalse;
 	}
 	column = ( uis.cursorx - PICKER_X ) / ( PICKER_CELL + PICKER_GAP );
@@ -1562,10 +1566,10 @@ static qboolean Hangar_PickerClick( void ) {
 		return qtrue;
 	}
 	for ( channel = 0 ; channel < 3 ; channel++ ) {
-		int		y = PICKER_SLIDER_Y + channel * PICKER_SLIDER_STEP;
+		int		x = PICKER_SLIDER_X( channel );
 
-		if ( uis.cursory >= y - 5 && uis.cursory <= y + SLIDER_H + 5 &&
-			uis.cursorx >= PICKER_SLIDER_X - 4 && uis.cursorx <= PICKER_SLIDER_X + PICKER_SLIDER_W + 4 ) {
+		if ( uis.cursorx >= x - 5 && uis.cursorx <= x + PICKER_SLIDER_WIDTH + 5 &&
+			uis.cursory >= PICKER_SLIDER_Y - 5 && uis.cursory <= PICKER_SLIDER_Y + PICKER_SLIDER_H + 5 ) {
 			hangarMenuInfo.pickerControl = PICKER_RED + channel;
 			Hangar_UpdatePicker();
 			return qtrue;
