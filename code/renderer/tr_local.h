@@ -390,6 +390,7 @@ typedef struct shader_s {
 
 	cullType_t	cullType;				// CT_FRONT_SIDED, CT_BACK_SIDED, or CT_TWO_SIDED
 	qboolean	polygonOffset;			// set for decals and other items that must be offset 
+	qboolean	receiveNoShadows;		// WALKER: stencil shadows do not darken it (tr_sunshadow.c)
 	qboolean	noMipMaps;				// for console fonts, 2D elements, etc.
 	qboolean	noPicMip;				// for images that must always be full resolution
 
@@ -1584,6 +1585,7 @@ void R_ShadowShutdownMeshes( void );
 qboolean RB_MeshShadow( md3Surface_t *surface );
 void RB_FlushShadowQuads( void );
 void RB_ShadowFinish( qboolean sunShadows );
+void RB_ClearShadowReceivers( drawSurf_t *drawSurfs, int numDrawSurfs, qboolean sunShadows );
 
 // WALKER: sun shadows of the buildings (tr_sunshadow.c)
 void R_LoadSunCasters( const char *bspName );

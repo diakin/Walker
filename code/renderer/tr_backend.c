@@ -700,7 +700,11 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	RB_FlushShadowQuads();
 
 	// darken down any stencil shadows (the robots' and the buildings' sun shadows)
-	RB_ShadowFinish( RB_SunShadowVolumes( drawSurfs, numDrawSurfs ) );
+	{
+		qboolean	sunShadows = RB_SunShadowVolumes( drawSurfs, numDrawSurfs );
+		RB_ClearShadowReceivers( drawSurfs, numDrawSurfs, sunShadows );
+		RB_ShadowFinish( sunShadows );
+	}
 
 	// add light flares on lights that aren't obscured
 	RB_RenderFlares();

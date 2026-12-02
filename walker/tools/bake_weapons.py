@@ -52,6 +52,8 @@ GLOW_WAVE = (0.9, 0.1, 0.0, 0.5)
 SCALE = float(os.environ.get('WALKER_BAKE_SCALE', '1'))
 # сколы, пятна сколов, царапины и кайма сколов (техника: 0,3 - машины в работе, но не разбиты)
 CHIP_AMOUNT = float(os.environ.get('WALKER_BAKE_WEAR', '1'))
+# слова шейдера в начале каждого блока (02.12.2026: статуям - receiveNoShadows, тени их не темнят)
+KEYWORDS = ''.join(f'\t{word}\n' for word in os.environ.get('WALKER_BAKE_KEYWORDS', '').split())
 
 RESOLUTION = int(os.environ.get('WALKER_BAKE_RESOLUTION', '1024'))  # атлас орудия; блок стволов - BARREL_RESOLUTION
 BARREL_RESOLUTION = 512     # (30.11.2026: было 512 и 256 - в ангаре при приближении текстура расплывалась)
@@ -701,7 +703,7 @@ class Weapon:
         classes = sorted({material_class(name) for name in self.material_names})
         text = []
         for klass in classes:
-            body = f'\tmaterialPass {pass_name}\n'
+            body = f'{KEYWORDS}\tmaterialPass {pass_name}\n'
             if klass == 'barrel':
                 # не в общем проходе: атлас и три слоя от взгляда (как шток, слабее)
                 body = (f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen lightingDiffuse\n\t}}\n'
@@ -731,7 +733,7 @@ class Weapon:
                          f'\t{{\n\t\tmap {ENV_SHINE}\n\t\ttcGen environment\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n'
                          f'\t\trgbGen const ( {shine:.2f} {shine:.2f} {shine:.2f} )\n\t\talphaGen lightingSpecular\n\t}}\n')
             text.append(f'{prefix}_{klass}\n{{\n{body}}}\n')
-        text.append(f'{pass_name}\n{{\n\tmaterialImages {prefix}_mask.tga {ENV_SHINE} '
+        text.append(f'{pass_name}\n{{\n{KEYWORDS}\tmaterialImages {prefix}_mask.tga {ENV_SHINE} '
                     f'{GLOW_WAVE[0]:g} {GLOW_WAVE[1]:g} {GLOW_WAVE[2]:g} {GLOW_WAVE[3]:g}\n'
                     f'\tmaterialBump {prefix}_bump.tga {self.bump_range:.5f}\n'
                     f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen lightingDiffuse\n\t}}\n}}\n')

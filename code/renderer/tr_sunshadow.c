@@ -718,3 +718,91 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	glState.faceCulling = -1;		// the next GL_Cull sets the culling again
 	return qtrue;
 }
+
+
+/*
+===============
+RB_ClearShadowReceivers
+
+WALKER: the surfaces whose shader says receiveNoShadows (the statues of wk_site)
+are drawn once more without color, a little toward the camera, and clear the
+stencil where they are in front: no shadow volume darkens them. Their own sun
+volumes are convex shapes of slices of the model, close to it but not exact;
+on the bronze they gave angular dark patches (02.12.2026). The models get
+their shading from the light grid (rgbGen lightingDiffuse) anyway.
+===============
+*/
+void RB_ClearShadowReceivers( drawSurf_t *drawSurfs, int numDrawSurfs, qboolean sunShadows ) {
+	int			index, entityNum, fogNum, dlighted, drawnEntity = -1;
+	shader_t	*shader;
+	qboolean	started = qfalse;
+
+	if ( glConfig.stencilBits < 4 || ( r_shadows->integer != 2 && !sunShadows )
+		|| ( backEnd.refdef.rdflags & RDF_STUDIOLIGHT ) ) {
+		return;
+	}
+	for ( index = 0 ; index < numDrawSurfs ; index++ ) {
+		R_DecomposeSort( drawSurfs[index].sort, &entityNum, &shader, &fogNum, &dlighted );
+		if ( !shader->receiveNoShadows ) {
+			continue;
+		}
+		if ( !started ) {
+			R_VBOBindBuffers( 0, 0 );
+			if ( qglActiveTextureARB ) {
+				GL_SelectTexture( 1 );
+				qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
+				qglDisable( GL_TEXTURE_2D );
+				GL_SelectTexture( 0 );
+			}
+			qglDisableClientState( GL_TEXTURE_COORD_ARRAY );
+			qglDisableClientState( GL_COLOR_ARRAY );
+			GL_Bind( tr.whiteImage );
+			GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO );		// depth test, no depth write
+			qglColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE );
+			qglDisable( GL_CULL_FACE );
+			qglEnable( GL_STENCIL_TEST );
+			qglStencilFunc( GL_ALWAYS, 0, 255 );
+			qglStencilOp( GL_KEEP, GL_KEEP, GL_ZERO );
+			// the surface was drawn by the material program from video memory: here the same
+			// vertexes from the tess buffer, moved a little toward the camera for the depth test
+			qglEnable( GL_POLYGON_OFFSET_FILL );
+			qglPolygonOffset( -1, -4 );
+			started = qtrue;
+		}
+		if ( entityNum != drawnEntity ) {
+			if ( entityNum == ENTITYNUM_WORLD ) {
+				backEnd.currentEntity = &tr.worldEntity;
+				backEnd.or = backEnd.viewParms.world;
+			} else {
+				backEnd.currentEntity = &backEnd.refdef.entities[entityNum];
+				R_RotateForEntity( backEnd.currentEntity, &backEnd.viewParms, &backEnd.or );
+			}
+			qglLoadMatrixf( backEnd.or.modelMatrix );
+			drawnEntity = entityNum;
+		}
+		tess.numIndexes = 0;
+		tess.numVertexes = 0;
+		tess.numVboRanges = 0;
+		tess.shader = shader;
+		tess.meshAllowed = qfalse;
+		tess.meshModel = NULL;
+		tess.vboAllowed = 0;
+		rb_surfaceTable[ *drawSurfs[index].surface ]( drawSurfs[index].surface );
+		if ( tess.numIndexes ) {
+			qglVertexPointer( 3, GL_FLOAT, 16, tess.xyz );
+			qglDrawElements( GL_TRIANGLES, tess.numIndexes, GL_INDEX_TYPE, tess.indexes );
+			backEnd.pc.c_drawCalls++;
+		}
+		tess.numIndexes = 0;
+		tess.numVertexes = 0;
+	}
+	if ( !started ) {
+		return;
+	}
+	qglDisable( GL_POLYGON_OFFSET_FILL );
+	qglColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
+	qglDisable( GL_STENCIL_TEST );
+	backEnd.currentEntity = &tr.worldEntity;
+	backEnd.or = backEnd.viewParms.world;
+	qglLoadMatrixf( backEnd.viewParms.world.modelMatrix );
+}

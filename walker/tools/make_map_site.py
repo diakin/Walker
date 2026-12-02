@@ -842,19 +842,18 @@ def statue_entity(name, origin, angle, base):
                              'origin': f'{origin[0]:.0f} {origin[1]:.0f} {base:.0f}', 'angle': f'{angle % 360:.0f}'})
 
 
-CASTER_SHARE = 0.6              # тень статуи - кирпичик, ужатый к середине: объём тени внутри бронзы
 
 
 def model_collision(entry, origin, angle, base, clip=True):
-    """столкновения и тени модели по раскладке: кирпичики по слоям (единицы карты, оси модели).
-    Тень - по тем же кирпичикам, ужатым до CASTER_SHARE: кирпичик охватывает слой целиком и
-    выступает за поверхность, его объём тени затемнял саму статую угловатыми пятнами"""
+    """столкновения и тени модели по раскладке (единицы карты, оси модели): столкновения -
+    кирпичики по слоям, тень - выпуклые оболочки тех же пятен слоя (02.12.2026; раньше -
+    кирпичики, ужатые к середине: пила по краю тени на земле). Бронзу стенсил-тени не темнят
+    (шейдер receiveNoShadows, renderer/tr_sunshadow.c), поэтому оболочки не ужимаются"""
     for x0, y0, x1, y1, z0, z1 in entry['collision']:
         if clip and (x1 - x0) * (y1 - y0) > 4:
             clip_rect(origin, angle, x0, y0, x1, y1, base + z0, base + z1)
-        middle_x, middle_y = (x0 + x1) / 2, (y0 + y1) / 2
-        half_x, half_y = (x1 - x0) / 2 * CASTER_SHARE, (y1 - y0) / 2 * CASTER_SHARE
-        caster_box(origin, angle, base, middle_x - half_x, middle_y - half_y, z0, middle_x + half_x, middle_y + half_y, z1)
+    for points in entry['casters']:
+        caster_points(origin, angle, base, points)
 
 
 def lowest_boxes(entry, height=14):

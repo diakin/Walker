@@ -677,13 +677,37 @@ def collision_slices(verts, step=12.0, cell=3.0):
     """столкновения модели (единицы карты, оси модели): по горизонтальным слоям высотой step -
     прямоугольники вокруг связных пятен вершин слоя (сетка cell, пятна через одну клетку
     сливаются); слои двух соседних высот с одинаковым пятном не объединяются - кирпичики"""
+    return [box for box, _ in slice_spots(verts, step, cell)]
+
+
+def shadow_casters(verts, step=12.0, cell=3.0, grid=1.5):
+    """тень модели (02.12.2026; единицы карты, оси модели): выпуклые оболочки вершин тех же
+    пятен слоя, что у столкновений, - вершины оболочки (сначала сведённые к сетке grid).
+    Раньше тень была кирпичиками столкновений, ужатыми к середине: на земле - пила по краю"""
+    from scipy.spatial import ConvexHull
+    casters = []
+    for _, points in slice_spots(verts, step, cell):
+        snapped = np.unique(np.round(points / grid) * grid, axis=0)
+        if len(snapped) < 4:
+            continue
+        try:
+            hull = ConvexHull(snapped)
+        except Exception:
+            continue                # плоское пятно
+        casters.append([[round(float(value), 1) for value in snapped[index]] for index in hull.vertices])
+    return casters
+
+
+def slice_spots(verts, step, cell):
+    """пятна слоёв: (прямоугольник [x0, y0, x1, y1, z0, z1], вершины пятна в 3d)"""
     from scipy import ndimage
     boxes = []
     low_z, high_z = verts[:, 2].min(), verts[:, 2].max()
     z0 = low_z
     while z0 < high_z - 0.5:
         z1 = min(z0 + step, high_z)
-        layer = verts[(verts[:, 2] >= z0 - 1) & (verts[:, 2] <= z1 + 1)][:, :2]
+        layer3d = verts[(verts[:, 2] >= z0 - 1) & (verts[:, 2] <= z1 + 1)]
+        layer = layer3d[:, :2]
         if len(layer) >= 4:
             origin = layer.min(axis=0) - cell
             cells = np.floor((layer - origin) / cell).astype(int)
@@ -697,8 +721,8 @@ def collision_slices(verts, step=12.0, cell=3.0):
                     continue
                 x0, y0 = points.min(axis=0)
                 x1, y1 = points.max(axis=0)
-                boxes.append([round(float(x0), 1), round(float(y0), 1), round(float(x1), 1), round(float(y1), 1),
-                              round(float(z0), 1), round(float(z1), 1)])
+                boxes.append(([round(float(x0), 1), round(float(y0), 1), round(float(x1), 1), round(float(y1), 1),
+                               round(float(z0), 1), round(float(z1), 1)], layer3d[owner == label]))
         z0 = z1
     return boxes
 
@@ -845,7 +869,7 @@ def write(out, name, verts, normals, faces, scale):
 def layout_entry(name, verts, scale):
     """раскладка модели для карты (единицы карты, оси модели): столкновения, низ и верх"""
     mapped = verts * scale
-    entry = {'scale': scale, 'collision': collision_slices(mapped), 'low': round(float(mapped[:, 2].min()), 1),
+    entry = {'scale': scale, 'collision': collision_slices(mapped), 'casters': shadow_casters(mapped), 'low': round(float(mapped[:, 2].min()), 1),
              'high': round(float(mapped[:, 2].max()), 1)}
     if name == 'giant_legs':
         entry['ankle_middle'] = [round(float(value), 1) for value in (POINTS['ankle_l'] + POINTS['ankle_r']) / 2 * scale]

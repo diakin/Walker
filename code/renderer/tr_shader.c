@@ -1559,6 +1559,13 @@ static qboolean ParseShader( char **text )
 			shader.polygonOffset = qtrue;
 			continue;
 		}
+		// WALKER: receiveNoShadows - the stencil shadows (sun volumes, robots) do not darken
+		// it: the statues of wk_site, whose volumes are only rough shapes (tr_sunshadow.c)
+		else if ( !Q_stricmp( token, "receiveNoShadows" ) )
+		{
+			shader.receiveNoShadows = qtrue;
+			continue;
+		}
 		// WALKER: materialPass <shader of the part>: drawn by it in one pass (tr_glsl.c)
 		else if ( !Q_stricmp( token, "materialPass" ) )
 		{

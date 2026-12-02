@@ -26,9 +26,10 @@ WALKER_BAKE_DIR=models/sitemachines WALKER_BAKE_SHADER=scripts/walker_site_machi
 WALKER_BAKE_RESOLUTION=1024 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0.3 \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
 # bronze statues (02.12.2026): four small ones on the pedestal and the giant in parts, baked the
-# same way, no wear, 2048; the models are made before the map (statue_layout.json - collision)
+# same way, no wear, 2048; the models are made before the map (statue_layout.json - collision);
+# receiveNoShadows (02.12.2026): the stencil shadows do not darken the bronze (tr_sunshadow.c)
 WALKER_BAKE_DIR=models/sitestatue WALKER_BAKE_SHADER=scripts/walker_site_statue.shader WALKER_BAKE_SCALE=6 \
-WALKER_BAKE_RESOLUTION=2048 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0 \
+WALKER_BAKE_RESOLUTION=2048 WALKER_BAKE_SUPERSAMPLE=1 WALKER_BAKE_WEAR=0 WALKER_BAKE_KEYWORDS=receiveNoShadows \
 	python3 "$TOOLS/bake_weapons.py" "$STAGE/map" | grep "^bake_weapons"
 cd "$STAGE/quake3/basewalker/maps"
 "$Q3MAP" wk_site.map > "$STAGE/q3map_bsp.log" 2>&1
