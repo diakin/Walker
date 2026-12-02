@@ -69,11 +69,17 @@ Netchan_Init
 
 ===============
 */
+static cvar_t	*cl_packetdelay, *sv_packetdelay;	// WALKER 02.12.2026: PACKET DELAY below
+
 void Netchan_Init( int port ) {
 	port &= 0xffff;
 	showpackets = Cvar_Get ("showpackets", "0", CVAR_TEMP );
 	showdrop = Cvar_Get ("showdrop", "0", CVAR_TEMP );
 	qport = Cvar_Get ("net_qport", va("%i", port), CVAR_INIT );
+	// WALKER 02.12.2026: packet delay for testing (NET_SendPacket); the client one is a
+	// cheat cvar (devmap or sv_cheats 1), the server one belongs to the server
+	cl_packetdelay = Cvar_Get( "cl_packetdelay", "0", CVAR_CHEAT );
+	sv_packetdelay = Cvar_Get( "sv_packetdelay", "0", CVAR_TEMP );
 }
 
 /*
@@ -616,7 +622,82 @@ void NET_SendLoopPacket (netsrc_t sock, int length, const void *data, netadr_t t
 //=============================================================================
 
 
+/*
+=============================================================================
+
+PACKET DELAY
+
+WALKER 02.12.2026: for testing the lag compensation (DEVELOPMENT.md, section 17):
+cl_packetdelay holds every packet the client sends, sv_packetdelay - every packet the server
+sends, for that many msec (0..1000). The ping grows by their sum. Loopback packets too, so
+a local game (devmap) shows the delay without a separate server. Packets leave in the order
+they came (NET_FlushPacketQueue every frame)
+=============================================================================
+*/
+
+#define MAX_PACKET_DELAY		1000
+#define MAX_DELAYED_PACKETS		4096
+
+typedef struct delayedPacket_s {
+	struct delayedPacket_s	*next;
+	netsrc_t				sock;
+	netadr_t				to;
+	int						sendTime;
+	int						length;
+	byte					data[1];	// length bytes
+} delayedPacket_t;
+
+static delayedPacket_t	*delayedFirst, *delayedLast;
+static int				delayedCount;
+
+static void NET_SendPacketNow( netsrc_t sock, int length, const void *data, netadr_t to );
+
+void NET_FlushPacketQueue( void ) {
+	int		now;
+
+	if ( !delayedFirst ) {
+		return;
+	}
+	now = Sys_Milliseconds();
+	while ( delayedFirst && delayedFirst->sendTime - now <= 0 ) {
+		delayedPacket_t	*packet = delayedFirst;
+
+		delayedFirst = packet->next;
+		if ( !delayedFirst ) {
+			delayedLast = NULL;
+		}
+		delayedCount--;
+		NET_SendPacketNow( packet->sock, packet->length, packet->data, packet->to );
+		Z_Free( packet );
+	}
+}
+
 void NET_SendPacket( netsrc_t sock, int length, const void *data, netadr_t to ) {
+	cvar_t	*delayCvar = sock == NS_CLIENT ? cl_packetdelay : sv_packetdelay;
+	int		delay = delayCvar ? delayCvar->integer : 0;
+
+	if ( delay > 0 && length > 0 && to.type != NA_BOT && to.type != NA_BAD && delayedCount < MAX_DELAYED_PACKETS ) {
+		delayedPacket_t	*packet = Z_Malloc( sizeof( *packet ) + length );
+
+		packet->next = NULL;
+		packet->sock = sock;
+		packet->to = to;
+		packet->sendTime = Sys_Milliseconds() + ( delay > MAX_PACKET_DELAY ? MAX_PACKET_DELAY : delay );
+		packet->length = length;
+		Com_Memcpy( packet->data, data, length );
+		if ( delayedLast ) {
+			delayedLast->next = packet;
+		} else {
+			delayedFirst = packet;
+		}
+		delayedLast = packet;
+		delayedCount++;
+		return;
+	}
+	NET_SendPacketNow( sock, length, data, to );
+}
+
+static void NET_SendPacketNow( netsrc_t sock, int length, const void *data, netadr_t to ) {
 
 	// sequenced packets are shown in netchan, so just show oob
 	if ( showpackets->integer && *(int *)data == -1 )	{
