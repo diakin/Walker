@@ -1256,6 +1256,18 @@ rocketFlame
 		rgbGen entity
 	}
 }
+walkerNozzleHeat
+{
+	// WALKER 03.12.2026: the hot inside of the STRIZH nozzles (cg_players.c CG_NozzleHeat):
+	// polygons along the inner wall, the colour in the vertexes (the heat)
+	cull none
+	nopicmip
+	{
+		map $whiteimage
+		blendfunc GL_ONE GL_ONE
+		rgbGen vertex
+	}
+}
 robotHitFlash
 {
 	// 29.11.2026: the flash of a hit on a robot (cg_weapons.c, CG_RobotHitFlash), colour from the entity

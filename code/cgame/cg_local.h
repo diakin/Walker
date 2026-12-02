@@ -167,6 +167,7 @@ typedef struct {
 	// WALKER: the leg animation runs on its own clock, faster or slower with the robot
 	// speed: a slower robot takes the same steps less often (CG_PlayerAnimation)
 	int				abilityTime;	// WALKER 03.12.2026: cg.time of the last EV_ABILITY (the burst of the dash)
+	int				nozzleHotTime;	// WALKER 03.12.2026: cg.time the dash was last seen on: the nozzles cool from it
 	int				legsClock;
 	int				legsClockReal;
 	float			legsClockFraction;
@@ -774,7 +775,8 @@ typedef struct {
 	sfxHandle_t	abilitySounds[ABILITY_COUNT];	// WALKER 02.12.2026: sound/abilities/<id>.wav (0: none)
 	sfxHandle_t	robotWeaponPairSounds[RWEAPON_COUNT];	// two guns of a type together, 0 - none
 	qhandle_t	rocketGlowShader;	// WALKER: light rocket (SHMEL)
-	qhandle_t	rocketFlameShader;	// WALKER: rocket exhaust, rgbGen entity
+	qhandle_t	rocketFlameShader;
+	qhandle_t	nozzleHeatShader;		// WALKER 03.12.2026: the hot inside of the nozzles	// WALKER: rocket exhaust, rgbGen entity
 	qhandle_t	plasmaBoltShader;	// WALKER: plasma ball (ISKRA)
 	qhandle_t	waterBubbleShader;
 	qhandle_t	bloodTrailShader;

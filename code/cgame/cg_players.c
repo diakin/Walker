@@ -2677,21 +2677,55 @@ CG_DashFlame
 WALKER (02.12.2026): the dash of STRIZH (EF_ABILITY, bg_pmove.c PM_Ability): flame from both
 nozzles backwards - bright sprites of the rocket flame along the axis, yellow at the mouth,
 red at the end, flickering - and an orange light behind the robot.
-The mouths in the torso model: make_robots.py nozzle() - centre y +-3, z 8, the mouth
-about x -17.4, the hull x1.35 (STRIZH_BODY_SCALE)
+The mouths in the body (CG_StrizhBody): make_robots.py nozzle() - centre y +-3, z 8, the end
+of the petals x -18.4
 ===============
 */
 #define	DASH_BURST_TIME		250		// msec of the burst at the start: the glow and the flame bigger
 
+/*
+===============
+CG_StrizhBody
+
+WALKER (03.12.2026): the frame of the STRIZH body as drawn. The body node is animated
+inside the upper model (bob, sway, crouch: make_robots.py), the torso entity is not:
+the nozzles follow tag_head, a child of the body node, at rest (4.5, 0, 14.4).
+The upper model in the game is in the body units of make_robots.py: the glb carries
+asset.extras.q3_scale for STRIZH_BODY_SCALE (the loader, tr_model_glb.c), so no x1.35 here
+===============
+*/
+static void CG_StrizhBody( const refEntity_t *torso, vec3_t origin, vec3_t axis[3] ) {
+	static const float	tagHeadRest[3] = { 4.5f, 0.0f, 14.4f };
+	orientation_t		tag;
+	int					index, other;
+
+	if ( !trap_R_LerpTag( &tag, torso->hModel, torso->oldframe, torso->frame, 1.0f - torso->backlerp, "tag_head" ) ) {
+		VectorCopy( torso->origin, origin );
+		AxisCopy( (vec3_t *)torso->axis, axis );
+		return;
+	}
+	VectorCopy( torso->origin, origin );
+	for ( index = 0; index < 3; index++ ) {
+		VectorMA( origin, tag.origin[index], torso->axis[index], origin );
+		VectorClear( axis[index] );
+		for ( other = 0; other < 3; other++ ) {
+			VectorMA( axis[index], tag.axis[index][other], torso->axis[other], axis[index] );
+		}
+	}
+	for ( index = 0; index < 3; index++ ) {
+		VectorMA( origin, -tagHeadRest[index], axis[index], origin );
+	}
+}
+
 static void CG_DashFlame( const refEntity_t *torso, int abilityTime ) {
-	static const float	nozzle[2][3] = { { -23.5f, 4.05f, 10.8f }, { -23.5f, -4.05f, 10.8f } };
-	static const float	flameBack[4] = { 1, 7, 14, 22 };		// units behind the mouth
-	static const float	flameRadius[4] = { 5.0f, 5.5f, 4.5f, 3.2f };
+	static const float	nozzle[2][3] = { { -18.2f, 3.0f, 8.0f }, { -18.2f, -3.0f, 8.0f } };
+	// 03.12.2026: the first sprite further out and smaller - the hot inside of the nozzle
+	// (CG_NozzleHeat) shows through the mouth
+	static const float	flameBack[4] = { 3, 8, 15, 23 };		// units behind the mouth
+	static const float	flameRadius[4] = { 3.6f, 5.2f, 4.5f, 3.2f };
 	static const byte	flameColor[4][3] = { { 255, 235, 170 }, { 255, 185, 80 }, { 255, 115, 30 }, { 200, 60, 10 } };
-	// 03.12.2026: the glow inside the nozzle (the throat, 2.5 units in from the mouth)
-	static const float	throatDepth = 2.5f;
 	refEntity_t	flame;
-	vec3_t		mouth, back, middle;
+	vec3_t		mouth, back, middle, bodyOrigin, bodyAxis[3];
 	int			side, index, axis;
 	float		stretch = 0.85f + 0.3f * random();		// the length flickers, both nozzles together
 	float		burst = 0;
@@ -2701,29 +2735,16 @@ static void CG_DashFlame( const refEntity_t *torso, int abilityTime ) {
 	}
 	stretch *= 1.0f + 0.5f * burst;
 
-	VectorNegate( torso->axis[0], back );
+	CG_StrizhBody( torso, bodyOrigin, bodyAxis );
+	VectorNegate( bodyAxis[0], back );
 	VectorNormalize( back );
 	VectorClear( middle );
 	for ( side = 0; side < 2; side++ ) {
-		VectorCopy( torso->origin, mouth );
+		VectorCopy( bodyOrigin, mouth );
 		for ( axis = 0; axis < 3; axis++ ) {
-			VectorMA( mouth, nozzle[side][axis], torso->axis[axis], mouth );
+			VectorMA( mouth, nozzle[side][axis], bodyAxis[axis], mouth );
 		}
 		VectorMA( middle, 0.5f, mouth, middle );
-		// the glow inside: white-yellow, bigger and brighter in the burst
-		memset( &flame, 0, sizeof( flame ) );
-		flame.reType = RT_SPRITE;
-		VectorMA( mouth, -throatDepth, back, flame.origin );
-		VectorCopy( flame.origin, flame.oldorigin );
-		flame.radius = ( 3.2f + 2.0f * burst ) * ( 0.92f + 0.16f * random() );
-		flame.rotation = rand() % 360;
-		flame.customShader = cgs.media.rocketFlameShader;
-		flame.shaderRGBA[0] = 255;
-		flame.shaderRGBA[1] = 225 + (int)( 30 * burst );
-		flame.shaderRGBA[2] = 150 + (int)( 100 * burst );
-		flame.shaderRGBA[3] = 255;
-		flame.renderfx = torso->renderfx & ( RF_THIRD_PERSON | RF_FIRST_PERSON );
-		trap_R_AddRefEntityToScene( &flame );
 		for ( index = 0; index < 4; index++ ) {
 			memset( &flame, 0, sizeof( flame ) );
 			flame.reType = RT_SPRITE;
@@ -2742,6 +2763,86 @@ static void CG_DashFlame( const refEntity_t *torso, int abilityTime ) {
 	}
 	VectorMA( middle, 16, back, middle );
 	trap_R_AddLightToScene( middle, 150 + 100 * burst + ( rand() & 31 ), 1.0f, 0.55f + 0.2f * burst, 0.2f + 0.2f * burst );
+}
+
+/*
+===============
+CG_NozzleHeat
+
+WALKER (03.12.2026): the inside of the STRIZH nozzles glows with the heat: polygons along
+the inner wall of the bell and the throat (make_robots.py nozzle(): the lathe profiles
+'heat_metal' and 'engine_glow', the radius 4 % in), additive, the colour in the vertexes.
+The deeper, the brighter. heat 1 - white-yellow (the dash), then orange, dark red, out.
+In the body units (CG_StrizhBody): the nozzle from x -13.8 back (-X), centres y +-3, z 8
+===============
+*/
+#define	NOZZLE_SEGMENTS		16
+#define	NOZZLE_RINGS		7
+#define	NOZZLE_COOL_TIME	6000.0f		// msec to cold: heat (1 - t / time)^2 (2 s: 0.44, 4 s: 0.11)
+
+static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
+	static const float	profile[NOZZLE_RINGS][2] = {		// along the axis from the flange, radius
+		{ 3.1f, 2.46f }, { 2.2f, 2.2f }, { 1.55f, 1.88f }, { 1.2f, 1.72f }, { 0.95f, 1.6f }, { 0.85f, 1.2f }, { 0.8f, 0.6f } };
+	static const float	depthShare[NOZZLE_RINGS] = { 0.35f, 0.6f, 0.85f, 0.95f, 1.0f, 1.0f, 1.0f };
+	const float			scale = 1.0f, startX = -13.8f, centreZ = 8.0f;		// body units (CG_StrizhBody)
+	polyVert_t			verts[NOZZLE_SEGMENTS * ( NOZZLE_RINGS - 1 ) * 4];
+	vec3_t				ring[NOZZLE_RINGS][NOZZLE_SEGMENTS], bodyOrigin, bodyAxis[3];
+	float				color[3], level;
+	int					side, step, index, corner, count;
+
+	// the colour of the heat: white-yellow -> orange -> dark red
+	if ( heat > 0.6f ) {
+		float	share = ( heat - 0.6f ) / 0.4f;
+		color[0] = 1.0f; color[1] = 0.5f + 0.42f * share; color[2] = 0.12f + 0.58f * share;
+	} else if ( heat > 0.25f ) {
+		float	share = ( heat - 0.25f ) / 0.35f;
+		color[0] = 0.55f + 0.45f * share; color[1] = 0.06f + 0.44f * share; color[2] = 0.02f + 0.1f * share;
+	} else {
+		float	share = heat / 0.25f;
+		color[0] = 0.55f * share; color[1] = 0.06f * share; color[2] = 0.02f * share;
+	}
+	level = heat > 1 ? 1 : heat;
+	CG_StrizhBody( torso, bodyOrigin, bodyAxis );
+	for ( side = -1; side <= 1; side += 2 ) {
+		for ( index = 0; index < NOZZLE_RINGS; index++ ) {
+			for ( step = 0; step < NOZZLE_SEGMENTS; step++ ) {
+				float	angle = 2 * M_PI * step / NOZZLE_SEGMENTS;
+				float	radius = profile[index][1] * 0.96f;
+				float	local[3];
+				int		axis;
+
+				local[0] = ( startX - profile[index][0] ) * scale;
+				local[1] = ( side * 3.0f + radius * cos( angle ) ) * scale;
+				local[2] = ( centreZ + radius * sin( angle ) ) * scale;
+				VectorCopy( bodyOrigin, ring[index][step] );
+				for ( axis = 0; axis < 3; axis++ ) {
+					VectorMA( ring[index][step], local[axis], bodyAxis[axis], ring[index][step] );
+				}
+			}
+		}
+		count = 0;
+		for ( index = 0; index < NOZZLE_RINGS - 1; index++ ) {
+			for ( step = 0; step < NOZZLE_SEGMENTS; step++ ) {
+				int		next = ( step + 1 ) % NOZZLE_SEGMENTS;
+
+				for ( corner = 0; corner < 4; corner++ ) {
+					// corners: (ring, step) (ring, next) (ring + 1, next) (ring + 1, step)
+					int			cornerRing = index + ( corner >= 2 );
+					int			cornerStep = ( corner == 1 || corner == 2 ) ? next : step;
+					polyVert_t	*vert = &verts[count++];
+					float		bright = level * depthShare[cornerRing] * 255;
+
+					VectorCopy( ring[cornerRing][cornerStep], vert->xyz );
+					vert->st[0] = vert->st[1] = 0;
+					vert->modulate[0] = (byte)( bright * color[0] );
+					vert->modulate[1] = (byte)( bright * color[1] );
+					vert->modulate[2] = (byte)( bright * color[2] );
+					vert->modulate[3] = 255;
+				}
+			}
+		}
+		trap_R_AddPolysToScene( cgs.media.nozzleHeatShader, 4, verts, count / 4 );
+	}
 }
 
 void CG_Player( centity_t *cent ) {
@@ -2863,9 +2964,24 @@ void CG_Player( centity_t *cent ) {
 
 	Vector4Copy( ci->paintColor, torso.shaderRGBA );
 	CG_AddRefEntityWithPowerups( &torso, &cent->currentState, ci->team );
-	if ( ( cent->currentState.eFlags & EF_ABILITY ) && !( cent->currentState.eFlags & EF_DEAD )
-		&& bg_robots[BG_RobotByModel( ci->modelName )].ability == ABILITY_DASH ) {
-		CG_DashFlame( &torso, cent->pe.abilityTime );		// WALKER: the dash (STRIZH)
+	if ( bg_robots[BG_RobotByModel( ci->modelName )].ability == ABILITY_DASH
+		&& !( cent->currentState.eFlags & EF_DEAD ) ) {
+		// WALKER: the dash (STRIZH): the flame, the nozzles hot inside, then cooling slowly
+		float	heat = 0;
+
+		if ( cent->currentState.eFlags & EF_ABILITY ) {
+			cent->pe.nozzleHotTime = cg.time;
+			CG_DashFlame( &torso, cent->pe.abilityTime );
+		}
+		if ( cent->pe.nozzleHotTime > 0 && cg.time >= cent->pe.nozzleHotTime
+			&& cg.time - cent->pe.nozzleHotTime < NOZZLE_COOL_TIME ) {
+			heat = 1.0f - ( cg.time - cent->pe.nozzleHotTime ) / NOZZLE_COOL_TIME;
+			heat *= heat;		// slowly: fast at first, then a long dark red
+		}
+		// polygons have no RF_THIRD_PERSON: not in the own first person view
+		if ( heat > 0.03f && !( renderfx & RF_THIRD_PERSON ) ) {
+			CG_NozzleHeat( &torso, heat );
+		}
 	}
 
 #ifdef MISSIONPACK
