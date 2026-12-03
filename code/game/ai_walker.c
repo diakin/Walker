@@ -109,6 +109,8 @@ static walkerGroup_t	walkerGroups[TEAM_NUM_TEAMS][MAX_GROUPS];
 static float			walkerTeamChat[TEAM_NUM_TEAMS];
 static float			walkerNextThink;
 static int				walkerBeaconOwner[16];			// the owners seen at the last think
+static int				walkerOpening[TEAM_NUM_TEAMS][16];	// the start: bots for each beacon until it is taken
+static qboolean			walkerOpeningSet[TEAM_NUM_TEAMS];
 static qboolean			walkerBeaconThreat[TEAM_NUM_TEAMS][16];	// enemies near an own beacon at the last think
 
 /*
@@ -752,6 +754,14 @@ int BotWalkerChaseAllowed( bot_state_t *bs ) {
 	if ( bs->enemy < 0 ) {
 		return qtrue;
 	}
+	{
+		vec3_t	centre;
+		float	radius;
+
+		if ( BotWalkerHoldCircle( bs, centre, &radius ) ) {
+			return qfalse;		// 03.12.2026: the capture goes only in the circle
+		}
+	}
 	if ( g_gametype.integer == GT_BEACONS && state->beacon >= 0 && state->beacon < G_NumBeacons() ) {
 		gentity_t	*beacon = G_Beacon( state->beacon );
 		float		leash = beacon->s.origin2[0] * 6;
@@ -862,6 +872,150 @@ static char WB_Letter( int index ) {
 	return 'A' + G_Beacon( index )->s.modelindex2;
 }
 
+/*
+=================
+WB_OpeningPlan
+
+the start of a team: one bot to each of the two beacons nearest to it, the rest (two or
+three) to the central one (nearest to the middle of all the beacons)
+=================
+*/
+static void WB_OpeningPlan( int team, int numBots, vec3_t teamCentre, int count ) {
+	vec3_t	middle;
+	int		index, central = 0, home[2] = { -1, -1 }, central_bots, extra, side;
+	float	best = 999999;
+
+	memset( walkerOpening[team], 0, sizeof( walkerOpening[team] ) );
+	walkerOpeningSet[team] = qtrue;
+	if ( numBots <= 0 || count <= 0 ) {
+		return;
+	}
+	VectorClear( middle );
+	for ( index = 0; index < count; index++ ) {
+		VectorAdd( middle, G_Beacon( index )->s.origin, middle );
+	}
+	VectorScale( middle, 1.0f / count, middle );
+	for ( index = 0; index < count; index++ ) {
+		float	distance = WB_FlatDistance( G_Beacon( index )->s.origin, middle );
+		if ( distance < best ) {
+			best = distance;
+			central = index;
+		}
+	}
+	for ( side = 0; side < 2; side++ ) {
+		best = 999999;
+		for ( index = 0; index < count; index++ ) {
+			float	distance;
+
+			if ( index == central || index == home[0] ) {
+				continue;
+			}
+			distance = WB_FlatDistance( G_Beacon( index )->s.origin, teamCentre );
+			if ( distance < best ) {
+				best = distance;
+				home[side] = index;
+			}
+		}
+	}
+	if ( numBots == 1 ) {
+		walkerOpening[team][home[0] >= 0 ? home[0] : central] = 1;
+		return;
+	}
+	if ( numBots == 2 ) {
+		walkerOpening[team][central] = 1;
+		walkerOpening[team][home[0] >= 0 ? home[0] : central]++;
+		return;
+	}
+	central_bots = numBots - 2 > 3 ? 3 : numBots - 2;
+	walkerOpening[team][central] = central_bots;
+	extra = numBots - central_bots;
+	for ( side = 0; extra > 0; side = !side, extra-- ) {
+		walkerOpening[team][home[side] >= 0 ? home[side] : central]++;
+	}
+}
+
+/*
+=================
+BotWalkerHoldCircle
+
+the bot takes its beacon (or keeps it with an enemy in the circle) and is at it: in a
+fight it stays inside the circle - the capture goes only while it is there
+=================
+*/
+int BotWalkerHoldCircle( bot_state_t *bs, vec3_t centre, float *radius ) {
+	walkerBot_t	*state = &walkerBots[bs->client];
+	gentity_t	*beacon;
+	int			team = level.clients[bs->client].sess.sessionTeam;
+	float		control;
+	qboolean	enemyOn;
+
+	if ( g_gametype.integer != GT_BEACONS || WB_Skill( bs ) < 2 || state->beacon < 0 || state->beacon >= G_NumBeacons()
+		|| state->assignTime < FloatTime() - 3 ) {
+		return qfalse;
+	}
+	beacon = G_Beacon( state->beacon );
+	control = team == TEAM_RED ? -beacon->s.angles2[0] : beacon->s.angles2[0];
+	enemyOn = ( beacon->s.generic1 & ( team == TEAM_RED ? 2 : 1 ) ) != 0;
+	if ( !( ( !state->defend && control < 0.99f ) || ( state->defend && enemyOn ) ) ) {
+		return qfalse;
+	}
+	*radius = beacon->s.origin2[0];
+	if ( WB_FlatDistance( bs->origin, beacon->s.origin ) > *radius * 1.3f ) {
+		return qfalse;		// not there yet
+	}
+	VectorCopy( beacon->s.origin, centre );
+	return qtrue;
+}
+
+/*
+=================
+BotWalkerTravelGoal
+
+the bot has to take a beacon and is not in its circle yet (or keeps one and is far from
+it): in a fight it goes on to the beacon firing on the move - the robots see each other
+across the whole field, and stopping to fight it never got there (03.12.2026: a home
+beacon taken 110 s after the start)
+=================
+*/
+int BotWalkerTravelGoal( bot_state_t *bs, bot_goal_t *goal ) {
+	walkerBot_t	*state = &walkerBots[bs->client];
+	gentity_t	*beacon;
+	int			team = level.clients[bs->client].sess.sessionTeam, area;
+	float		control, radius, distance;
+	vec3_t		point;
+
+	if ( g_gametype.integer != GT_BEACONS || WB_Skill( bs ) < 2 || state->beacon < 0 || state->beacon >= G_NumBeacons()
+		|| state->assignTime < FloatTime() - 3 ) {
+		return qfalse;
+	}
+	beacon = G_Beacon( state->beacon );
+	radius = beacon->s.origin2[0];
+	control = team == TEAM_RED ? -beacon->s.angles2[0] : beacon->s.angles2[0];
+	distance = WB_FlatDistance( bs->origin, beacon->s.origin );
+	if ( state->defend ? distance < radius * 3 : ( control >= 0.99f || distance < radius * 0.9f ) ) {
+		return qfalse;
+	}
+	// a close enemy: fight it where it is
+	if ( bs->enemy >= 0 && bs->enemy < MAX_CLIENTS && WB_LiveClient( bs->enemy )
+		&& Distance( level.clients[bs->enemy].ps.origin, bs->origin ) < 500 ) {
+		return qfalse;
+	}
+	VectorCopy( beacon->s.origin, point );
+	point[2] += 24;
+	area = BotPointAreaNum( point );
+	if ( !area || !trap_AAS_AreaReachability( area ) ) {
+		return qfalse;
+	}
+	memset( goal, 0, sizeof( bot_goal_t ) );
+	VectorCopy( point, goal->origin );
+	goal->areanum = area;
+	VectorSet( goal->mins, -32, -32, -32 );
+	VectorSet( goal->maxs, 32, 32, 32 );
+	goal->entitynum = -1;
+	goal->flags = GFL_ROAM;
+	return qtrue;
+}
+
 static void WB_BeaconsThink( int team ) {
 	int				count = G_NumBeacons(), index, number, owned = 0, numSlots = 0, numBots = 0;
 	int				bots[MAX_CLIENTS], enemiesNear[16], friendsNear[16], target = -1;
@@ -914,17 +1068,29 @@ static void WB_BeaconsThink( int team ) {
 			}
 		}
 	}
-	opening = level.time - level.startTime < 20000 && !owned;
-	// the slots
-	if ( opening ) {
-		for ( index = 0; index < count; index++ ) {
-			slots[numSlots].beacon = index;
-			slots[numSlots].capacity = 1;
-			slots[numSlots].priority = 2;
-			slots[numSlots].defend = qfalse;
-			numSlots++;
+	// 03.12.2026: the start - each to its nearest own beacon, two or three to the central
+	// one; they stay until the beacon is taken (or the enemy took it, or 90 s)
+	if ( !walkerOpeningSet[team] ) {
+		WB_OpeningPlan( team, numBots, centre, count );
+	}
+	opening = qfalse;
+	for ( index = 0; index < count; index++ ) {
+		if ( walkerOpening[team][index] <= 0 ) {
+			continue;
 		}
-	} else {
+		if ( control[index] >= 0.99f || G_Beacon( index )->s.modelindex == ( team == TEAM_RED ? TEAM_BLUE : TEAM_RED )
+			|| level.time - level.startTime > 90000 ) {
+			walkerOpening[team][index] = 0;		// taken (or lost): the bots are free
+			continue;
+		}
+		slots[numSlots].beacon = index;
+		slots[numSlots].capacity = walkerOpening[team][index];
+		slots[numSlots].priority = 5;
+		slots[numSlots].defend = qfalse;
+		numSlots++;
+		opening = qtrue;
+	}
+	{
 		// the weakest beacon that is not ours: fewest enemies near, nearest to the team
 		for ( index = 0; index < count; index++ ) {
 			float	score;
@@ -941,6 +1107,9 @@ static void WB_BeaconsThink( int team ) {
 		for ( index = 0; index < count; index++ ) {
 			walkerSlot_t	*slot = &slots[numSlots];
 
+			if ( walkerOpening[team][index] > 0 ) {
+				continue;		// the start plan has it
+			}
 			slot->beacon = index;
 			slot->defend = control[index] >= 0.99f;
 			// being taken by us: who is on it stays to the end (8 s for a free one)
@@ -977,7 +1146,7 @@ static void WB_BeaconsThink( int team ) {
 			}
 		}
 		// the rest of the bots: with the attack
-		if ( target >= 0 && numSlots < 32 ) {
+		if ( target >= 0 && numSlots < 32 && !opening ) {
 			slots[numSlots].beacon = target;
 			slots[numSlots].capacity = MAX_CLIENTS;
 			slots[numSlots].priority = 0.5f;
@@ -1215,14 +1384,25 @@ void BotWalkerFrame( void ) {
 		char	line[512];
 
 		line[0] = 0;
+		{
+			int		index;
+
+			for ( index = 0; index < G_NumBeacons() && index < 16; index++ ) {
+				int		owner = G_Beacon( index )->s.modelindex;
+				Q_strcat( line, sizeof( line ), va( "%c%c ", WB_Letter( index ), owner == TEAM_RED ? 'r' : ( owner == TEAM_BLUE ? 'b' : '-' ) ) );
+			}
+			Q_strcat( line, sizeof( line ), "| " );
+		}
 		for ( number = 0; number < level.maxclients; number++ ) {
 			walkerBot_t	*state = &walkerBots[number];
 
 			if ( !botstates[number] || !botstates[number]->inuse || state->beacon < 0 || !WB_LiveClient( number ) ) {
 				continue;
 			}
-			Q_strcat( line, sizeof( line ), va( "%s%s:%c%s ", level.clients[number].sess.sessionTeam == TEAM_RED ? "r" : "b",
-				level.clients[number].pers.netname, WB_Letter( state->beacon ), state->defend ? "d" : "" ) );
+			Q_strcat( line, sizeof( line ), va( "%s%s:%c%s%s ", level.clients[number].sess.sessionTeam == TEAM_RED ? "r" : "b",
+				level.clients[number].pers.netname, WB_Letter( state->beacon ), state->defend ? "d" : "",
+				trap_Cvar_VariableIntegerValue( "bot_walkerDebug" ) > 1 ? va( "/%d%s", (int)WB_FlatDistance( level.clients[number].ps.origin,
+				G_Beacon( state->beacon )->s.origin ), botstates[number]->enemy >= 0 ? "!" : "" ) : "" ) );
 		}
 		G_Printf( "tactics %d: %s\n", level.time / 1000, line );
 	}
@@ -1259,6 +1439,8 @@ void BotWalkerReset( void ) {
 		}
 	}
 	memset( walkerBeaconOwner, 0, sizeof( walkerBeaconOwner ) );
+	memset( walkerOpening, 0, sizeof( walkerOpening ) );
+	memset( walkerOpeningSet, 0, sizeof( walkerOpeningSet ) );
 	memset( walkerBeaconThreat, 0, sizeof( walkerBeaconThreat ) );
 	walkerNextThink = 0;
 }

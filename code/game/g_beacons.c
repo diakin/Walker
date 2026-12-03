@@ -13,6 +13,12 @@ going up from the middle. The state of a beacon is one number, control, from
   capture left unfinished fades back, BEACON_DECAY_TIME per unit).
 The owner changes at -1 / +1 (taken) and at 0 (made free).
 
+The start (03.12.2026): when the first player is in the battle (a human, or with
+bots alone 3 s after the map start), g_beaconCountdown seconds are counted on the
+screens; until the signal the robots stand still at their spawn points (PM_FREEZE:
+they may look round, not walk, fire or dash), the beacons and the points do not
+change. The signal starts the clock (level.startTime).
+
 Score as in War Robots: each team starts with g_beaconPoints points; every
 second each team loses g_beaconDrain points for every beacon the other team
 holds (with 3 : 2 both teams lose, the one with 2 beacons less fast; only a
@@ -199,6 +205,59 @@ static void G_BeaconCount( gentity_t *beacon, int *red, int *blue ) {
 
 /*
 =================
+G_BeaconsWaiting
+
+the count before the start signal goes: the robots stand still
+=================
+*/
+qboolean G_BeaconsWaiting( void ) {
+	return g_gametype.integer == GT_BEACONS && ( !level.beaconsGoTime || level.time < level.beaconsGoTime );
+}
+
+/*
+=================
+G_BeaconsCountdown
+
+sets the start signal when the first player is in, tells the count on the screens
+=================
+*/
+static void G_BeaconsCountdown( void ) {
+	int		number, left;
+	qboolean	human = qfalse, anybody = qfalse;
+
+	if ( level.beaconsGoTime && level.time >= level.beaconsGoTime ) {
+		return;
+	}
+	if ( !level.beaconsGoTime ) {
+		for ( number = 0; number < level.maxclients; number++ ) {
+			gclient_t	*client = &level.clients[number];
+
+			if ( client->pers.connected != CON_CONNECTED || client->sess.sessionTeam == TEAM_SPECTATOR
+				|| client->ps.pm_type == PM_SPECTATOR ) {
+				continue;
+			}
+			anybody = qtrue;
+			if ( !( g_entities[number].r.svFlags & SVF_BOT ) ) {
+				human = qtrue;
+			}
+		}
+		if ( !human && !( anybody && level.time - level.startTime > 3000 ) ) {
+			return;
+		}
+		level.beaconsGoTime = level.time + ( g_beaconCountdown.integer > 0 ? g_beaconCountdown.integer * 1000 : 1 );
+		level.beaconsCountSaid = -1;
+	}
+	left = ( level.beaconsGoTime - level.time + 999 ) / 1000;
+	if ( left != level.beaconsCountSaid ) {
+		level.beaconsCountSaid = left;
+		if ( left > 0 ) {
+			trap_SendServerCommand( -1, va( "cp \"BATTLE STARTS IN %i\"", left ) );
+		}
+	}
+}
+
+/*
+=================
 G_BeaconsFrame
 =================
 */
@@ -211,6 +270,19 @@ void G_BeaconsFrame( void ) {
 	if ( g_gametype.integer != GT_BEACONS || level.intermissiontime || level.intermissionQueued
 		|| level.warmupTime || elapsed <= 0 ) {
 		return;
+	}
+	// 03.12.2026: the count before the start; the signal starts the clock (a flag of its
+	// own: in the frame of the signal G_BeaconsWaiting is false already)
+	if ( !level.beaconsStarted ) {
+		G_BeaconsCountdown();
+		if ( !level.beaconsGoTime || level.time < level.beaconsGoTime ) {
+			return;
+		}
+		level.beaconsStarted = qtrue;
+		level.startTime = level.time;
+		trap_SetConfigstring( CS_LEVEL_START_TIME, va( "%i", level.startTime ) );
+		trap_SendServerCommand( -1, "cp \"GO!\"" );
+		drainTime = 0;
 	}
 
 	held[TEAM_RED] = held[TEAM_BLUE] = 0;
@@ -294,7 +366,7 @@ qboolean G_BeaconsCheckExit( void ) {
 	static int	seen[TEAM_NUM_TEAMS];
 	int			team;
 
-	if ( g_gametype.integer != GT_BEACONS ) {
+	if ( g_gametype.integer != GT_BEACONS || G_BeaconsWaiting() ) {
 		return qfalse;
 	}
 	// a team whose players all lost their robots (they became spectators) loses;

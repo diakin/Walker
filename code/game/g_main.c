@@ -53,6 +53,7 @@ vmCvar_t	g_speed;
 vmCvar_t	g_unitsPerMetre;	// WALKER: scale of the world (bg_robots.h), keys + and -
 vmCvar_t	g_damageScale;		// WALKER: all weapon damage x this, Ctrl + and Ctrl -
 vmCvar_t	g_beaconPoints;		// WALKER: beacon capture, points of each team at the start
+vmCvar_t	g_beaconCountdown;	// WALKER 03.12.2026: s before the start signal, the robots stand still
 vmCvar_t	g_beaconDrain;		// points per second per beacon of difference
 vmCvar_t	g_robots;			// robots in each player's hangar
 vmCvar_t	g_robotChoice;		// WALKER: choice of the robot before a drop (0 - by turns, for tests)
@@ -160,6 +161,7 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_unitsPerMetre, "g_unitsPerMetre", "4.5", CVAR_ARCHIVE | CVAR_SERVERINFO, 0, qfalse },
 	{ &g_damageScale, "g_damageScale", "1.7", CVAR_ARCHIVE | CVAR_SERVERINFO, 0, qfalse },
 	{ &g_beaconPoints, "g_beaconPoints", "1000", CVAR_SERVERINFO, 0, qfalse },
+	{ &g_beaconCountdown, "g_beaconCountdown", "10", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_beaconDrain, "g_beaconDrain", "2", 0, 0, qfalse },
 	{ &g_robots, "g_robots", "5", CVAR_SERVERINFO, 0, qfalse },
 	{ &g_robotChoice, "g_robotChoice", "1", CVAR_ARCHIVE, 0, qfalse },

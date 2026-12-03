@@ -2666,6 +2666,14 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 		trap_BotMoveToGoal(&moveresult, bs->ms, &goal, tfl);
 		return moveresult;
 	}
+	// WALKER 03.12.2026: on the way to a beacon to take (or far from the one it keeps) -
+	// on to it firing on the move, the aim stays on the enemy (ai_walker.c)
+	if (BotWalkerTravelGoal(bs, &goal)) {
+		BotSetupForMovement(bs);
+		trap_BotMoveToGoal(&moveresult, bs->ms, &goal, tfl);
+		moveresult.flags &= ~(MOVERESULT_MOVEMENTVIEW | MOVERESULT_MOVEMENTVIEWSET);
+		return moveresult;
+	}
 	//
 	memset(&moveresult, 0, sizeof(bot_moveresult_t));
 	//
@@ -2781,6 +2789,27 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 		hordir[1] = forward[1];
 		hordir[2] = 0;
 		VectorNormalize( hordir );
+		// 03.12.2026: taking a beacon - the fight inside the circle: back to the middle when
+		// near its edge, otherwise only sideways, turning before it leads out
+		{
+			vec3_t	centre, toCentre;
+			float	radius, away;
+
+			if ( BotWalkerHoldCircle( bs, centre, &radius ) ) {
+				VectorSubtract( centre, bs->origin, toCentre );
+				toCentre[2] = 0;
+				away = VectorNormalize( toCentre );
+				if ( away > radius * 0.6f ) {
+					trap_BotMoveInDirection( bs->ms, toCentre, 400, MOVE_WALK );
+					return moveresult;
+				}
+				approach[client] = 0;
+				CrossProduct( hordir, up, sideward );
+				if ( away > radius * 0.3f && holdSide[client] && DotProduct( sideward, toCentre ) * holdSide[client] < 0 ) {
+					holdSide[client] = -holdSide[client];
+				}
+			}
+		}
 		for ( i = 0; i < 2; i++ ) {
 			CrossProduct( hordir, up, sideward );
 			VectorScale( sideward, holdSide[client], direction );

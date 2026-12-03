@@ -373,7 +373,11 @@ typedef struct {
 	int			time;					// in msec
 	int			previousTime;			// so movers can back up when blocked
 
-	int			startTime;				// level.time the map was started
+	int			startTime;				// level.time the map was started (beacons: the start signal)
+	int			beaconsGoTime;			// WALKER 03.12.2026: beacons - the start signal (0 not set yet;
+										// before it the robots stand still at their spawn points)
+	int			beaconsCountSaid;		// the last second of the count told
+	qboolean	beaconsStarted;			// the signal given: the clock and the points go
 
 	int			teamScores[TEAM_NUM_TEAMS];
 	int			lastTeamLocationTime;		// last time of client team location update
@@ -644,6 +648,7 @@ void G_BeaconFromLocation( gentity_t *location );
 void G_BeaconsInit( void );
 void G_BeaconsFrame( void );
 qboolean G_BeaconsCheckExit( void );
+qboolean G_BeaconsWaiting( void );		// WALKER 03.12.2026: the count before the start goes
 gentity_t *G_BeaconsSpawnPoint( team_t team, vec3_t origin, vec3_t angles );
 int G_NumBeacons( void );
 gentity_t *G_Beacon( int index );
@@ -797,6 +802,7 @@ extern	vmCvar_t	g_speed;
 extern	vmCvar_t	g_unitsPerMetre;
 extern	vmCvar_t	g_damageScale;
 extern	vmCvar_t	g_beaconPoints;
+extern	vmCvar_t	g_beaconCountdown;
 extern	vmCvar_t	g_beaconDrain;
 extern	vmCvar_t	g_robots;
 extern	vmCvar_t	g_robotChoice;

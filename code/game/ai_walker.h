@@ -17,6 +17,8 @@ void	BotWalkerEscapeAbility( bot_state_t *bs );
 void	BotWalkerTravelAbility( bot_state_t *bs, bot_goal_t *goal );
 int		BotWalkerBeacon( bot_state_t *bs, qboolean *defend );
 int		BotWalkerChaseAllowed( bot_state_t *bs );
+int		BotWalkerHoldCircle( bot_state_t *bs, vec3_t centre, float *radius );
+int		BotWalkerTravelGoal( bot_state_t *bs, bot_goal_t *goal );
 int		BotWalkerFollowGoal( bot_state_t *bs, bot_goal_t *goal );
 void	BotWalkerChat( bot_state_t *bs, const char *text, qboolean urgent );
 void	BotWalkerFrame( void );

@@ -848,6 +848,10 @@ void ClientThink_real( gentity_t *ent ) {
 		client->ps.pm_type = PM_NOCLIP;
 	} else if ( client->ps.stats[STAT_HEALTH] <= 0 ) {
 		client->ps.pm_type = PM_DEAD;
+	} else if ( G_BeaconsWaiting() ) {
+		// WALKER 03.12.2026: beacons - still at the spawn point until the start signal
+		client->ps.pm_type = PM_FREEZE;
+		ucmd->buttons &= ~BUTTON_ATTACK;
 	} else {
 		client->ps.pm_type = PM_NORMAL;
 	}
