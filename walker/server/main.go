@@ -25,7 +25,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.3 (stage 3)"
+const serverVersion = "0.4 (stage 4)"
 
 type serverState struct {
 	settings *Settings
@@ -98,6 +98,13 @@ func main() {
 	auth := &authService{store: store, mailer: NewMailer(settings), logCodes: settings.Number("mail_log_codes", 0) != 0,
 		now: time.Now, limits: newRateLimits()}
 	auth.register(mux)
+	catalog, err := LoadCatalog()
+	if err != nil {
+		log.Fatalf("%v", err)
+	}
+	hangar := &hangarService{auth: auth, catalog: catalog, shopFree: settings.Number("shop_free", 1) != 0}
+	hangar.register(mux)
+	log.Printf("catalog: %d robots, %d weapons; shop_free %v", len(catalog.Robots), len(catalog.Weapons), hangar.shopFree)
 	if auth.logCodes {
 		log.Printf("mail_log_codes 1: the codes of the letters also go to the log (testing only)")
 	}

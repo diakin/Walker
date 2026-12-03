@@ -26,6 +26,7 @@ type Account struct {
 	Currency     int    `json:"currency"`
 	Points       int    `json:"points"`
 	LastReward   string `json:"last_reward"`
+	Revision     int64  `json:"revision"` // grows with every operation of the hangar (stage 4)
 }
 
 var errNotFound = errors.New("not found")
@@ -35,13 +36,13 @@ func hashSecret(secret string) string {
 	return hex.EncodeToString(digest[:])
 }
 
-const accountColumns = `id, email, nick, password_hash, confirmed, created, last_login, banned, level, xp, currency, points, last_reward`
+const accountColumns = `id, email, nick, password_hash, confirmed, created, last_login, banned, level, xp, currency, points, last_reward, revision`
 
 func scanAccount(row interface{ Scan(...interface{}) error }) (*Account, error) {
 	account := &Account{}
 	err := row.Scan(&account.ID, &account.Email, &account.Nick, &account.PasswordHash, &account.Confirmed,
 		&account.Created, &account.LastLogin, &account.Banned, &account.Level, &account.XP,
-		&account.Currency, &account.Points, &account.LastReward)
+		&account.Currency, &account.Points, &account.LastReward, &account.Revision)
 	if err == sql.ErrNoRows {
 		return nil, errNotFound
 	}

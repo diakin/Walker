@@ -45,6 +45,10 @@ mail_log_codes 0
 # 1 - the test page /dev (forms for registration, code, login, password reset in a
 # browser); 0 on a server open to the internet
 dev_page 1
+
+# 1 - robots of the shop cost nothing (as ui_shopFree 1 of the game now); 0 - the
+# prices of the catalog. Weapons always cost their price
+shop_free 1
 `
 
 // installerKeys: the settings the installer passes in the environment

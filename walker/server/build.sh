@@ -11,7 +11,17 @@ export PATH="$GO120/bin:$PATH" GOTOOLCHAIN=local CGO_ENABLED=0
 go version | grep -q "go1.20" || { echo "need Go 1.20 in $GO120"; exit 1; }
 OUT=../dist/server
 mkdir -p "$OUT"
+# the catalog of robots and weapons from the tables of the game (catalog.go embeds it);
+# without gcc the catalog.json of the repository stays
+GAME=../../code/game
+if command -v gcc >/dev/null; then
+	gcc -O1 -w -I"$GAME" -o /tmp/walker_export_catalog catalog/export_catalog.c "$GAME/bg_robots.c" "$GAME/q_shared.c" "$GAME/q_math.c" -lm
+	/tmp/walker_export_catalog > catalog.json
+else
+	echo "gcc not found: catalog.json is not printed again"
+fi
 go vet ./...
+go test ./...
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$OUT/walker-server.exe" .
 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$OUT/walker-server-linux" .
 # the installer (NSIS 3, stage 3): WalkerServerSetup-<version>.exe

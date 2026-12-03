@@ -45,6 +45,7 @@ type testServer struct {
 	mailer *fakeMailer
 	clock  time.Time
 	auth   *authService
+	hangar *hangarService
 }
 
 func newTestServer(test *testing.T) *testServer {
@@ -58,6 +59,12 @@ func newTestServer(test *testing.T) *testServer {
 	harness.auth = &authService{store: store, mailer: harness.mailer, now: func() time.Time { return harness.clock }, limits: newRateLimits()}
 	mux := http.NewServeMux()
 	harness.auth.register(mux)
+	catalog, err := LoadCatalog()
+	if err != nil {
+		test.Fatal(err)
+	}
+	harness.hangar = &hangarService{auth: harness.auth, catalog: catalog}
+	harness.hangar.register(mux)
 	harness.server = httptest.NewServer(mux)
 	test.Cleanup(harness.server.Close)
 	return harness

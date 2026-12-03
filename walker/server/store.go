@@ -54,6 +54,48 @@ var schemaSteps = []string{
 		address TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX sessions_account ON sessions(account_id)`,
+	// 3 (stage 4): the hangar - weapons in the order of their indices, robots of the bays
+	// (place 0) and of the storage (place 1) in order, slots as weapon indices (-1 -
+	// empty); the revision of the account grows with every operation of the hangar;
+	// the ledger keeps every change of credits and points
+	`ALTER TABLE accounts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE weapons (
+		account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		position INTEGER NOT NULL,
+		type TEXT NOT NULL,
+		level INTEGER NOT NULL,
+		upgrading INTEGER NOT NULL,
+		upgrade_end INTEGER NOT NULL,
+		paid INTEGER NOT NULL,
+		PRIMARY KEY (account_id, position)
+	);
+	CREATE TABLE robots (
+		account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		place INTEGER NOT NULL,
+		position INTEGER NOT NULL,
+		type TEXT NOT NULL,
+		level INTEGER NOT NULL,
+		upgrading INTEGER NOT NULL,
+		upgrade_end INTEGER NOT NULL,
+		slot0 INTEGER NOT NULL,
+		slot1 INTEGER NOT NULL,
+		slot2 INTEGER NOT NULL,
+		paint INTEGER NOT NULL,
+		color INTEGER NOT NULL,
+		paid INTEGER NOT NULL,
+		PRIMARY KEY (account_id, place, position)
+	);
+	CREATE TABLE ledger (
+		id INTEGER PRIMARY KEY,
+		account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		time INTEGER NOT NULL,
+		operation TEXT NOT NULL,
+		credits INTEGER NOT NULL,
+		points INTEGER NOT NULL,
+		credits_after INTEGER NOT NULL,
+		points_after INTEGER NOT NULL
+	);
+	CREATE INDEX ledger_account ON ledger(account_id, time)`,
 }
 
 func OpenStore(path string) (*Store, error) {
