@@ -814,7 +814,7 @@ static qboolean Account_TakeReward( void ) {
 	char	text[256];
 	char	*cursor, *token;
 	char	battle[32];
-	int		points, currency, xp, kills, damage, captures, won;
+	int		points, currency, xp;
 
 	trap_Cvar_VariableStringBuffer( "walker_reward", text, sizeof( text ) );
 	if ( !text[0] ) {
@@ -830,10 +830,8 @@ static qboolean Account_TakeReward( void ) {
 	points = atoi( COM_Parse( &cursor ) );
 	currency = atoi( COM_Parse( &cursor ) );
 	xp = atoi( COM_Parse( &cursor ) );
-	kills = atoi( COM_Parse( &cursor ) );
-	damage = atoi( COM_Parse( &cursor ) );
-	captures = atoi( COM_Parse( &cursor ) );
-	won = atoi( COM_Parse( &cursor ) );
+	// WALKER 04.12.2026: kills, damage, beacons and the victory are on the screen of the
+	// results (ui_battleresult.c) - the main menu does not repeat them
 
 	Q_strncpyz( uiAccount.lastReward, battle, sizeof( uiAccount.lastReward ) );
 	uiAccount.points += points;
@@ -843,9 +841,6 @@ static qboolean Account_TakeReward( void ) {
 		uiAccount.xp -= BG_PlayerLevelXP( uiAccount.level );
 		uiAccount.level++;
 	}
-	Com_sprintf( uiAccount.lastBattle, sizeof( uiAccount.lastBattle ),
-		"%s: %i kills, %i damage, %i beacons  ->  +%i points, +%i credits, +%i xp",
-		won ? "VICTORY" : "DEFEAT", kills, damage, captures, points, currency, xp );
 	return qtrue;
 }
 
