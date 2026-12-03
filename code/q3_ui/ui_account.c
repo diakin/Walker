@@ -305,7 +305,7 @@ qfalse: no such file, a deleted account or not an account file
 static qboolean Account_Read( const char *path, account_t *account ) {
 	fileHandle_t	file;
 	int				length, version;
-	char			text[8192];
+	static char		text[32768];		// WALKER 03.12.2026: static - the storage has no limit now
 	char			*cursor, *token;
 
 	length = trap_FS_FOpenFile( path, &file, FS_READ );
@@ -459,7 +459,7 @@ Account_Write
 static void Account_Write( const account_t *account ) {
 	fileHandle_t	file;
 	char			path[MAX_QPATH];
-	char			text[8192];
+	static char		text[32768];		// WALKER 03.12.2026: static - the storage has no limit now
 	int				index;
 
 	Account_FileName( account->nick, path, sizeof( path ) );
@@ -663,7 +663,7 @@ UI_AccountLoad
 */
 qboolean UI_AccountLoad( const char *nick ) {
 	char		path[MAX_QPATH];
-	account_t	account;
+	static account_t	account;		// WALKER 03.12.2026: big now, not on the stack of the VM
 
 	if ( !nick || !nick[0] ) {
 		return qfalse;
@@ -1026,7 +1026,7 @@ AccountMenu_Create
 static void AccountMenu_Create( void ) {
 	char		nick[32];
 	char		path[MAX_QPATH];
-	account_t	existing;
+	static account_t	existing;
 	int			index, start;
 
 	// trim spaces

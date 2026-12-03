@@ -738,10 +738,16 @@ void UI_SelectBotsMenu( void );
 #define UI_THINFONT		0x00000100
 #define THINFONT_WIDTH	5
 #define THINFONT_HEIGHT	10
+// WALKER 03.12.2026: the thin font drawn smaller, 4x8: the hints over the hangar preview
+#define UI_MICROFONT	0x00000200
+#define MICROFONT_WIDTH	4
+#define MICROFONT_HEIGHT	8
 
 #define	MAX_ACCOUNTS		12
-#define	MAX_ACCOUNT_WEAPONS	40		// weapons of a pilot, mounted or in the store (24 before the robot storage)
-#define	ROBOT_STORAGE_SIZE	5		// WALKER 30.11.2026: robots kept out of the hangar (more for payment later)
+// WALKER 03.12.2026: the storage keeps any number of robots and weapons - the limits are only
+// the sizes of the arrays (40 weapons and 5 robots before)
+#define	MAX_ACCOUNT_WEAPONS	300		// weapons of a pilot, mounted or in the store
+#define	ROBOT_STORAGE_SIZE	100		// WALKER 30.11.2026: robots kept out of the hangar
 
 typedef struct {
 	int			type;			// robotWeapon_t

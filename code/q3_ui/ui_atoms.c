@@ -708,7 +708,7 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	vec4_t	lowlight;
 	float	*drawcolor;
 	vec4_t	dropcolor;
-	qhandle_t	font = ( ( style & UI_THINFONT ) && uis.charsetThin ) ? uis.charsetThin : uis.charset;
+	qhandle_t	font = ( ( style & ( UI_THINFONT | UI_MICROFONT ) ) && uis.charsetThin ) ? uis.charsetThin : uis.charset;
 
 	if( !str ) {
 		return;
@@ -717,7 +717,12 @@ void UI_DrawString( int x, int y, const char* str, int style, vec4_t color )
 	if ((style & UI_BLINK) && ((uis.realtime/BLINK_DIVISOR) & 1))
 		return;
 
-	if (style & UI_THINFONT)
+	if (style & UI_MICROFONT)
+	{
+		charw =	MICROFONT_WIDTH;	// WALKER 03.12.2026
+		charh =	MICROFONT_HEIGHT;
+	}
+	else if (style & UI_THINFONT)
 	{
 		charw =	THINFONT_WIDTH;		// WALKER 30.11.2026
 		charh =	THINFONT_HEIGHT;
