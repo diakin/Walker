@@ -1,0 +1,145 @@
+// WALKER account server (the main server): accounts, registration with an e-mail
+// code, the hangar on the server. Stage 1 (03.12.2026): settings, the SQLite base,
+// GET /health and a test letter (-testmail). Plan: walker/docs/account_server_plan.md.
+//
+// Built with Go 1.20 (the last Go whose programs run on Windows 7) for windows/386:
+// one walker-server.exe that runs on Windows 7, 10 and 11, 32 and 64 bit.
+//
+// This file is part of WALKER (GPL v2, see COPYING.txt).
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// serverVersion is shown by /health and in the log
+const serverVersion = "0.1 (stage 1)"
+
+type serverState struct {
+	settings *Settings
+	store    *Store
+	started  time.Time
+}
+
+func main() {
+	settingsPath := flag.String("config", "", "settings file (default: walker-server.cfg next to the program)")
+	testMail := flag.String("testmail", "", "send a test letter to this address and exit")
+	flag.Parse()
+
+	baseDir := programDir()
+	if *settingsPath == "" {
+		*settingsPath = filepath.Join(baseDir, "walker-server.cfg")
+	}
+	logFile := openLog(baseDir)
+	if logFile != nil {
+		defer logFile.Close()
+	}
+	log.Printf("WALKER account server %s", serverVersion)
+
+	settings, created, err := LoadSettings(*settingsPath)
+	if err != nil {
+		log.Fatalf("settings %s: %v", *settingsPath, err)
+	}
+	if created {
+		log.Printf("settings: %s created with defaults, fill in the mail settings", *settingsPath)
+	}
+
+	if *testMail != "" {
+		sendTestMail(settings, *testMail)
+		return
+	}
+
+	databasePath := settings.Path(baseDir, "database", "walker.db")
+	store, err := OpenStore(databasePath)
+	if err != nil {
+		log.Fatalf("database %s: %v", databasePath, err)
+	}
+	defer store.Close()
+	log.Printf("database: %s", databasePath)
+
+	state := &serverState{settings: settings, store: store, started: time.Now()}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", state.handleHealth)
+
+	address := settings.Text("listen", "127.0.0.1:8080")
+	log.Printf("listening on http://%s", address)
+	server := &http.Server{Addr: address, Handler: logRequests(mux), ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
+	if err := server.ListenAndServe(); err != nil {
+		log.Fatalf("listen %s: %v", address, err)
+	}
+}
+
+// programDir: the folder of walker-server.exe (settings, base and logs live next to it)
+func programDir() string {
+	executable, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	return filepath.Dir(executable)
+}
+
+// openLog: the log goes to the console and to logs/walker-server.log
+func openLog(baseDir string) *os.File {
+	logDir := filepath.Join(baseDir, "logs")
+	if err := os.MkdirAll(logDir, 0755); err != nil {
+		return nil
+	}
+	file, err := os.OpenFile(filepath.Join(logDir, "walker-server.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return nil
+	}
+	log.SetOutput(io.MultiWriter(os.Stdout, file))
+	return file
+}
+
+func logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		begin := time.Now()
+		next.ServeHTTP(writer, request)
+		log.Printf("%s %s %s %v", request.RemoteAddr, request.Method, request.URL.Path, time.Since(begin).Round(time.Millisecond))
+	})
+}
+
+func (state *serverState) handleHealth(writer http.ResponseWriter, request *http.Request) {
+	accounts, err := state.store.CountAccounts()
+	if err != nil {
+		writeJSON(writer, http.StatusInternalServerError, map[string]string{"error": "database"})
+		return
+	}
+	writeJSON(writer, http.StatusOK, map[string]interface{}{
+		"status":   "ok",
+		"version":  serverVersion,
+		"accounts": accounts,
+		"uptime":   int(time.Since(state.started).Seconds()),
+	})
+}
+
+func writeJSON(writer http.ResponseWriter, status int, value interface{}) {
+	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	writer.WriteHeader(status)
+	encoder := json.NewEncoder(writer)
+	encoder.SetEscapeHTML(false)
+	encoder.Encode(value)
+}
+
+func sendTestMail(settings *Settings, address string) {
+	mailer := NewMailer(settings)
+	subject := "WALKER: пробное письмо / test letter"
+	body := fmt.Sprintf("Это пробное письмо сервера аккаунтов WALKER %s.\r\n"+
+		"Если вы его получили, отправка писем настроена правильно.\r\n\r\n"+
+		"This is a test letter of the WALKER account server.\r\n\r\n%s\r\n",
+		serverVersion, time.Now().Format("02.01.2006 15:04:05"))
+	if err := mailer.Send(address, subject, body); err != nil {
+		log.Printf("test letter to %s: FAILED: %v", address, err)
+		os.Exit(1)
+	}
+	log.Printf("test letter to %s: sent", address)
+}

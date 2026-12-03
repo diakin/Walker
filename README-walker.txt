@@ -385,7 +385,9 @@ Esc -> END BATTLE (TEST) (или команда cmd endbattle) завершае�
 роботов от клиента), автоприцел и видимость противников на открытых картах.
 План игрового бэкенда (сервер аккаунтов, экономика, подбор боёв, лиги): walker/docs/backend_plan.md;
 главный сервер (аккаунты, регистрация с подтверждением почты, вход, ангар на сервере, локальная
-установка для отладки): walker/docs/account_server_plan.md.
+установка для отладки): walker/docs/account_server_plan.md. Сам сервер - walker/server (Go 1.20,
+сборка walker/server/build.sh, программа walker-server.exe для 64-битной Windows 7/10/11 и Linux;
+пока этап 1: настройки, база, проверка /health, пробное письмо -testmail), DEVELOPMENT.md, раздел 18.
 Компенсация пинга (антилаг) для OSA, TOPOR, KOPYO: разбор мода Unlagged и план переноса -
 DEVELOPMENT.md, раздел 17 (не реализовано).
 

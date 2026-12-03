@@ -3199,3 +3199,47 @@ cl.serverTimeDelta − cl_timeNudge`, у нас `client/cl_cgame.c`, строк�
 
 Сценарий для компенсации пинга: `devmap`, бот, `cl_packetdelay 100` (или 50 + `sv_packetdelay 50`),
 стрельба по идущему боту; сравнить долю попаданий с `g_unlag 0` и `1` (раздел 17, «Проверка»).
+
+---
+
+## 18. Сервер аккаунтов `walker/server` (03.12.2026)
+
+Главный сервер из `walker/docs/account_server_plan.md`. Этап 1 — каркас: настройки, база,
+`GET /health`, пробное письмо. Регистрация и ангар — следующие этапы.
+
+### Язык и сборка
+
+- **Go 1.20** — последний Go, программы которого работают на Windows 7. Здесь стоит Go 1.24
+  (`/usr/local/go`), его программы на Windows 7 не запускаются. Go 1.20 собран из исходников
+  `go1.20.14` (GitHub `golang/go`) в `/opt/go120src/go` командой
+  `GOROOT_BOOTSTRAP=/usr/local/go ./make.bash`; проверка — `go version` → `go1.20.14`.
+- Сборка: `walker/server/build.sh` (Go 1.20 из `GO120` или `/opt/go120src/go`,
+  `GOTOOLCHAIN=local`, без cgo) → `walker/dist/server/walker-server.exe` (Windows, 64 бит) и
+  `walker-server-linux`. Готовые программы в git не хранятся (`.gitignore`).
+- **Только 64-битная Windows.** Драйвер SQLite на чистом Go (`modernc.org/sqlite`) поддерживает
+  32-битную Windows только в новых версиях, которым нужен Go новее 1.20. Сервер аккаунтов
+  ставится на компьютер разработчика и на арендованный сервер, игрокам он не нужен, поэтому
+  32-битная сборка не требуется. Клиент игры остаётся 32-битным (Windows 7/10/11, 32 и 64 бит).
+- Зависимость: `modernc.org/sqlite v1.21.2` (`go.mod`: `go 1.20`). Новые версии библиотек —
+  только совместимые с Go 1.20, пока отладка идёт на Windows 7.
+
+### Файлы
+
+| Файл | Что |
+|---|---|
+| `main.go` | запуск: ключи `-config`, `-testmail <адрес>`; журнал в консоль и `logs/walker-server.log`; HTTP-сервер, `GET /health` → `{"status":"ok","version":…,"accounts":N,"uptime":…}` |
+| `settings.go` | `walker-server.cfg`: строки «ключ значение», `#` — комментарий; нет файла — создаётся с настройками по умолчанию и пояснениями (`listen`, `database`, `smtp_host`, `smtp_port`, `smtp_security`, `smtp_user`, `smtp_password`, `smtp_from`) |
+| `store.go` | база SQLite (`walker.db`, режим WAL); схема растёт пронумерованными шагами (`schemaSteps`, номер последнего — в `schema_version`); шаг 1 — таблица `accounts` (почта, ник, хеш пароля, подтверждён, уровень, опыт, кредиты, очки) |
+| `mail.go` | письма по SMTP через почтовый ящик: `ssl` (порт 465), `starttls` (587), `none` (только локальный пробный сервер); тема и текст в UTF-8 (base64) |
+
+Файлы сервиса лежат рядом с программой: `walker-server.cfg`, `walker.db`, `logs\`.
+
+### Проверено
+
+- Под Wine (64-битный префикс `/root/.wine64`): первый запуск создаёт `walker-server.cfg` и
+  `walker.db`, `curl http://127.0.0.1:8080/health` → `{"accounts":0,"status":"ok",…}`, запросы в
+  журнале.
+- `walker-server.exe -testmail pilot@example.com` через пробный SMTP-приёмник на
+  `127.0.0.1:2525` (`smtp_security none`): письмо принято, тема и текст по-русски читаются.
+- Отправка через настоящий почтовый ящик (`ssl`, 465) отсюда не проверяется: исходящие
+  соединения к почтовым службам здесь закрыты. Проверка — на компьютере разработчика.
