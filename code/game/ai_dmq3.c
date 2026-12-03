@@ -48,6 +48,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "ai_cmd.h"
 #include "ai_dmnet.h"
 #include "ai_team.h"
+#include "ai_walker.h"	// WALKER 03.12.2026
 //
 #include "chars.h"				//characteristics
 #include "inv.h"				//indexes into the inventory
@@ -2215,9 +2216,9 @@ float BotAggression(bot_state_t *bs) {
 	//if the enemy is located way higher than the bot
 	if (bs->inventory[ENEMY_HEIGHT] > 200) return 0;
 	// WALKER: every robot carries only its autocannon, so the weapon checks
-	// below never pass; fight unless the robot is badly damaged
-	if (bs->inventory[INVENTORY_HEALTH] < 30) return 20;
-	return 80;
+	// below never pass; 03.12.2026: the tactics decide (role threshold, outnumbered,
+	// the shield down - ai_walker.c)
+	return BotWalkerAggression(bs);
 #if 0
 	//if the bot is very low on health
 	if (bs->inventory[INVENTORY_HEALTH] < 60) return 0;
@@ -2330,6 +2331,9 @@ BotWantsToChase
 */
 int BotWantsToChase(bot_state_t *bs) {
 	aas_entityinfo_t entinfo;
+
+	// WALKER 03.12.2026: not away from the own beacon or the group after an enemy
+	if (!BotWalkerChaseAllowed(bs)) return qfalse;
 
 	if (gametype == GT_CTF) {
 		//never chase when carrying a CTF flag
@@ -2716,6 +2720,8 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 		} else if ( attack_dist > 2000 ) {
 			attack_dist = 2000;
 		}
+		// 03.12.2026: by the role and the pair of weapons (skill 3 and more, ai_walker.c)
+		attack_dist = BotWalkerAttackDistance( bs, attack_dist );
 		attack_range = attack_dist * 0.25f;
 	}
 	//if the bot is stupid
@@ -2749,6 +2755,20 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 
 			holdSide[client] = roll < BOT_ROBOT_STAND_SHARE ? 0 : ( roll < 0.5f + BOT_ROBOT_STAND_SHARE * 0.5f ? -1 : 1 );
 			holdUntil[client] = FloatTime() + BOT_ROBOT_HOLD_MIN + random() * BOT_ROBOT_HOLD_SPREAD;
+		}
+		// 03.12.2026: the enemy looks away - round to its back (the shield covers the front)
+		{
+			vec3_t	flatForward, right;
+			int		flank;
+
+			VectorSet( flatForward, forward[0], forward[1], 0 );
+			VectorNormalize( flatForward );
+			CrossProduct( flatForward, up, right );
+			flank = BotWalkerFlankSide( bs, right );
+			if ( flank ) {
+				holdSide[client] = flank;
+				holdUntil[client] = FloatTime() + 1;
+			}
 		}
 		if ( dist > attack_dist + attack_range ) {
 			approach[client] = 1;
@@ -2987,6 +3007,10 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 	aas_entityinfo_t entinfo, curenemyinfo;
 	vec3_t dir, angles;
 
+	// WALKER 03.12.2026: the target by a score (skill 3 and more, ai_walker.c)
+	if (BotWalkerSkill(bs) >= 3) {
+		return BotWalkerFindEnemy(bs, curenemy);
+	}
 	alertness = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_ALERTNESS, 0, 1);
 	easyfragger = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_EASY_FRAGGER, 0, 1);
 	//check if the health decreased
@@ -3362,6 +3386,9 @@ void BotAimAtEnemy(bot_state_t *bs) {
 
 	//get the weapon information
 	trap_BotGetWeaponInfo(bs->ws, bs->weaponnum, &wi);
+	// WALKER 03.12.2026: the Quake weapon of a robot is the machine gun (instant): the lead
+	// by the shells of its main weapon (SHMEL, ISKRA, TARAN), skill 2 and more
+	wi.speed = BotWalkerShellSpeed(bs);
 	//get the weapon specific aim accuracy and or aim skill
 	if (wi.number == WP_MACHINEGUN) {
 		aim_accuracy = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_AIM_ACCURACY_MACHINEGUN, 0, 1);

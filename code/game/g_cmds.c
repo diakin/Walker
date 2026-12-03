@@ -882,6 +882,7 @@ void G_Say( gentity_t *ent, gentity_t *target, int mode, const char *chatText ) 
 	}
 
 	Q_strncpyz( text, chatText, sizeof(text) );
+	G_ChatFilter( text );		// WALKER 03.12.2026: the bad words as stars, on the server (g_chatfilter.c)
 
 	if ( target ) {
 		G_SayTo( ent, target, mode, color, name, text );

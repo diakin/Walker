@@ -47,6 +47,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "ai_cmd.h"
 #include "ai_dmnet.h"
 #include "ai_team.h"
+#include "ai_walker.h"	// WALKER 03.12.2026
 //data file headers
 #include "chars.h"			//characteristics
 #include "inv.h"			//indexes into the inventory
@@ -372,6 +373,40 @@ static int BotBeaconGoal(bot_state_t *bs, bot_goal_t *goal) {
 			best = i;
 		}
 	}
+	// WALKER 03.12.2026: the beacon of the team coordinator (ai_walker.c), if it gave one
+	{
+		qboolean defend = qfalse;
+		int assigned = BotWalkerBeacon(bs, &defend);
+
+		if (assigned >= 0) {
+			best = assigned;
+			beacon = G_Beacon(best);
+			radius = beacon->s.origin2[0];
+			enemyon = (beacon->s.generic1 & (team == TEAM_RED ? 2 : 1)) != 0;
+			// an own beacon with no enemy in the circle: kept from just outside its edge,
+			// each bot at its own side; an enemy goes in - the bot goes in too
+			if (defend && !enemyon) {
+				float angle = (bs->client * 72 + 20) * M_PI / 180;
+
+				VectorCopy(beacon->s.origin, point);
+				point[0] += cos(angle) * radius * 1.15f;
+				point[1] += sin(angle) * radius * 1.15f;
+				point[2] += 24;
+				areanum = BotPointAreaNum(point);
+				if (areanum && trap_AAS_AreaReachability(areanum)) {
+					memset(goal, 0, sizeof(bot_goal_t));
+					VectorCopy(point, goal->origin);
+					goal->areanum = areanum;
+					VectorSet(goal->mins, -32, -32, -32);
+					VectorSet(goal->maxs, 32, 32, 32);
+					goal->entitynum = -1;
+					goal->flags = GFL_ROAM;
+					trap_BotPushGoal(bs->gs, goal);
+					return qtrue;
+				}
+			}
+		}
+	}
 	if (best < 0) return qfalse;
 	beacon = G_Beacon(best);
 	radius = beacon->s.origin2[0];
@@ -427,7 +462,10 @@ int BotGetItemLongTermGoal(bot_state_t *bs, int tfl, bot_goal_t *goal) {
 		//choose a new goal
 		//BotAI_Print(PRT_MESSAGE, "%6.1f client %d: BotChooseLTGItem\n", FloatTime(), bs->client);
 		if (g_gametype.integer == GT_BEACONS && BotBeaconGoal(bs, goal)) {	// WALKER: beacon capture
-			bs->ltg_time = FloatTime() + 3;
+			bs->ltg_time = FloatTime() + 2;		// 03.12.2026: 2 s (3): a defender goes into the circle sooner
+		}
+		else if (BotWalkerFollowGoal(bs, goal)) {	// WALKER 03.12.2026: the team game - near the group leader
+			bs->ltg_time = FloatTime() + 1.5;
 		}
 		else if (trap_BotChooseLTGItem(bs->gs, bs->origin, bs->inventory, tfl)) {
 			/*
@@ -2047,6 +2085,7 @@ int AINode_Seek_LTG(bot_state_t *bs)
 	BotSetupForMovement(bs);
 	//move towards the goal
 	trap_BotMoveToGoal(&moveresult, bs->ms, &goal, bs->tfl);
+	BotWalkerTravelAbility(bs, &goal);	// WALKER 03.12.2026: STRIZH dashes to a far beacon
 	//if the movement failed
 	if (moveresult.failure) {
 		//reset the avoid reach, otherwise bot is stuck in current area
@@ -2530,7 +2569,10 @@ int AINode_Battle_Retreat(bot_state_t *bs) {
 	//use holdable items
 	BotBattleUseItems(bs);
 	//get the current long term goal while retreating
-	if (!BotLongTermGoal(bs, bs->tfl, qtrue, &goal)) {
+	// WALKER 03.12.2026: to the team mates or far from the enemy (ai_walker.c)
+	if (BotWalkerRetreatGoal(bs, &goal)) {
+	}
+	else if (!BotLongTermGoal(bs, bs->tfl, qtrue, &goal)) {
 		AIEnter_Battle_SuicidalFight(bs, "battle retreat: no way out");
 		return qfalse;
 	}
@@ -2568,6 +2610,7 @@ int AINode_Battle_Retreat(bot_state_t *bs) {
 	BotSetupForMovement(bs);
 	//move towards the goal
 	trap_BotMoveToGoal(&moveresult, bs->ms, &goal, bs->tfl);
+	BotWalkerEscapeAbility(bs);	// WALKER 03.12.2026: STRIZH dashes out of the fight
 	//if the movement failed
 	if (moveresult.failure) {
 		//reset the avoid reach, otherwise bot is stuck in current area

@@ -29,7 +29,7 @@ assemble() {  # модуль, имя qvm, файл syscalls.asm, файлы...
 }
 
 GAME="game/g_main.c game/bg_misc.c game/bg_lib.c game/bg_pmove.c game/bg_slidemove.c game/q_math.c game/q_shared.c
- game/ai_dmnet.c game/ai_dmq3.c game/ai_team.c game/ai_main.c game/ai_chat.c game/ai_cmd.c game/ai_vcmd.c
+ game/ai_dmnet.c game/ai_dmq3.c game/ai_team.c game/ai_main.c game/ai_chat.c game/ai_cmd.c game/ai_vcmd.c game/ai_walker.c game/g_chatfilter.c
  game/g_active.c game/g_arenas.c game/g_bot.c game/g_client.c game/g_cmds.c game/g_combat.c game/g_items.c game/g_mem.c
  game/g_misc.c game/g_missile.c game/g_mover.c game/g_session.c game/g_spawn.c game/g_svcmds.c game/g_target.c
  game/g_team.c game/g_trigger.c game/g_utils.c game/g_weapon.c game/g_beacons.c game/g_robots.c game/bg_robots.c"

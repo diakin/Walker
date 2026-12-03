@@ -625,6 +625,8 @@ void G_TestModel( char *model, int size );
 void			G_RobotSpawn( gentity_t *ent );
 float			G_RobotSpeed( gclient_t *client );
 float			G_RobotReach( gclient_t *client );
+int				G_BotPickRobot( gclient_t *client, int lostMask );	// WALKER 03.12.2026: ai_walker.c
+void			G_ChatFilter( char *text );							// WALKER 03.12.2026: g_chatfilter.c
 void			G_RobotFire( gentity_t *ent, int msec );
 void			G_RobotBalanceChanged( void );
 const char		*G_RobotWeaponList( gclient_t *client );
@@ -800,6 +802,9 @@ extern	vmCvar_t	g_robots;
 extern	vmCvar_t	g_robotChoice;
 extern	vmCvar_t	g_botLevel;
 extern	vmCvar_t	g_botRobots;
+extern	vmCvar_t	g_botChat;
+extern	vmCvar_t	g_botTactics;
+extern	vmCvar_t	g_chatFilter;
 extern	vmCvar_t	g_testModel;
 extern	vmCvar_t	g_mapModel;
 extern	vmCvar_t	g_knockback;

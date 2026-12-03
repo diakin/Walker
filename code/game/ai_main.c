@@ -49,6 +49,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "ai_cmd.h"
 #include "ai_dmnet.h"
 #include "ai_vcmd.h"
+#include "ai_walker.h"	// WALKER 03.12.2026
 
 //
 #include "chars.h"
@@ -1352,6 +1353,7 @@ int BotAILoadMap( int restart ) {
 		trap_Cvar_Register( &mapname, "mapname", "", CVAR_SERVERINFO | CVAR_ROM );
 		trap_BotLibLoadMap( mapname.string );
 	}
+	BotWalkerReset();	// WALKER 03.12.2026: the tactics of the last map are over
 
 	for (i = 0; i < MAX_CLIENTS; i++) {
 		if (botstates[i] && botstates[i]->inuse) {
@@ -1420,6 +1422,8 @@ int BotAIStartFrame(int time) {
 		}
 		return qtrue;
 	}
+
+	BotWalkerFrame();	// WALKER 03.12.2026: the team coordinator, the messages (ai_walker.c)
 
 	if (bot_memorydump.integer) {
 		trap_BotLibVarSet("memorydump", "1");

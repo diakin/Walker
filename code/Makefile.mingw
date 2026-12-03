@@ -113,7 +113,7 @@ DLL_LDFLAGS = -shared -static-libgcc $(DLL_STRIP)
 DLL_STRIP ?= -s
 
 GAME_DLL_SRC = g_main.c bg_misc.c bg_pmove.c bg_slidemove.c q_math.c q_shared.c \
-	ai_dmnet.c ai_dmq3.c ai_team.c ai_main.c ai_chat.c ai_cmd.c ai_vcmd.c \
+	ai_dmnet.c ai_dmq3.c ai_team.c ai_main.c ai_chat.c ai_cmd.c ai_vcmd.c ai_walker.c g_chatfilter.c \
 	g_active.c g_arenas.c g_bot.c g_client.c g_cmds.c g_combat.c g_items.c g_mem.c g_misc.c \
 	g_missile.c g_mover.c g_session.c g_spawn.c g_svcmds.c g_target.c g_team.c g_trigger.c \
 	g_utils.c g_weapon.c g_beacons.c g_robots.c bg_robots.c g_syscalls.c

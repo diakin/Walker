@@ -58,6 +58,9 @@ vmCvar_t	g_robots;			// robots in each player's hangar
 vmCvar_t	g_robotChoice;		// WALKER: choice of the robot before a drop (0 - by turns, for tests)
 vmCvar_t	g_botLevel;			// WALKER: level of the robots of the bots (the ui sets it from the account)
 vmCvar_t	g_botRobots;		// WALKER: robots of each bot
+vmCvar_t	g_botChat;			// WALKER 03.12.2026: short team messages of the bots (ai_walker.c)
+vmCvar_t	g_botTactics;		// WALKER 03.12.2026: 0 off, 1 both teams, 2 red only, 3 blue only
+vmCvar_t	g_chatFilter;		// WALKER 03.12.2026: the bad words of the chat as stars (g_chatfilter.c)
 vmCvar_t	g_testModel;		// WALKER: one model for every robot, for trying a new model
 vmCvar_t	g_mapModel;			// WALKER: the same from the map (worldspawn "testmodel")
 vmCvar_t	g_gravity;
@@ -162,6 +165,9 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_robotChoice, "g_robotChoice", "1", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_botLevel, "g_botLevel", "1", 0, 0, qfalse },
 	{ &g_botRobots, "g_botRobots", "1", 0, 0, qfalse },
+	{ &g_botChat, "g_botChat", "1", CVAR_ARCHIVE, 0, qfalse },
+	{ &g_botTactics, "g_botTactics", "1", 0, 0, qfalse },
+	{ &g_chatFilter, "g_chatFilter", "1", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_testModel, "g_testModel", "", CVAR_SERVERINFO | CVAR_LATCH, 0, qfalse },
 	{ &g_mapModel, "g_mapModel", "", CVAR_SERVERINFO, 0, qfalse },
 	{ &g_gravity, "g_gravity", "800", 0, 0, qtrue  },

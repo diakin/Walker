@@ -627,6 +627,15 @@ void G_RobotLost( gclient_t *client ) {
 
 	client->pers.robotLostMask |= 1 << client->pers.robotIndex;
 	client->pers.robotChosen = qfalse;
+	// WALKER 03.12.2026: a bot takes the robot its team needs, if it has one (ai_walker.c)
+	if ( g_entities[client - level.clients].r.svFlags & SVF_BOT ) {
+		int		pick = G_BotPickRobot( client, client->pers.robotLostMask );
+
+		if ( pick >= 0 && G_RobotChoosable( client, pick ) ) {
+			client->pers.robotIndex = pick;
+			return;
+		}
+	}
 	for ( step = 1; step <= client->pers.numRobots; step++ ) {
 		int		index = ( client->pers.robotIndex + step ) % ( client->pers.numRobots > 0 ? client->pers.numRobots : 1 );
 		if ( G_RobotChoosable( client, index ) ) {
