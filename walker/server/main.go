@@ -1,9 +1,10 @@
 // WALKER account server (the main server): accounts, registration with an e-mail
 // code, the hangar on the server. Stage 1 (03.12.2026): settings, the SQLite base,
-// GET /health and a test letter (-testmail). Plan: walker/docs/account_server_plan.md.
+// GET /health and a test letter (-testmail); stage 2: registration, confirmation,
+// login, password reset, GET /account (auth.go). Plan: walker/docs/account_server_plan.md.
 //
-// Built with Go 1.20 (the last Go whose programs run on Windows 7) for windows/386:
-// one walker-server.exe that runs on Windows 7, 10 and 11, 32 and 64 bit.
+// Built with Go 1.20 (the last Go whose programs run on Windows 7) for windows/amd64:
+// one walker-server.exe for 64-bit Windows 7, 10 and 11 (DEVELOPMENT.md, section 18).
 //
 // This file is part of WALKER (GPL v2, see COPYING.txt).
 package main
@@ -23,7 +24,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.1.1 (stage 1)"
+const serverVersion = "0.2 (stage 2)"
 
 type serverState struct {
 	settings *Settings
@@ -75,12 +76,34 @@ func main() {
 	state := &serverState{settings: settings, store: store, started: time.Now()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", state.handleHealth)
+	auth := &authService{store: store, mailer: NewMailer(settings), logCodes: settings.Number("mail_log_codes", 0) != 0,
+		now: time.Now, limits: newRateLimits()}
+	auth.register(mux)
+	if auth.logCodes {
+		log.Printf("mail_log_codes 1: the codes of the letters also go to the log (testing only)")
+	}
+	if settings.Number("dev_page", 0) != 0 {
+		mux.HandleFunc("/dev", handleDevPage)
+		log.Printf("dev_page 1: the test page http://%s/dev", settings.Text("listen", "127.0.0.1:8080"))
+	}
+	go cleanupLoop(store)
 
 	address := settings.Text("listen", "127.0.0.1:8080")
 	log.Printf("listening on http://%s", address)
 	server := &http.Server{Addr: address, Handler: logRequests(mux), ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatalf("listen %s: %v", address, err)
+	}
+}
+
+// cleanupLoop: expired sessions and codes, unconfirmed accounts older than a day - at the
+// start and every hour
+func cleanupLoop(store *Store) {
+	for {
+		if err := store.Cleanup(time.Now()); err != nil {
+			log.Printf("cleanup: %v", err)
+		}
+		time.Sleep(time.Hour)
 	}
 }
 

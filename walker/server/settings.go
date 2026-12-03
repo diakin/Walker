@@ -37,6 +37,14 @@ smtp_user
 smtp_password
 # the sender, e.g. "WALKER <walker.game@yandex.ru>"; empty - smtp_user
 smtp_from
+
+# 1 - the codes of the letters also go to the log (testing without mail; keep 0
+# when real players register)
+mail_log_codes 0
+
+# 1 - the test page /dev (forms for registration, code, login, password reset in a
+# browser); 0 on a server open to the internet
+dev_page 1
 `
 
 // LoadSettings reads the file; created is true when it did not exist and was written

@@ -35,6 +35,25 @@ var schemaSteps = []string{
 		points INTEGER NOT NULL DEFAULT 0,
 		last_reward TEXT NOT NULL DEFAULT ''
 	)`,
+	// 2 (stage 2): e-mail codes (confirmation, password reset) and sessions
+	`CREATE TABLE email_codes (
+		id INTEGER PRIMARY KEY,
+		account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		purpose TEXT NOT NULL,
+		code_hash TEXT NOT NULL,
+		created INTEGER NOT NULL,
+		expires INTEGER NOT NULL,
+		attempts_left INTEGER NOT NULL
+	);
+	CREATE INDEX email_codes_account ON email_codes(account_id, purpose);
+	CREATE TABLE sessions (
+		token_hash TEXT PRIMARY KEY,
+		account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+		created INTEGER NOT NULL,
+		expires INTEGER NOT NULL,
+		address TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX sessions_account ON sessions(account_id)`,
 }
 
 func OpenStore(path string) (*Store, error) {
