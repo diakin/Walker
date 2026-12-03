@@ -2793,16 +2793,17 @@ static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
 	// the colour of the heat: yellow -> orange -> dark red. 03.12.2026: blended over the
 	// metal (walkerNozzleHeat), not added: the colour at full strength, the heat in the
 	// opacity - in the sun the added white-yellow made a lit wall only whiter
+	// 03.12.2026: hot - bright yellow-orange (the pale yellow over the metal looked smoky)
 	if ( heat > 0.6f ) {
 		float	share = ( heat - 0.6f ) / 0.4f;
-		color[0] = 1.0f; color[1] = 0.55f + 0.35f * share; color[2] = 0.12f + 0.33f * share;
+		color[0] = 1.0f; color[1] = 0.58f + 0.14f * share; color[2] = 0.08f + 0.12f * share;
 	} else if ( heat > 0.25f ) {
 		float	share = ( heat - 0.25f ) / 0.35f;
-		color[0] = 0.75f + 0.25f * share; color[1] = 0.12f + 0.43f * share; color[2] = 0.03f + 0.09f * share;
+		color[0] = 0.8f + 0.2f * share; color[1] = 0.18f + 0.4f * share; color[2] = 0.03f + 0.05f * share;
 	} else {
-		color[0] = 0.75f; color[1] = 0.12f; color[2] = 0.03f;
+		color[0] = 0.8f; color[1] = 0.18f; color[2] = 0.03f;
 	}
-	level = heat * 1.6f > 1 ? 1 : heat * 1.6f;
+	level = heat * 2.2f > 1 ? 1 : heat * 2.2f;
 	CG_StrizhBody( torso, bodyOrigin, bodyAxis );
 	for ( side = -1; side <= 1; side += 2 ) {
 		for ( index = 0; index < NOZZLE_RINGS; index++ ) {
@@ -2831,14 +2832,15 @@ static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
 					int			cornerRing = index + ( corner >= 2 );
 					int			cornerStep = ( corner == 1 || corner == 2 ) ? next : step;
 					polyVert_t	*vert = &verts[count++];
-					float		bright = ( 0.6f + 0.4f * depthShare[cornerRing] ) * 255;	// deeper - brighter
+					float		bright = ( 0.85f + 0.15f * depthShare[cornerRing] ) * 255;	// deeper - brighter
 
 					VectorCopy( ring[cornerRing][cornerStep], vert->xyz );
 					vert->st[0] = vert->st[1] = 0;
 					vert->modulate[0] = (byte)( bright * color[0] );
 					vert->modulate[1] = (byte)( bright * color[1] );
 					vert->modulate[2] = (byte)( bright * color[2] );
-					vert->modulate[3] = (byte)( level * depthShare[cornerRing] * 255 );
+					// almost solid to the mouth (0.35 there let the metal show through: "smoke")
+					vert->modulate[3] = (byte)( level * ( 0.8f + 0.2f * depthShare[cornerRing] ) * 255 );
 				}
 			}
 		}
