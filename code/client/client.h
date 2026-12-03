@@ -505,6 +505,13 @@ void CL_ShaderStateChanged(void);
 //
 void CL_InitUI( void );
 void CL_ShutdownUI( void );
+
+//
+// cl_http.c (WALKER 03.12.2026: requests of the menu to the account server)
+//
+int CL_HTTP_Request( const char *method, const char *url, const char *body, const char *headers );
+int CL_HTTP_Result( int request, char *buffer, int size );
+void CL_HTTP_Reset( void );
 int Key_GetCatcher( void );
 void Key_SetCatcher( int catcher );
 void LAN_LoadCachedServers();

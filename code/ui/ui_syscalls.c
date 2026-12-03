@@ -399,3 +399,12 @@ qboolean trap_VerifyCDKey( const char *key, const char *chksum) {
 void trap_SetPbClStatus( int status ) {
 	syscall( UI_SET_PBCLSTATUS, status );
 }
+
+// WALKER 03.12.2026: requests to the account server (client/cl_http.c)
+int trap_HTTP_Request( const char *method, const char *url, const char *body, const char *headers ) {
+	return syscall( UI_HTTP_REQUEST, method, url, body, headers );
+}
+
+int trap_HTTP_Result( int request, char *buffer, int size ) {
+	return syscall( UI_HTTP_RESULT, request, buffer, size );
+}

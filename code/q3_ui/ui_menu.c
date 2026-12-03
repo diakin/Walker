@@ -237,13 +237,14 @@ static void Main_MenuDraw( void ) {
 	{
 		// WALKER: the pilot; the account may have changed in another menu
 		if ( uiAccount.loaded ) {
-			Com_sprintf( s_main.pilotLabel, sizeof( s_main.pilotLabel ), "PILOT %s  LV %i  -  %i CR  %i PTS",
-				uiAccount.nick, uiAccount.level, uiAccount.currency, uiAccount.points );
+			Com_sprintf( s_main.pilotLabel, sizeof( s_main.pilotLabel ), "PILOT %s%s  LV %i  -  %i CR  %i PTS",
+				uiAccount.nick, uiAccount.online ? " (SERVER)" : "", uiAccount.level, uiAccount.currency, uiAccount.points );
 			if ( uiAccount.lastBattle[0] ) {
 				UI_DrawString( 320, 132, uiAccount.lastBattle, UI_CENTER|UI_SMALLFONT, color_yellow );
 			}
 		} else {
-			Q_strncpyz( s_main.pilotLabel, "CHOOSE PILOT", sizeof( s_main.pilotLabel ) );
+			Q_strncpyz( s_main.pilotLabel, UI_OnlineBusy() ? "CONNECTING TO THE ACCOUNT SERVER..." : "CHOOSE PILOT",
+				sizeof( s_main.pilotLabel ) );		// WALKER 03.12.2026
 		}
 		UI_DrawString( 632, 10, s_main.pilotLabel, UI_RIGHT|UI_SMALLFONT, color_orange );
 		// standard menu drawing

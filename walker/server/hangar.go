@@ -429,9 +429,13 @@ func (state *hangarState) accText(revision int64) string {
 	for _, robot := range state.hangar.Stored {
 		writeRobot("stored", robot)
 	}
-	// for the online mode of the game (stage 5): the revision for the next request and the
-	// time of the server (the game shows the time left of the upgrades by it)
+	// for the online mode of the game (stage 5): the revision for the next request, the
+	// time of the server (the game counts the time left of the upgrades by it) and what the
+	// operation did ("K7 is in bay 2")
 	fmt.Fprintf(&text, "revision %d\nserverTime %d\n", revision, state.now)
+	if state.message != "" {
+		fmt.Fprintf(&text, "message \"%s\"\n", strings.ReplaceAll(state.message, "\"", "'"))
+	}
 	return text.String()
 }
 

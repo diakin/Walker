@@ -944,6 +944,9 @@ static void Hangar_ChangePaint( void ) {
 	if ( next < 0 || next == robot->paint ) {
 		return;
 	}
+	if ( UI_OnlineHangar( "paint", va( "\"bay\":%i,\"paint\":%i", hangarMenuInfo.selected, next ), hangarMenuInfo.message, sizeof( hangarMenuInfo.message ) ) ) {
+		return;
+	}
 	robot->paint = next;
 	UI_AccountSave();
 	UI_AccountUpdate();		// walker_robots with the new paint
@@ -1800,6 +1803,12 @@ static void Hangar_DrawColorPicker( void ) {
 }
 
 static void Hangar_SaveColor( void ) {
+	accountRobot_t	*robot = Hangar_SelectedRobot();
+
+	if ( robot && UI_OnlineHangar( "paint", va( "\"bay\":%i,\"color\":%i", hangarMenuInfo.selected, robot->color ),
+		hangarMenuInfo.message, sizeof( hangarMenuInfo.message ) ) ) {
+		return;		// the colour is shown already; the answer of the server keeps it
+	}
 	UI_AccountSave();
 	UI_AccountUpdate();		// walker_robots with the new colour
 }
@@ -2239,6 +2248,18 @@ Hangar_Spend
 takes points or credits; qfalse with a message when there are not enough
 =================
 */
+/*
+=================
+Hangar_Online
+
+WALKER 03.12.2026 (stage 5): a pilot of the account server - the action goes to the server
+(ui_online.c), its answer replaces the account; qfalse for a local pilot
+=================
+*/
+static qboolean Hangar_Online( const char *operation, const char *fields ) {
+	return UI_OnlineHangar( operation, fields, hangarMenuInfo.message, sizeof( hangarMenuInfo.message ) );
+}
+
 static qboolean Hangar_Spend( int points, int credits ) {
 	if ( uiAccount.points < points ) {
 		Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "Not enough development points: %i more needed",
@@ -2270,6 +2291,9 @@ static void Hangar_UpgradeRobot( void ) {
 	if ( !robot ) {
 		return;
 	}
+	if ( Hangar_Online( "upgrade", va( "\"target\":\"robot\",\"bay\":%i", hangarMenuInfo.selected ) ) ) {
+		return;
+	}
 	if ( robot->upgrading ) {
 		if ( !Hangar_Spend( 0, BG_SpeedUpCost( robot->upgradeEnd - now ) ) ) {
 			return;
@@ -2299,6 +2323,10 @@ static void Hangar_UpgradeWeapon( void ) {
 	int				now = UI_AccountTime();
 
 	if ( !weapon ) {
+		return;
+	}
+	if ( Hangar_Online( "upgrade", va( "\"target\":\"weapon\",\"weapon\":%i",
+		Hangar_SelectedRobot()->slots[hangarMenuInfo.selectedSlot] ) ) ) {
 		return;
 	}
 	if ( weapon->upgrading ) {
@@ -2335,6 +2363,21 @@ static void Hangar_Choose( int index ) {
 	}
 	kind = hangarMenuInfo.choiceKind[index];
 	value = hangarMenuInfo.choiceValue[index];
+	if ( uiAccount.online ) {
+		const char	*fields = NULL;
+
+		if ( kind == CHOICE_BUY ) {
+			fields = va( "\"type\":\"%s\",\"bay\":%i,\"slot\":%i", bg_robotWeapons[value].id, hangarMenuInfo.selected,
+				hangarMenuInfo.selectedSlot );
+			Hangar_Online( "buy_weapon", fields );
+		} else if ( kind == CHOICE_OWN || kind == CHOICE_EMPTY ) {
+			fields = va( "\"bay\":%i,\"slot\":%i,\"weapon\":%i", hangarMenuInfo.selected, hangarMenuInfo.selectedSlot,
+				kind == CHOICE_OWN ? value : -1 );
+			Hangar_Online( "mount", fields );
+		}
+		hangarMenuInfo.strip = STRIP_NONE;
+		return;
+	}
 	if ( kind == CHOICE_BUY ) {
 		if ( uiAccount.numWeapons >= MAX_ACCOUNT_WEAPONS ) {
 			Q_strncpyz( hangarMenuInfo.message, "The weapon store is full", sizeof( hangarMenuInfo.message ) );
@@ -2377,6 +2420,19 @@ static void Hangar_SellAction( qboolean result ) {
 	int		bay = hangarMenuInfo.sellBay, weapon = hangarMenuInfo.sellWeaponIndex, type, sum;
 
 	if ( !result || bay < 0 || bay >= uiAccount.numRobots ) {
+		return;
+	}
+	if ( uiAccount.online ) {
+		if ( weapon >= 0 ) {
+			Hangar_Online( "sell", va( "\"target\":\"weapon\",\"weapon\":%i", weapon ) );
+			return;
+		}
+		Hangar_Online( "sell", va( "\"target\":\"robot\",\"bay\":%i", bay ) );
+		if ( hangarMenuInfo.selected >= uiAccount.numRobots - 1 ) {
+			hangarMenuInfo.selected = uiAccount.numRobots - 2;		// as after a local sale
+		}
+		hangarMenuInfo.selectedSlot = 0;
+		hangarMenuInfo.strip = STRIP_NONE;
 		return;
 	}
 	if ( weapon >= 0 ) {
@@ -2455,6 +2511,11 @@ static void Hangar_Buy( void ) {
 	if ( uiAccount.numRobots >= ROBOT_HANGAR_SIZE ) {
 		return;
 	}
+	if ( uiAccount.online ) {
+		hangarMenuInfo.selected = uiAccount.numRobots;		// the bay the server puts it in
+		Hangar_Online( "buy_robot", va( "\"type\":\"%s\"", info->id ) );
+		return;
+	}
 	if ( uiAccount.numWeapons + info->numSlots > MAX_ACCOUNT_WEAPONS ) {
 		Q_strncpyz( hangarMenuInfo.message, "The weapon store is full", sizeof( hangarMenuInfo.message ) );
 		return;
@@ -2506,6 +2567,10 @@ static void Hangar_CardChosen( int index ) {
 				bg_weaponClassNames[bg_robots[robot->type].slotClass[hangarMenuInfo.selectedSlot]] );
 			return;
 		}
+		if ( Hangar_Online( "mount", va( "\"bay\":%i,\"slot\":%i,\"weapon\":%i", hangarMenuInfo.selected,
+			hangarMenuInfo.selectedSlot, weapon ) ) ) {
+			return;
+		}
 		robot->slots[hangarMenuInfo.selectedSlot] = weapon;
 		Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s is in slot %i of %s",
 			bg_robotWeapons[type].title, hangarMenuInfo.selectedSlot + 1, bg_robots[robot->type].title );
@@ -2518,6 +2583,16 @@ static void Hangar_CardChosen( int index ) {
 		int		storedIndex = hangarMenuInfo.stripOffset + index;
 		int		type = uiAccount.stored[storedIndex].type;
 
+		if ( uiAccount.online ) {
+			int		bay = Hangar_SelectedRobot() ? hangarMenuInfo.selected : -1;
+
+			if ( bay < 0 ) {
+				hangarMenuInfo.selected = uiAccount.numRobots;		// the first free bay
+			}
+			hangarMenuInfo.selectedSlot = 0;
+			Hangar_Online( "swap_stored", va( "\"stored\":%i,\"bay\":%i", storedIndex, bay ) );
+			return;
+		}
 		if ( Hangar_SelectedRobot() ) {
 			UI_AccountSwapStored( storedIndex, hangarMenuInfo.selected );
 		} else {
@@ -2536,6 +2611,9 @@ static void Hangar_CardChosen( int index ) {
 		int		type = hangarMenuInfo.stripOffset + index, weapon;
 
 		if ( type >= RWEAPON_COUNT ) {
+			return;
+		}
+		if ( Hangar_Online( "buy_weapon", va( "\"type\":\"%s\"", bg_robotWeapons[type].id ) ) ) {
 			return;
 		}
 		if ( uiAccount.numWeapons >= MAX_ACCOUNT_WEAPONS ) {
@@ -2558,6 +2636,14 @@ static void Hangar_CardChosen( int index ) {
 	if ( hangarMenuInfo.strip == STRIP_SHOP ) {
 		int		type = hangarMenuInfo.stripOffset + index, result;
 
+		if ( uiAccount.online ) {
+			if ( uiAccount.numRobots < ROBOT_HANGAR_SIZE ) {
+				hangarMenuInfo.selected = uiAccount.numRobots;		// the bay the server puts it in
+				hangarMenuInfo.selectedSlot = 0;
+			}
+			Hangar_Online( "buy_robot", va( "\"type\":\"%s\"", bg_robots[type].id ) );
+			return;
+		}
 		if ( uiAccount.numRobots >= ROBOT_HANGAR_SIZE && uiAccount.numStored >= ROBOT_STORAGE_SIZE ) {
 			Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "The storage is full (%i robots)",
 				ROBOT_STORAGE_SIZE );

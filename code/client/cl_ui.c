@@ -1030,6 +1030,12 @@ int CL_UISystemCalls( int *args ) {
 	case UI_SET_PBCLSTATUS:
 		return 0;	
 
+	case UI_HTTP_REQUEST:		// WALKER 03.12.2026
+		return CL_HTTP_Request( VMA(1), VMA(2), VMA(3), VMA(4) );
+
+	case UI_HTTP_RESULT:
+		return CL_HTTP_Result( args[1], VMA(2), args[3] );
+
 	case UI_R_REGISTERFONT:
 		re.RegisterFont( VMA(1), args[2], VMA(3));
 		return 0;
@@ -1145,6 +1151,8 @@ CL_InitUI
 void CL_InitUI( void ) {
 	int		v;
 	vmInterpret_t		interpret;
+
+	CL_HTTP_Reset();		// WALKER: answers for the menu of before are dropped
 
 	// load the dll or bytecode
 	if ( cl_connectedToPureServer != 0 ) {

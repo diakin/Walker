@@ -226,6 +226,13 @@ static cvarTable_t		cvarTable[] = {
 	{ NULL, "walker_robots", "", CVAR_USERINFO },		// WALKER: robots of the account the player takes into a battle
 	{ NULL, "walker_level", "1", CVAR_USERINFO },		// WALKER: level of the pilot
 	{ NULL, "walker_reward", "", 0 },					// WALKER: reward of the last battle (cgame -> ui)
+	// WALKER 03.12.2026 (stage 5): the account server (walker/server, ui_online.c)
+	{ NULL, "ui_accountServer", "http://127.0.0.1:8080", CVAR_ARCHIVE },	// its address
+	{ NULL, "ui_onlineMode", "0", CVAR_ARCHIVE },		// 1 - the pilot of the last time is of the account server
+	{ NULL, "ui_onlineEmail", "", CVAR_ARCHIVE },		// the e-mail of the last login
+	{ NULL, "ui_onlineToken", "", CVAR_ARCHIVE },		// the remembered session ("remember me"; not the password)
+	{ NULL, "ui_onlineSession", "", 0 },				// the session of this run (stays when the menu restarts)
+	{ NULL, "ui_onlineTried", "0", 0 },					// 1 - no answer in this run: the local pilot until the next start
 
 	{ &ui_cdkeychecked, "ui_cdkeychecked", "0", CVAR_ROM }
 };

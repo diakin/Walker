@@ -709,6 +709,8 @@ void			trap_SetCDKey( char *buf );
 qboolean               trap_VerifyCDKey( const char *key, const char *chksum); // bk001208 - RC4
 
 void			trap_SetPbClStatus( int status );
+int				trap_HTTP_Request( const char *method, const char *url, const char *body, const char *headers );	// WALKER 03.12.2026
+int				trap_HTTP_Result( int request, char *buffer, int size );		// -2 waiting, -1 no answer, else the HTTP status
 
 //
 // ui_addbots.c
@@ -783,9 +785,29 @@ typedef struct {
 	accountWeapon_t	weapons[MAX_ACCOUNT_WEAPONS];
 	char			lastReward[32];	// id of the last battle whose reward was taken
 	char			lastBattle[128];// what the last battle gave, for the main menu
+	// WALKER 03.12.2026 (stage 5): an account of the account server (walker/server)
+	qboolean		online;			// the hangar is on the server; actions go there as requests
+	int				revision;		// of the hangar on the server: sent with every action
+	int				serverOffset;	// server time - own time, seconds (the upgrade times are the server's)
+	char			message[128];	// what the server said about the last action
 } account_t;
 
 extern account_t	uiAccount;
+
+qboolean	UI_AccountSetOnline( const char *text );		// the hangar from the server in the .acc format
+void		UI_AccountLeaveOnline( void );					// a local pilot was chosen
+
+//
+// ui_online.c (WALKER 03.12.2026, stage 5: the account server)
+//
+void		UI_OnlineInit( void );
+void		UI_OnlineFrame( void );
+qboolean	UI_OnlineBusy( void );
+void		UI_OnlineMenu( void );
+qboolean	UI_OnlineWanted( void );							// the pilot of the server should fly
+void		UI_OnlineResume( void );							// its hangar; no answer - the local pilot
+void		UI_OnlineLogout( void );
+qboolean	UI_OnlineHangar( const char *operation, const char *fields, char *message, int messageSize );
 
 void		UI_AccountMenu( void );
 qboolean	UI_AccountLoad( const char *nick );

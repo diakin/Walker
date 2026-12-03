@@ -88,6 +88,8 @@ equ trap_LAN_ServerIsVisible				-85
 equ trap_LAN_CompareServers					-86
 equ trap_FS_Seek		-87
 equ trap_SetPbClStatus -88
+equ trap_HTTP_Request		-89		; WALKER 03.12.2026
+equ trap_HTTP_Result		-90
 
 equ	memset						-101
 equ	memcpy						-102

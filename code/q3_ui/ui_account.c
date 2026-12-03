@@ -39,7 +39,8 @@ UI_AccountTime
 =================
 */
 int UI_AccountTime( void ) {
-	return trap_RealTime( NULL );
+	// WALKER 03.12.2026: an account of the server counts the upgrades by the server's clock
+	return trap_RealTime( NULL ) + ( uiAccount.online ? uiAccount.serverOffset : 0 );
 }
 
 
@@ -297,27 +298,16 @@ static void Account_Check( account_t *account ) {
 
 /*
 =================
-Account_Read
+Account_Parse
 
-qfalse: no such file, a deleted account or not an account file
+the text of an account file; WALKER 03.12.2026: also the hangar of the account server
+(GET /hangar?format=acc: the same lines plus "revision", "serverTime", "message").
+qfalse: a deleted account or not an account
 =================
 */
-static qboolean Account_Read( const char *path, account_t *account ) {
-	fileHandle_t	file;
-	int				length, version;
-	static char		text[32768];		// WALKER 03.12.2026: static - the storage has no limit now
+static qboolean Account_Parse( char *text, account_t *account ) {
+	int				version;
 	char			*cursor, *token;
-
-	length = trap_FS_FOpenFile( path, &file, FS_READ );
-	if ( length <= 0 || length >= (int)sizeof( text ) ) {
-		if ( length > 0 ) {
-			trap_FS_FCloseFile( file );
-		}
-		return qfalse;
-	}
-	trap_FS_Read( text, length, file );
-	trap_FS_FCloseFile( file );
-	text[length] = 0;
 
 	memset( account, 0, sizeof( *account ) );
 	cursor = text;
@@ -348,6 +338,12 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 			account->points = atoi( COM_Parse( &cursor ) );
 		} else if ( !Q_stricmp( token, "lastReward" ) ) {
 			Q_strncpyz( account->lastReward, COM_Parse( &cursor ), sizeof( account->lastReward ) );
+		} else if ( !Q_stricmp( token, "revision" ) ) {
+			account->revision = atoi( COM_Parse( &cursor ) );		// the account server
+		} else if ( !Q_stricmp( token, "serverTime" ) ) {
+			account->serverOffset = atoi( COM_Parse( &cursor ) ) - trap_RealTime( NULL );
+		} else if ( !Q_stricmp( token, "message" ) ) {
+			Q_strncpyz( account->message, COM_Parse( &cursor ), sizeof( account->message ) );
 		} else if ( !Q_stricmp( token, "weapon" ) ) {
 			// weapon <id> <level> <upgrading> <upgrade end> [<credits paid>]
 			int		type = BG_WeaponByName( COM_Parse( &cursor ) );
@@ -448,6 +444,33 @@ static qboolean Account_Read( const char *path, account_t *account ) {
 	Account_Check( account );
 	account->loaded = qtrue;
 	return qtrue;
+}
+
+
+/*
+=================
+Account_Read
+
+qfalse: no such file, a deleted account or not an account file
+=================
+*/
+static qboolean Account_Read( const char *path, account_t *account ) {
+	fileHandle_t	file;
+	int				length;
+	static char		text[32768];		// WALKER 03.12.2026: static - the storage has no limit now
+
+	length = trap_FS_FOpenFile( path, &file, FS_READ );
+	if ( length <= 0 || length >= (int)sizeof( text ) ) {
+		if ( length > 0 ) {
+			trap_FS_FCloseFile( file );
+		}
+		memset( account, 0, sizeof( *account ) );
+		return qfalse;
+	}
+	trap_FS_Read( text, length, file );
+	trap_FS_FCloseFile( file );
+	text[length] = 0;
+	return Account_Parse( text, account );
 }
 
 
@@ -682,11 +705,51 @@ qboolean UI_AccountLoad( const char *nick ) {
 
 /*
 =================
+UI_AccountLeaveOnline
+
+WALKER 03.12.2026: a local pilot was chosen - the next start and the restarts of the menu
+after battles do not return to the pilot of the account server (a remembered session stays
+for the next login)
+=================
+*/
+void UI_AccountLeaveOnline( void ) {
+	trap_Cvar_Set( "ui_onlineSession", "" );
+	trap_Cvar_Set( "ui_onlineMode", "0" );
+}
+
+
+/*
+=================
+UI_AccountSetOnline
+
+WALKER 03.12.2026 (stage 5): the hangar from the account server (the .acc format) becomes
+the account; the line of the last battle stays
+=================
+*/
+qboolean UI_AccountSetOnline( const char *text ) {
+	static char			copy[32768];
+	static account_t	account;
+
+	Q_strncpyz( copy, text, sizeof( copy ) );
+	if ( !Account_Parse( copy, &account ) ) {
+		return qfalse;
+	}
+	account.online = qtrue;
+	Q_strncpyz( account.lastBattle, uiAccount.lastBattle, sizeof( account.lastBattle ) );
+	uiAccount = account;
+	trap_Cvar_Set( "name", uiAccount.nick );
+	UI_AccountUpdate();
+	return qtrue;
+}
+
+
+/*
+=================
 UI_AccountSave
 =================
 */
 void UI_AccountSave( void ) {
-	if ( uiAccount.loaded ) {
+	if ( uiAccount.loaded && !uiAccount.online ) {		// an account of the server is kept there
 		Account_Write( &uiAccount );
 	}
 }
@@ -804,10 +867,19 @@ void UI_AccountUpdate( void ) {
 		return;
 	}
 	now = UI_AccountTime();
-	changed = Account_TakeReward();
+	if ( uiAccount.online ) {
+		// WALKER 03.12.2026: the rewards of an account of the server come from the server of the
+		// battle (stage 6); a local reward is not taken, so a local pilot does not get it later
+		if ( UI_Cvar_VariableString( "walker_reward" )[0] ) {
+			trap_Cvar_Set( "walker_reward", "" );
+		}
+		changed = qfalse;
+	} else {
+		changed = Account_TakeReward();
+	}
 	// WALKER, for testing: a full hangar of free robots (K7, STRIZH, MOLOT in turn);
 	// ui_testHangar 0 turns it off, robots already given stay
-	if ( trap_Cvar_VariableValue( "ui_testHangar" ) && uiAccount.numRobots < ROBOT_HANGAR_SIZE ) {
+	if ( !uiAccount.online && trap_Cvar_VariableValue( "ui_testHangar" ) && uiAccount.numRobots < ROBOT_HANGAR_SIZE ) {
 		while ( uiAccount.numRobots < ROBOT_HANGAR_SIZE ) {
 			if ( !Account_AddRobot( &uiAccount, uiAccount.numRobots % ROBOT_STOCK_COUNT, 1, 1 ) ) {
 				break;
@@ -817,7 +889,7 @@ void UI_AccountUpdate( void ) {
 	}
 	// WALKER, for testing (28.11.2026): the blockout robot MECH in the hangar; a full test
 	// hangar gives up its last bay for it
-	if ( trap_Cvar_VariableValue( "ui_testHangar" ) && Account_EnsureRobot( &uiAccount, ROBOT_MECH ) ) {
+	if ( !uiAccount.online && trap_Cvar_VariableValue( "ui_testHangar" ) && Account_EnsureRobot( &uiAccount, ROBOT_MECH ) ) {
 		changed = qtrue;
 	}
 	for ( index = 0; index < uiAccount.numRobots; index++ ) {
@@ -911,6 +983,12 @@ void UI_AccountEnsure( void ) {
 		UI_AccountUpdate();
 		return;
 	}
+	// WALKER 03.12.2026: the pilot of the account server of the last time (the session is
+	// remembered); the answer comes later (ui_online.c), a failure loads the local pilot
+	if ( UI_OnlineWanted() ) {
+		UI_OnlineResume();
+		return;
+	}
 	trap_Cvar_VariableStringBuffer( "ui_account", nick, sizeof( nick ) );
 	if ( UI_AccountLoad( nick ) ) {
 		return;
@@ -933,6 +1011,7 @@ ACCOUNT MENU
 #define ID_CREATE			12
 #define ID_BACK				13
 #define ID_NAME				14
+#define ID_ONLINE			15		// WALKER 03.12.2026: the pilots of the account server
 
 // layout (virtual 640x480), the same look as the hangar
 #define PANEL_X				140
@@ -962,6 +1041,7 @@ typedef struct {
 	accountButton_t	play;
 	accountButton_t	remove;
 	accountButton_t	back;
+	accountButton_t	online;
 
 	int				count;
 	int				selected;
@@ -984,6 +1064,7 @@ static void AccountMenu_Choose( int index ) {
 		return;
 	}
 	if ( UI_AccountLoad( accountMenu.accounts[index].nick ) ) {
+		UI_AccountLeaveOnline();
 		UI_PopMenu();
 	}
 }
@@ -1046,6 +1127,7 @@ static void AccountMenu_Create( void ) {
 		return;
 	}
 	Account_New( &uiAccount, nick + start );
+	UI_AccountLeaveOnline();
 	UI_AccountSave();
 	trap_Cvar_Set( "ui_account", uiAccount.nick );
 	trap_Cvar_Set( "name", uiAccount.nick );
@@ -1091,6 +1173,9 @@ static void AccountMenu_Event( void *ptr, int event ) {
 		if ( uiAccount.loaded ) {
 			UI_PopMenu();
 		}
+		break;
+	case ID_ONLINE:
+		UI_OnlineMenu();
 		break;
 	}
 }
@@ -1213,7 +1298,8 @@ static void AccountMenu_Draw( void ) {
 	UI_FillRect( 0, 22, SCREEN_WIDTH, 1, accountRuleColor );
 	UI_DrawString( 10, 5, "PILOTS", UI_LEFT | UI_TINYFONT, accountAccentColor );
 	if ( uiAccount.loaded ) {
-		UI_DrawString( 630, 5, va( "flying as %s", uiAccount.nick ), UI_RIGHT | UI_TINYFONT, accountDimColor );
+		UI_DrawString( 630, 5, va( "flying as %s%s", uiAccount.nick, uiAccount.online ? " (account server)" : "" ),
+			UI_RIGHT | UI_TINYFONT, accountDimColor );
 	}
 
 	UI_FillRect( PANEL_X, PANEL_Y, PANEL_W, PANEL_H, accountPanelColor );
@@ -1321,6 +1407,11 @@ void UI_AccountMenu( void ) {
 
 	AccountMenu_InitButton( &accountMenu.back, ID_BACK, 10, 442, 96, 24 );
 	Q_strncpyz( accountMenu.back.label, "BACK", sizeof( accountMenu.back.label ) );
+
+	// WALKER 03.12.2026: log in to the account server (walker/server), or register there
+	AccountMenu_InitButton( &accountMenu.online, ID_ONLINE, PANEL_X + PANEL_W - 180, 442, 180, 24 );
+	Q_strncpyz( accountMenu.online.label, "ACCOUNT SERVER", sizeof( accountMenu.online.label ) );
+	accountMenu.online.strong = qtrue;
 
 	AccountMenu_Fill();
 	UI_PushMenu( &accountMenu.menu );

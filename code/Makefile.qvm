@@ -91,7 +91,7 @@ UI_SRC = ui_main ui_gameinfo ui_atoms ui_cinematics ui_connect ui_controls2 ui_d
 	ui_playermodel ui_players ui_playersettings ui_preferences ui_effects ui_qmenu ui_serverinfo ui_servers2 \
 	ui_sparena ui_specifyserver ui_sppostgame ui_splevel ui_spskill ui_startserver ui_team \
 	ui_video ui_addbots ui_removebots ui_selectbots ui_hangar ui_robotchoice ui_balance ui_teamorders ui_loadconfig ui_saveconfig ui_cdkey ui_mods \
-	ui_account bg_misc bg_lib bg_robots q_math q_shared
+	ui_account ui_online bg_misc bg_lib bg_robots q_math q_shared
 
 GAME_ASM = $(addprefix $(GAMEDIR)/,$(addsuffix .asm,$(GAME_SRC)))
 CGAME_ASM = $(addprefix $(CGAMEDIR)/,$(addsuffix .asm,$(CGAME_SRC)))

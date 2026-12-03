@@ -36,7 +36,7 @@ CFLAGS = -O2 -fno-strict-aliasing -fcommon $(WARNINGS) \
 LDFLAGS = -mwindows -static-libgcc -s -Wl,--large-address-aware   # WALKER 29.11.2026: up to 4 GB of address space on 64-bit Windows (hunk 512 MB + driver)
 LIBS = -lwinmm -lwsock32 -lgdi32 -lole32 -lm
 
-CLIENT_SRC = cl_bench.c cl_cgame.c cl_cin.c cl_console.c cl_input.c cl_keys.c cl_main.c \
+CLIENT_SRC = cl_bench.c cl_cgame.c cl_cin.c cl_console.c cl_http.c cl_input.c cl_keys.c cl_main.c \
 	cl_net_chan.c cl_parse.c cl_scrn.c cl_ui.c snd_adpcm.c snd_dma.c snd_mem.c \
 	snd_mix.c snd_wavelet.c
 

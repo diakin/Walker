@@ -124,6 +124,9 @@ typedef enum {
 	// 1.32
 	UI_FS_SEEK,
 	UI_SET_PBCLSTATUS,
+	// WALKER 03.12.2026: requests to the account server (client/cl_http.c)
+	UI_HTTP_REQUEST,		// int ( const char *method, const char *url, const char *body, const char *headers )
+	UI_HTTP_RESULT,			// int ( int request, char *buffer, int size )
 
 	UI_MEMSET = 100,
 	UI_MEMCPY,

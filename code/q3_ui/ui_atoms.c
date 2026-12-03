@@ -1108,6 +1108,7 @@ UI_Init
 */
 void UI_Init( void ) {
 	UI_RegisterCvars();
+	UI_OnlineInit();		// WALKER 03.12.2026: no request of the account server is running
 
 	// WALKER (29.11.2026): default.cfg used to set g_speed 110 - twice the normal speed of the
 	// menu (Robot Speed 100% = 55, 1 m = 5 units: K7 at 40 km/h = 55.6 units a second). The
@@ -1168,7 +1169,9 @@ void UI_Init( void ) {
 		char	nick[64];
 
 		trap_Cvar_VariableStringBuffer( "ui_account", nick, sizeof( nick ) );
-		if ( nick[0] ) {
+		if ( UI_OnlineWanted() ) {
+			UI_OnlineResume();		// WALKER 03.12.2026: the pilot of the account server
+		} else if ( nick[0] ) {
 			UI_AccountLoad( nick );
 		}
 	}
@@ -1289,6 +1292,7 @@ void UI_Refresh( int realtime )
 	BG_SetTuning( trap_Cvar_VariableValue( "g_unitsPerMetre" ), trap_Cvar_VariableValue( "g_damageScale" ) );
 
 	UI_UpdateCvars();
+	UI_OnlineFrame();		// WALKER 03.12.2026: answers of the account server
 
 	// WALKER 02.12.2026: the bands outside the 640x480 menu (top and bottom on screens
 	// narrower than 4:3, sides on wide ones) - nothing draws there, and outside a battle no
