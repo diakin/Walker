@@ -14,14 +14,16 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.1 (stage 1)"
+const serverVersion = "0.1.1 (stage 1)"
 
 type serverState struct {
 	settings *Settings
@@ -32,6 +34,7 @@ type serverState struct {
 func main() {
 	settingsPath := flag.String("config", "", "settings file (default: walker-server.cfg next to the program)")
 	testMail := flag.String("testmail", "", "send a test letter to this address and exit")
+	testNet := flag.Bool("testnet", false, "check the connections to the mail services and exit")
 	flag.Parse()
 
 	baseDir := programDir()
@@ -52,6 +55,10 @@ func main() {
 		log.Printf("settings: %s created with defaults, fill in the mail settings", *settingsPath)
 	}
 
+	if *testNet {
+		checkConnections(settings)
+		return
+	}
 	if *testMail != "" {
 		sendTestMail(settings, *testMail)
 		return
@@ -142,4 +149,42 @@ func sendTestMail(settings *Settings, address string) {
 		os.Exit(1)
 	}
 	log.Printf("test letter to %s: sent", address)
+}
+
+// checkConnections (-testnet, 03.12.2026): TCP connections to the mail services on
+// ports 465 and 587 and to two web sites on 443 - which of them this computer and
+// its network let through. A refusal on every mail port while the sites open points
+// at a block on this computer or network (antivirus, firewall, provider), not at the
+// settings of the mailbox.
+func checkConnections(settings *Settings) {
+	targets := []string{
+		"smtp.yandex.ru:465", "smtp.yandex.ru:587",
+		"smtp.mail.ru:465", "smtp.mail.ru:587",
+		"smtp.gmail.com:465", "smtp.gmail.com:587",
+		"ya.ru:443", "github.com:443",
+	}
+	configured := net.JoinHostPort(settings.Text("smtp_host", ""), fmt.Sprint(settings.Number("smtp_port", 465)))
+	if settings.Text("smtp_host", "") != "" {
+		targets = append([]string{configured}, targets...)
+	}
+	log.Printf("connection check (smtp_host from walker-server.cfg first):")
+	for _, target := range targets {
+		begin := time.Now()
+		connection, err := net.DialTimeout("tcp", target, 10*time.Second)
+		if err != nil {
+			log.Printf("  %-22s FAILED: %v", target, err)
+			continue
+		}
+		greeting := ""
+		if !strings.HasSuffix(target, ":443") && !strings.HasSuffix(target, ":465") {
+			// 587: the server greets first ("220 ...")
+			connection.SetReadDeadline(time.Now().Add(5 * time.Second))
+			buffer := make([]byte, 128)
+			if count, readErr := connection.Read(buffer); readErr == nil {
+				greeting = " | " + strings.TrimSpace(string(buffer[:count]))
+			}
+		}
+		connection.Close()
+		log.Printf("  %-22s ok, %v%s", target, time.Since(begin).Round(time.Millisecond), greeting)
+	}
 }
