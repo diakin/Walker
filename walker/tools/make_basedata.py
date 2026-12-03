@@ -1271,13 +1271,16 @@ walkerShieldBubble
 walkerNozzleHeat
 {
 	// WALKER 03.12.2026: the hot inside of the STRIZH nozzles (cg_players.c CG_NozzleHeat):
-	// polygons along the inner wall, the colour in the vertexes (the heat)
+	// polygons along the inner wall, the colour and the opacity in the vertexes (the heat).
+	// A blend, not an addition: the hot colour takes the place of the metal, so the glow
+	// is the same in the sun (added to a lit wall it was almost white)
 	cull none
 	nopicmip
 	{
 		map $whiteimage
-		blendfunc GL_ONE GL_ONE
+		blendfunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
 		rgbGen vertex
+		alphaGen vertex
 	}
 }
 robotHitFlash

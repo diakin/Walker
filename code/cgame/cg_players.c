@@ -2790,18 +2790,19 @@ static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
 	float				color[3], level;
 	int					side, step, index, corner, count;
 
-	// the colour of the heat: white-yellow -> orange -> dark red
+	// the colour of the heat: yellow -> orange -> dark red. 03.12.2026: blended over the
+	// metal (walkerNozzleHeat), not added: the colour at full strength, the heat in the
+	// opacity - in the sun the added white-yellow made a lit wall only whiter
 	if ( heat > 0.6f ) {
 		float	share = ( heat - 0.6f ) / 0.4f;
-		color[0] = 1.0f; color[1] = 0.5f + 0.42f * share; color[2] = 0.12f + 0.58f * share;
+		color[0] = 1.0f; color[1] = 0.55f + 0.35f * share; color[2] = 0.12f + 0.33f * share;
 	} else if ( heat > 0.25f ) {
 		float	share = ( heat - 0.25f ) / 0.35f;
-		color[0] = 0.55f + 0.45f * share; color[1] = 0.06f + 0.44f * share; color[2] = 0.02f + 0.1f * share;
+		color[0] = 0.75f + 0.25f * share; color[1] = 0.12f + 0.43f * share; color[2] = 0.03f + 0.09f * share;
 	} else {
-		float	share = heat / 0.25f;
-		color[0] = 0.55f * share; color[1] = 0.06f * share; color[2] = 0.02f * share;
+		color[0] = 0.75f; color[1] = 0.12f; color[2] = 0.03f;
 	}
-	level = heat > 1 ? 1 : heat;
+	level = heat * 1.6f > 1 ? 1 : heat * 1.6f;
 	CG_StrizhBody( torso, bodyOrigin, bodyAxis );
 	for ( side = -1; side <= 1; side += 2 ) {
 		for ( index = 0; index < NOZZLE_RINGS; index++ ) {
@@ -2830,14 +2831,14 @@ static void CG_NozzleHeat( const refEntity_t *torso, float heat ) {
 					int			cornerRing = index + ( corner >= 2 );
 					int			cornerStep = ( corner == 1 || corner == 2 ) ? next : step;
 					polyVert_t	*vert = &verts[count++];
-					float		bright = level * depthShare[cornerRing] * 255;
+					float		bright = ( 0.6f + 0.4f * depthShare[cornerRing] ) * 255;	// deeper - brighter
 
 					VectorCopy( ring[cornerRing][cornerStep], vert->xyz );
 					vert->st[0] = vert->st[1] = 0;
 					vert->modulate[0] = (byte)( bright * color[0] );
 					vert->modulate[1] = (byte)( bright * color[1] );
 					vert->modulate[2] = (byte)( bright * color[2] );
-					vert->modulate[3] = 255;
+					vert->modulate[3] = (byte)( level * depthShare[cornerRing] * 255 );
 				}
 			}
 		}
