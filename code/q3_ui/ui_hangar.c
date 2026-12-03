@@ -162,11 +162,14 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define SELL_SHARE			50		// percent of the price paid back
 
 // bays, storage and shop buttons
+// WALKER 03.12.2026: the bays as wide as the cards of the lists and in their columns (a card
+// over each bay); the first column has BACK
 #define BAY_Y				406
-#define BAY_W				80
+#define BAY_W				CARD_W
 #define BAY_H				68
-#define BAY_GAP				5
-#define BAYS_X				( PANEL_X - 8 - ( MAX_BAYS * BAY_W + ( MAX_BAYS - 1 ) * BAY_GAP ) )
+#define BAY_GAP				CARD_GAP
+#define BACK_X				( STRIP_X + 4 )
+#define BAYS_X				( BACK_X + CARD_W + CARD_GAP )
 #define STORE_BUTTON_H		30
 
 // the horizontal list of cards
@@ -179,8 +182,8 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define STRIP_X				( PREVIEW_X + 4 )
 #define STRIP_W				( PREVIEW_W - 8 )
 #define CARD_H				84
-#define SHOP_CARD_H			64		// WALKER 03.12.2026: the shop - the price on the line of the name
-#define CARD_HEIGHT			( hangarMenuInfo.strip == STRIP_SHOP ? SHOP_CARD_H : CARD_H )
+#define SHOP_CARD_H			64		// WALKER 03.12.2026: the shop and the storage - one line under the picture
+#define CARD_HEIGHT			( hangarMenuInfo.strip == STRIP_SHOP || hangarMenuInfo.strip == STRIP_STORAGE ? SHOP_CARD_H : CARD_H )
 #define CARD_GAP			4
 #define CARD_W				( ( STRIP_W - 8 - ( MAX_CARDS - 1 ) * CARD_GAP ) / MAX_CARDS )
 #define STRIP_H				( CARD_HEIGHT + 22 )
@@ -1490,32 +1493,34 @@ static void Hangar_DrawCard( void *self ) {
 			info = "empty slot";
 		}
 	} else if ( hangarMenuInfo.strip == STRIP_STORAGE && hangarMenuInfo.storageSection == SECTION_WEAPONS ) {
-		// 03.12.2026: a free weapon of the storage
+		// 03.12.2026: a free weapon of the storage, a low card as in the shop: the name at the
+		// left, the level at the right, the class in the corner (dim: not for the selected slot)
 		int		weapon = hangarMenuInfo.choiceValue[hangarMenuInfo.stripOffset + index];
 		int		type = uiAccount.weapons[weapon].type;
 
 		Hangar_DrawAvatar( x + 2, y + 2, width - 4, 48, type );
-		name = va( "%s LV %i", bg_robotWeapons[type].title, uiAccount.weapons[weapon].level );
-		if ( button->enabled ) {
-			info = va( "TO SLOT %i", hangarMenuInfo.selectedSlot + 1 );
-		} else {
-			info = bg_weaponClassNames[bg_robotWeapons[type].weaponClass];
-			infoColor = hangarDimColor;
-		}
+		UI_DrawString( x + 4, y + 4, bg_weaponClassNames[bg_robotWeapons[type].weaponClass], UI_LEFT | UI_MICROFONT,
+			button->enabled ? hangarTextColor : hangarDimColor );
 		if ( uiAccount.weapons[weapon].upgrading ) {
-			Hangar_Text( centre, y + 4, "UPGRADING", UI_CENTER, color_yellow );
+			UI_DrawString( x + width - 4, y + 4, "UPGRADING", UI_RIGHT | UI_MICROFONT, color_yellow );
 		}
+		Hangar_Text( x + 4, y + height - 13, bg_robotWeapons[type].title, UI_LEFT, nameColor );
+		Hangar_Text( x + width - 4, y + height - 13, va( "LV %i", uiAccount.weapons[weapon].level ), UI_RIGHT,
+			button->enabled ? hangarTextColor : hangarDimColor );
+		return;
 	} else if ( hangarMenuInfo.strip == STRIP_STORAGE && hangarMenuInfo.stripOffset + index < uiAccount.numStored ) {
+		// 03.12.2026: no "SWAP BAY" any more (the hint of the strip says it), a low card
 		accountRobot_t	*robot = &uiAccount.stored[hangarMenuInfo.stripOffset + index];
 
 		Hangar_FaceYaw( &hangarMenuInfo.storedPlayers[index], hangarMenuInfo.bayYaw + index * 25 );
-		UI_DrawPlayer( x + 2, y + 2, width - 4, 50, &hangarMenuInfo.storedPlayers[index], uis.realtime / 2 );
-		name = va( "%s LV %i", bg_robots[robot->type].title, robot->level );
-		info = Hangar_SelectedRobot() ? va( "SWAP BAY %i", hangarMenuInfo.selected + 1 ) : va( "TO BAY %i", hangarMenuInfo.selected + 1 );
-		infoColor = robot->upgrading ? color_yellow : hangarTextColor;
+		UI_DrawPlayer( x + 2, y + 2, width - 4, 48, &hangarMenuInfo.storedPlayers[index], uis.realtime / 2 );
 		if ( robot->upgrading ) {
-			Hangar_Text( centre, y + 4, "UPGRADING", UI_CENTER, color_yellow );
+			UI_DrawString( centre, y + 4, "UPGRADING", UI_CENTER | UI_MICROFONT, color_yellow );
 		}
+		Hangar_Text( x + 4, y + height - 13, bg_robots[robot->type].title, UI_LEFT, nameColor );
+		Hangar_Text( x + width - 4, y + height - 13, va( "LV %i", robot->level ), UI_RIGHT,
+			robot->upgrading ? color_yellow : hangarTextColor );
+		return;
 	} else if ( hangarMenuInfo.strip == STRIP_SHOP ) {
 		// 03.12.2026: the shop card is lower - the name at the left, the price at the right
 		// of one line; the weapons with their class in the corner
@@ -2078,7 +2083,7 @@ static void Hangar_Draw( void ) {
 	// the band of the bays
 	UI_FillRect( 0, BAY_Y - 4, SCREEN_WIDTH, SCREEN_HEIGHT - BAY_Y + 4, hangarBarColor );
 	UI_FillRect( 0, BAY_Y - 4, SCREEN_WIDTH, 1, hangarRuleColor );
-	Hangar_TextTiny( BAYS_X / 2, BAY_Y + 4, "HANGAR", UI_CENTER, colorWhite );		// 03.12.2026: over BACK
+	Hangar_TextTiny( BACK_X + CARD_W / 2, BAY_Y + 4, "HANGAR", UI_CENTER, colorWhite );		// 03.12.2026: over BACK
 
 	uiPlayerStill = qtrue;			// WALKER 30.11.2026: every robot of the hangar stands still
 	Menu_Draw( &hangarMenuInfo.menu );
@@ -2868,7 +2873,7 @@ static void Hangar_Init( void ) {
 	hangarMenuInfo.lightYaw = LIGHT_DEFAULT_YAW;
 	hangarMenuInfo.lightPitch = LIGHT_DEFAULT_PITCH;
 
-	Hangar_InitButton( &hangarMenuInfo.back, ID_BACK, 8, BAY_Y + ( BAY_H - 24 ) / 2, BAYS_X - 16, 24 );
+	Hangar_InitButton( &hangarMenuInfo.back, ID_BACK, BACK_X, BAY_Y + ( BAY_H - 24 ) / 2, CARD_W, 24 );
 	Hangar_SetButton( &hangarMenuInfo.back, "BACK", "", qtrue );
 	Hangar_UpdateButtons();
 }
