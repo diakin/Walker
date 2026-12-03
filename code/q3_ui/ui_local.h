@@ -329,6 +329,7 @@ extern void UI_CreditMenu( void );
 extern void InGame_Cache( void );
 extern void UI_InGameMenu(void);
 void UI_RobotChoiceMenu( void );		// WALKER: ui_robotchoice.c
+void UI_BattleResultMenu( void );		// WALKER 04.12.2026: ui_battleresult.c
 
 //
 // ui_confirm.c

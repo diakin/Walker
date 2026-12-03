@@ -515,6 +515,19 @@ void player_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int
 		} else {
 			AddScore( attacker, self->r.currentOrigin, 1 );
 			attacker->client->pers.kills++;		// WALKER: for the reward
+			// WALKER 04.12.2026: an assist to every enemy of the robot who hit it in the last 15 s
+			{
+				int		helper;
+
+				for ( helper = 0; helper < level.maxclients && helper < MAX_CLIENTS; helper++ ) {
+					if ( helper == attacker->s.number || helper == self->s.number || !self->client->hitTime[helper]
+						|| level.time - self->client->hitTime[helper] > 15000
+						|| level.clients[helper].pers.connected != CON_CONNECTED || OnSameTeam( self, &g_entities[helper] ) ) {
+						continue;
+					}
+					level.clients[helper].pers.assists++;
+				}
+			}
 
 			if( meansOfDeath == MOD_GAUNTLET ) {
 				
@@ -1039,6 +1052,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		if ( attacker && attacker->client && attacker != targ && !OnSameTeam( targ, attacker ) ) {
 			int		dealt = shieldBefore - client->ps.stats[STAT_SHIELD] + ( take < targ->health ? take : targ->health );
 			attacker->client->pers.damageDealt += dealt * ROBOT_HEALTH_SCALE;
+			if ( dealt > 0 && attacker->s.number < MAX_CLIENTS ) {
+				client->hitTime[attacker->s.number] = level.time;		// WALKER 04.12.2026: for the assists
+			}
 			// WALKER: the damage done to this robot, for the target frame of the attacker (cg_target.c)
 			if ( dealt > 0 && targ->s.number < MAX_CLIENTS ) {
 				attacker->client->damageTo[targ->s.number] += dealt * ROBOT_HEALTH_SCALE;

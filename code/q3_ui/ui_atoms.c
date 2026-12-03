@@ -1048,6 +1048,10 @@ qboolean UI_ConsoleCommand( int realTime ) {
 		UI_RobotChoiceMenu();
 		return qtrue;
 	}
+	if ( Q_stricmp (cmd, "battleresult") == 0 ) {		// WALKER 04.12.2026: the cgame, after the battle
+		UI_BattleResultMenu();
+		return qtrue;
+	}
 
 	if ( Q_stricmp (cmd, "hangar") == 0 ) {				// WALKER 02.12.2026: the hangar from the console
 		UI_HangarMenu();

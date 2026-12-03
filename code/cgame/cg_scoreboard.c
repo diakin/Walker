@@ -330,6 +330,9 @@ qboolean CG_DrawOldScoreboard( void ) {
 			y = 60;
 			CG_DrawBigString( x, y, s, fade );
 		}
+	} else if ( cgs.gametype == GT_BEACONS ) {
+		// WALKER 04.12.2026: no "Blue leads 591 to 0" - the points are on the HUD, the
+		// results after the battle on their own screen (ui_battleresult.c)
 	} else {
 		if ( cg.teamScores[0] == cg.teamScores[1] ) {
 			s = va("Teams are tied at %i", cg.teamScores[0] );

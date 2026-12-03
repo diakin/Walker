@@ -495,12 +495,27 @@ void G_RobotThink( gentity_t *ent, int msec ) {
 
 /*
 =================
+G_BattleScore
+
+WALKER 04.12.2026: the score of a battle for the results (the place in the team), as the
+honour points of War Robots: the damage first, then the kills, beacons and assists
+=================
+*/
+int G_BattleScore( gclient_t *client ) {
+	return client->pers.damageDealt / 1000 + client->pers.kills * 60 + client->pers.captures * 50 + client->pers.assists * 30;
+}
+
+/*
+=================
 G_RobotRewards
 
-at the start of the intermission: the reward of every human player
+at the start of the intermission: the reward of every human player; 04.12.2026: the
+results of all the players (bots too) to everybody - "wstats", the screen of the
+results after the battle (ui_battleresult.c)
 =================
 */
 void G_RobotRewards( void ) {
+	char	stats[MAX_STRING_CHARS];
 	int		index, winner = TEAM_FREE, bestScore = -99999;
 	char	battle[32];
 
@@ -522,13 +537,21 @@ void G_RobotRewards( void ) {
 		}
 	}
 
+	Com_sprintf( stats, sizeof( stats ), "wstats %i", winner );
 	for ( index = 0; index < level.maxclients; index++ ) {
 		gclient_t	*client = &level.clients[index];
-		int			damage, points, currency, xp;
+		int			damage, points, currency, xp, team;
 		qboolean	won;
 
-		if ( client->pers.connected != CON_CONNECTED || ( g_entities[index].r.svFlags & SVF_BOT ) ) {
+		if ( client->pers.connected != CON_CONNECTED ) {
 			continue;
+		}
+		team = client->sess.sessionTeam;
+		if ( team == TEAM_SPECTATOR ) {
+			if ( client->pers.robotsLost <= 0 && !client->pers.damageDealt && !client->pers.kills ) {
+				continue;		// only watched
+			}
+			team = client->pers.playedTeam;
 		}
 		if ( g_gametype.integer >= GT_TEAM ) {
 			won = winner != TEAM_FREE && client->sess.sessionTeam == winner;
@@ -542,9 +565,16 @@ void G_RobotRewards( void ) {
 		points = 40 + client->pers.kills * 25 + damage / 2000 + client->pers.captures * 20 + ( won ? 60 : 0 );
 		currency = 100 + client->pers.kills * 15 + client->pers.captures * 10 + ( won ? 150 : 0 );
 		xp = 50 + client->pers.kills * 20 + damage / 1500 + client->pers.captures * 15 + ( won ? 100 : 0 );
+		// client team score damage assists kills beacons points credits experience
+		Q_strcat( stats, sizeof( stats ), va( " %i %i %i %i %i %i %i %i %i %i", index, team, G_BattleScore( client ), damage,
+			client->pers.assists, client->pers.kills, client->pers.captures, points, currency, xp ) );
+		if ( g_entities[index].r.svFlags & SVF_BOT ) {
+			continue;		// bots get no reward, only the line of the results
+		}
 		trap_SendServerCommand( index, va( "reward %s %i %i %i %i %i %i %i", battle, points, currency, xp,
 			client->pers.kills, damage, client->pers.captures, won ) );
 	}
+	trap_SendServerCommand( -1, stats );
 }
 
 

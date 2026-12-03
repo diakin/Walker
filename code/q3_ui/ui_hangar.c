@@ -209,6 +209,7 @@ typedef struct {
 	qboolean		marked;			// the selected one of a group (slot)
 	int				avatar;			// WALKER 30.11.2026: weapon type + 1 drawn on the left, 0 none
 	int				style;			// STYLE_PLAIN, STYLE_STORAGE, STYLE_SHOP
+	char			corner[16];		// WALKER 04.12.2026: a slot of the grid - the class in its corner
 } hangarButton_t;
 
 typedef struct {
@@ -613,14 +614,56 @@ Hangar_DetailsY / Hangar_ActionsY
 rows under the slots: the weapon of the selected slot, then the actions
 =================
 */
+// WALKER 04.12.2026: three and four slots - a grid of two columns (four in one column did
+// not fit the panel: 17 units a slot)
+static qboolean Hangar_SlotGrid( int numSlots ) {
+	return numSlots >= 3;
+}
+
 static int Hangar_SlotHeight( int numSlots ) {
 	// 30.11.2026: lower than before - the weapon has five rows now (magazine, reload)
 	// 03.12.2026: the robot panel took two rows (ROBOTS, CHANGE) - lower slots
-	return numSlots >= 3 ? 26 : 36;		// three slots: smaller avatars, all fits the panel
+	return Hangar_SlotGrid( numSlots ) ? 34 : 36;
+}
+
+static int Hangar_SlotRows( int numSlots ) {
+	return Hangar_SlotGrid( numSlots ) ? ( numSlots + 1 ) / 2 : numSlots;
 }
 
 static int Hangar_DetailsY( int numSlots ) {
-	return SLOTS_Y + numSlots * ( Hangar_SlotHeight( numSlots ) + 3 ) + 4;
+	return SLOTS_Y + Hangar_SlotRows( numSlots ) * ( Hangar_SlotHeight( numSlots ) + 3 ) + 4;
+}
+
+/*
+=================
+Hangar_PlaceSlot
+
+a slot button: one under another (one, two slots) or in a grid of two columns, the
+compact card - the class in the corner, the name and the level under the avatar
+=================
+*/
+static void Hangar_PlaceSlot( int index, int numSlots, const char *className, const char *name, int level, const char *detail ) {
+	hangarButton_t	*button = &hangarMenuInfo.slots[index];
+	int				height = Hangar_SlotHeight( numSlots ), width = PANEL_W - 2 * PANEL_PAD;
+	int				x = PANEL_X + PANEL_PAD, row = index, column = 0;
+
+	if ( Hangar_SlotGrid( numSlots ) ) {
+		width = ( width - 3 ) / 2;
+		row = index / 2;
+		column = index % 2;
+		x += column * ( width + 3 );
+		Hangar_SetButton( button, level > 0 ? va( "%s %i", name, level ) : name, detail, button->enabled );
+		Q_strncpyz( button->corner, className, sizeof( button->corner ) );
+	} else {
+		Hangar_SetButton( button, level > 0 ? va( "%s  %s  LV %i", className, name, level ) : va( "%s  %s", className, name ),
+			detail, button->enabled );
+		button->corner[0] = 0;
+	}
+	button->item.generic.x = x;
+	button->item.width = width;
+	button->item.generic.left = x;
+	button->item.generic.right = x + width;
+	Hangar_PlaceSized( button, SLOTS_Y + row * ( height + 3 ), height );
 }
 
 static int Hangar_ActionsY( int numSlots ) {
@@ -962,7 +1005,7 @@ static void Hangar_UpdateButtons( void ) {
 	accountRobot_t	*robot = Hangar_SelectedRobot();
 	accountWeapon_t	*weapon;
 	int				now = UI_AccountTime();
-	int				index, numSlots, actionsY, slotHeight;
+	int				index, numSlots, actionsY;
 
 	Hangar_SetButton( &hangarMenuInfo.autoRotate,
 		trap_Cvar_VariableValue( "ui_hangarAutoRotate" ) ? "ROTATE: ON" : "ROTATE: OFF", "", qtrue );
@@ -986,7 +1029,6 @@ static void Hangar_UpdateButtons( void ) {
 	hangarMenuInfo.shop.marked = hangarMenuInfo.strip == STRIP_SHOP;
 
 	numSlots = bg_robots[robot ? robot->type : hangarMenuInfo.shopType].numSlots;
-	slotHeight = Hangar_SlotHeight( numSlots );
 	actionsY = Hangar_ActionsY( numSlots );
 	for ( index = 0; index < ROBOT_MAX_SLOTS; index++ ) {
 		Hangar_Show( &hangarMenuInfo.slots[index], qfalse );
@@ -1024,11 +1066,10 @@ static void Hangar_UpdateButtons( void ) {
 		hangarMenuInfo.changeRobot.item.generic.right = hangarMenuInfo.changeRobot.item.generic.x + hangarMenuInfo.changeRobot.item.width;
 		for ( index = 0; index < numSlots; index++ ) {
 			int		type = info->defaultWeapon[index];
-			Hangar_SetButton( &hangarMenuInfo.slots[index],
-				va( "%s  %s  LV 1", bg_weaponClassNames[info->slotClass[index]], bg_robotWeapons[type].title ), "", qtrue );
+			hangarMenuInfo.slots[index].enabled = qtrue;
+			Hangar_PlaceSlot( index, numSlots, bg_weaponClassNames[info->slotClass[index]], bg_robotWeapons[type].title, 1, "" );
 			hangarMenuInfo.slots[index].avatar = type + 1;
 			hangarMenuInfo.slots[index].marked = ( index == hangarMenuInfo.selectedSlot );
-			Hangar_PlaceSized( &hangarMenuInfo.slots[index], SLOTS_Y + index * ( slotHeight + 3 ), slotHeight );
 		}
 		return;
 	}
@@ -1058,15 +1099,16 @@ static void Hangar_UpdateButtons( void ) {
 		accountWeapon_t	*slotWeapon = Hangar_SlotWeapon( index );
 		const char		*className = bg_weaponClassNames[bg_robots[robot->type].slotClass[index]];
 		if ( slotWeapon ) {
-			Hangar_SetButton( &hangarMenuInfo.slots[index],
-				va( "%s  %s  LV %i", className, bg_robotWeapons[slotWeapon->type].title, slotWeapon->level ),
-				slotWeapon->upgrading ? va( "UPGRADING %s", Hangar_Duration( slotWeapon->upgradeEnd - now ) ) : "", qtrue );
+			hangarMenuInfo.slots[index].enabled = qtrue;
+			Hangar_PlaceSlot( index, numSlots, className, bg_robotWeapons[slotWeapon->type].title, slotWeapon->level,
+				slotWeapon->upgrading ? ( Hangar_SlotGrid( numSlots ) ? "UPGRADING"
+				: va( "UPGRADING %s", Hangar_Duration( slotWeapon->upgradeEnd - now ) ) ) : "" );
 			hangarMenuInfo.slots[index].avatar = slotWeapon->type + 1;
 		} else {
-			Hangar_SetButton( &hangarMenuInfo.slots[index], va( "%s  EMPTY", className ), "no weapon", qfalse );
+			hangarMenuInfo.slots[index].enabled = qfalse;
+			Hangar_PlaceSlot( index, numSlots, className, "EMPTY", 0, Hangar_SlotGrid( numSlots ) ? "" : "no weapon" );
 		}
 		hangarMenuInfo.slots[index].marked = ( index == hangarMenuInfo.selectedSlot );
-		Hangar_PlaceSized( &hangarMenuInfo.slots[index], SLOTS_Y + index * ( slotHeight + 3 ), slotHeight );
 	}
 
 	// the weapon actions: upgrade the weapon of the selected slot, change it
@@ -1347,10 +1389,22 @@ static void Hangar_DrawButton( void *self ) {
 	} else {
 		color = focus ? colorWhite : hangarAccentColor;
 	}
-	if ( button->avatar > 0 && button->avatar <= RWEAPON_COUNT ) {
+	if ( button->corner[0] && !button->avatar ) {
+		// 04.12.2026: an empty slot of the grid
+		UI_DrawString( item->x + 3, item->y + 3, button->corner, UI_LEFT | UI_MICROFONT, hangarDimColor );
+		Hangar_Text( item->x + width / 2, item->y + height - 12, button->label, UI_CENTER, color );
+	} else if ( button->avatar > 0 && button->avatar <= RWEAPON_COUNT ) {
 		int		type = button->avatar - 1;
 
-		if ( narrow ) {
+		if ( button->corner[0] ) {
+			// 04.12.2026: a slot of the grid - the class in the corner, an upgrade in the other
+			Hangar_DrawAvatar( item->x + 2, item->y + 2, width - 4, height - 15, type );
+			UI_DrawString( item->x + 3, item->y + 3, button->corner, UI_LEFT | UI_MICROFONT, hangarDimColor );
+			if ( button->detail[0] ) {
+				UI_DrawString( item->x + width - 3, item->y + 3, "UPG", UI_RIGHT | UI_MICROFONT, color_yellow );
+			}
+			Hangar_Text( item->x + 4, item->y + height - 12, button->label, UI_LEFT, color );
+		} else if ( narrow ) {
 			// the avatar across the button, the label under it, the detail over it
 			Hangar_DrawAvatar( item->x + 2, item->y + 2, width - 4, height - 15, type );
 			Hangar_Text( item->x + 4, item->y + height - 12, button->label, UI_LEFT, color );

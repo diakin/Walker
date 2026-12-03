@@ -1661,6 +1661,21 @@ void ClientCommand( int clientNum ) {
 		Cmd_Score_f (ent);
 		return;
 	}
+	// WALKER 04.12.2026: the target of the cgame frame comes all the time - at the
+	// intermission it went into the chat below ("Tester: lock 1")
+	if (Q_stricmp (cmd, "lock") == 0) {
+		if ( !level.intermissiontime ) {
+			Cmd_Lock_f (ent);
+		}
+		return;
+	}
+	// WALKER 04.12.2026: "NEXT BATTLE" on the screen of the results (ui_battleresult.c)
+	if (Q_stricmp (cmd, "ready") == 0) {
+		if ( level.intermissiontime ) {
+			ent->client->readyToExit = qtrue;
+		}
+		return;
+	}
 
 	// ignore all other commands when at intermission
 	if (level.intermissiontime) {

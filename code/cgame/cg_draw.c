@@ -2232,6 +2232,12 @@ static void CG_DrawIntermission( void ) {
 		return;
 	}
 #endif
+	// WALKER 04.12.2026: the screen of the results (ui_battleresult.c) is open - no scoreboard
+	// under it
+	if ( cg.battleResults && ( trap_Key_GetCatcher() & KEYCATCH_UI ) ) {
+		cg.scoreBoardShowing = qfalse;
+		return;
+	}
 	cg.scoreFadeTime = cg.time;
 	cg.scoreBoardShowing = CG_DrawScoreboard();
 }
@@ -2515,6 +2521,7 @@ static void CG_Draw2D( void ) {
 	// WALKER: the choice of the robot (ui_robotchoice.c draws the cards) - also with
 	// cg_draw2D 0 (02.12.2026: the cards did not open then, the drop came by itself)
 	CG_RobotChoiceFrame();
+	CG_BattleResultFrame();		// WALKER 04.12.2026: the screen of the results after the battle
 
 	if ( cg_draw2D.integer == 0 ) {
 		return;

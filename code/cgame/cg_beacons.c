@@ -815,6 +815,32 @@ qboolean CG_RobotChoiceWaiting( void ) {
 
 /*
 =================
+CG_BattleResultFrame
+
+WALKER 04.12.2026: after the battle (the intermission, the results "wstats" came) the
+screen of the results of the ui (ui_battleresult.c, console command "battleresult");
+again a second after it was closed while the intermission goes on
+=================
+*/
+void CG_BattleResultFrame( void ) {
+	static int	lastRequest;
+
+	if ( !cg.snap || !cg.battleResults || cg.snap->ps.pm_type != PM_INTERMISSION || cg.demoPlayback ) {
+		return;
+	}
+	if ( trap_Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CONSOLE ) ) {
+		lastRequest = cg.time;
+		return;
+	}
+	if ( lastRequest <= cg.time && cg.time - lastRequest < 1000 ) {
+		return;
+	}
+	lastRequest = cg.time;
+	trap_SendConsoleCommand( "battleresult\n" );
+}
+
+/*
+=================
 CG_RobotChoiceFrame
 
 WALKER (29.11.2026): the choice of the robot before a drop. The server tells in

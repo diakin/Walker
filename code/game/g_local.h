@@ -267,6 +267,7 @@ typedef struct {
 	int			numRobots;
 	int			damageDealt;		// WALKER: for the reward: real damage (structure and shield)
 	int			kills;
+	int			assists;			// WALKER 04.12.2026: damaged a robot another destroyed (in 15 s)
 	int			captures;
 	int			playedTeam;			// WALKER: the team the player fought for
 	int			lockTarget;			// WALKER 29.11.2026: client number + 1 of the target in the cgame frame, 0 none
@@ -286,6 +287,7 @@ struct gclient_s {
 	qboolean	readyToExit;		// wishes to leave the intermission
 
 	int			shieldHitTime;		// WALKER: last hit, the shield recovers some time after it
+	int			hitTime[MAX_CLIENTS];	// WALKER 04.12.2026: level.time of the last hit by each client (assists)
 	int			shieldResidual;
 	int			slotTime[ROBOT_MAX_SLOTS];	// WALKER: msec until each slot may fire again
 	int			damageTo[MAX_CLIENTS];		// WALKER: damage done to the current robot of each player
@@ -630,6 +632,7 @@ void			G_RobotSpawn( gentity_t *ent );
 float			G_RobotSpeed( gclient_t *client );
 float			G_RobotReach( gclient_t *client );
 int				G_BotPickRobot( gclient_t *client, int lostMask );	// WALKER 03.12.2026: ai_walker.c
+int				G_BattleScore( gclient_t *client );					// WALKER 04.12.2026: g_robots.c
 void			G_ChatFilter( char *text );							// WALKER 03.12.2026: g_chatfilter.c
 void			G_RobotFire( gentity_t *ent, int msec );
 void			G_RobotBalanceChanged( void );

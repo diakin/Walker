@@ -444,6 +444,11 @@ static void CG_MapRestart( void ) {
 	CG_InitMarkPolys();
 	CG_ClearParticles ();
 
+	// WALKER 04.12.2026: map_restart after the intermission does not restart the cgame -
+	// the screen of the results (ui_battleresult.c) closes itself on the empty cvar
+	cg.battleResults = qfalse;
+	trap_Cvar_Set( "walker_battle", "" );
+
 	// make sure the "3 frags left" warnings play again
 	cg.fraglimitWarnings = 0;
 
@@ -1011,6 +1016,30 @@ static void CG_ServerCommand( void ) {
 			int		xp = atoi( CG_Argv( 4 ) );
 			CG_Printf( "Reward: %i development points, %i credits, %i experience\n", points, currency, xp );
 		}
+		return;
+	}
+
+	// WALKER 04.12.2026: the results of all the players after the battle - to the cvars of
+	// the screen of the results (ui_battleresult.c): walker_battle "<winner> <my client>
+	// <gametype> <count>", walker_battle0.. one player each "<client> <team> <score>
+	// <damage> <assists> <kills> <beacons> <points> <credits> <experience>"
+	if ( !strcmp( cmd, "wstats" ) ) {
+		int		count = 0, argument = 2, field;
+		int		winner = atoi( CG_Argv( 1 ) );
+		char	line[MAX_CVAR_VALUE_STRING];
+
+		while ( argument + 9 < trap_Argc() && count < MAX_CLIENTS ) {
+			line[0] = 0;
+			for ( field = 0; field < 10; field++ ) {
+				Q_strcat( line, sizeof( line ), va( "%s%s", field ? " " : "", CG_Argv( argument + field ) ) );
+			}
+			trap_Cvar_Set( va( "walker_battle%i", count ), line );
+			argument += 10;
+			count++;
+		}
+		trap_Cvar_Set( "walker_battle", va( "%i %i %i %i", winner, cg.clientNum, cgs.gametype, count ) );
+		cg.battleResults = qtrue;
+		CG_Printf( "The results of the battle: %i players\n", count );
 		return;
 	}
 
