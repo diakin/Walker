@@ -47,11 +47,40 @@ mail_log_codes 0
 dev_page 1
 `
 
+// installerKeys: the settings the installer passes in the environment
+// (WALKER_SMTP_HOST ...): the password does not show in the command line
+var installerKeys = []string{"smtp_host", "smtp_port", "smtp_security", "smtp_user", "smtp_password", "smtp_from"}
+
+// writeDefaultSettings: the defaults with the given values put into their lines
+func writeDefaultSettings(path string, values map[string]string) error {
+	lines := strings.Split(defaultSettings, "\n")
+	for index, line := range lines {
+		key, _, _ := strings.Cut(line, " ")
+		if value, found := values[key]; found && value != "" && !strings.HasPrefix(line, "#") {
+			lines[index] = key + " " + value
+		}
+	}
+	return os.WriteFile(path, []byte(strings.Join(lines, "\r\n")), 0600)
+}
+
+// InitSettings (-initconfig, the installer): writes the settings file from the defaults
+// and the WALKER_SMTP_* variables of the environment; an existing file is kept
+func InitSettings(path string) (bool, error) {
+	if _, err := os.Stat(path); err == nil {
+		return false, nil
+	}
+	values := map[string]string{}
+	for _, key := range installerKeys {
+		values[key] = strings.TrimSpace(os.Getenv("WALKER_" + strings.ToUpper(key)))
+	}
+	return true, writeDefaultSettings(path, values)
+}
+
 // LoadSettings reads the file; created is true when it did not exist and was written
 func LoadSettings(path string) (*Settings, bool, error) {
 	created := false
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		if err := os.WriteFile(path, []byte(strings.ReplaceAll(defaultSettings, "\n", "\r\n")), 0600); err != nil {
+		if err := writeDefaultSettings(path, nil); err != nil {
 			return nil, false, err
 		}
 		created = true

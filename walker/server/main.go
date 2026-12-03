@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -24,7 +25,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.2 (stage 2)"
+const serverVersion = "0.3 (stage 3)"
 
 type serverState struct {
 	settings *Settings
@@ -34,13 +35,25 @@ type serverState struct {
 
 func main() {
 	settingsPath := flag.String("config", "", "settings file (default: walker-server.cfg next to the program)")
-	testMail := flag.String("testmail", "", "send a test letter to this address and exit")
+	testMail := flag.String("testmail", "", "send a test letter to this address and exit (\"ask\": ask for the address, wait for Enter - the shortcut of the installer)")
 	testNet := flag.Bool("testnet", false, "check the connections to the mail services and exit")
+	initConfig := flag.Bool("initconfig", false, "write walker-server.cfg from the defaults and WALKER_SMTP_* (the installer) and exit")
 	flag.Parse()
 
 	baseDir := programDir()
 	if *settingsPath == "" {
 		*settingsPath = filepath.Join(baseDir, "walker-server.cfg")
+	}
+	if *initConfig {
+		created, err := InitSettings(*settingsPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "settings %s: %v\n", *settingsPath, err)
+			os.Exit(1)
+		}
+		if !created {
+			fmt.Printf("settings %s: kept\n", *settingsPath)
+		}
+		return
 	}
 	logFile := openLog(baseDir)
 	if logFile != nil {
@@ -60,8 +73,14 @@ func main() {
 		checkConnections(settings)
 		return
 	}
+	if *testMail == "ask" {
+		askTestMail(settings)
+		return
+	}
 	if *testMail != "" {
-		sendTestMail(settings, *testMail)
+		if err := sendTestMail(settings, *testMail); err != nil {
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -160,7 +179,25 @@ func writeJSON(writer http.ResponseWriter, status int, value interface{}) {
 	encoder.Encode(value)
 }
 
-func sendTestMail(settings *Settings, address string) {
+// askTestMail (-testmail ask, 03.12.2026): the shortcut "check the mail" of the installer -
+// the address is asked in the console window, the window waits for Enter
+func askTestMail(settings *Settings) {
+	reader := bufio.NewReader(os.Stdin)
+	fmt.Print("\nАдрес для пробного письма (e-mail for the test letter): ")
+	address, _ := reader.ReadString('\n')
+	address = strings.TrimSpace(address)
+	if address != "" {
+		if sendTestMail(settings, address) == nil {
+			fmt.Println("\nПисьмо отправлено. Проверьте почту, в том числе папку «Спам».")
+		} else {
+			fmt.Println("\nПисьмо не отправлено: причина в строке выше. Настройки почты - walker-server.cfg.")
+		}
+	}
+	fmt.Print("\nНажмите Enter, чтобы закрыть окно. ")
+	reader.ReadString('\n')
+}
+
+func sendTestMail(settings *Settings, address string) error {
 	mailer := NewMailer(settings)
 	subject := "WALKER: пробное письмо / test letter"
 	body := fmt.Sprintf("Это пробное письмо сервера аккаунтов WALKER %s.\r\n"+
@@ -169,9 +206,10 @@ func sendTestMail(settings *Settings, address string) {
 		serverVersion, time.Now().Format("02.01.2006 15:04:05"))
 	if err := mailer.Send(address, subject, body); err != nil {
 		log.Printf("test letter to %s: FAILED: %v", address, err)
-		os.Exit(1)
+		return err
 	}
 	log.Printf("test letter to %s: sent", address)
+	return nil
 }
 
 // checkConnections (-testnet, 03.12.2026): TCP connections to the mail services on

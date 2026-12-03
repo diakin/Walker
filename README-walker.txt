@@ -387,7 +387,8 @@ Esc -> END BATTLE (TEST) (или команда cmd endbattle) завершае�
 главный сервер (аккаунты, регистрация с подтверждением почты, вход, ангар на сервере, локальная
 установка для отладки): walker/docs/account_server_plan.md. Сам сервер - walker/server (Go 1.20,
 сборка walker/server/build.sh, программа walker-server.exe для 64-битной Windows 7/10/11 и Linux;
-этап 2: регистрация с кодом на почту, вход, смена пароля, тестовая страница /dev), DEVELOPMENT.md, раздел 18.
+этап 3: регистрация с кодом на почту, вход, смена пароля, тестовая страница /dev, установщик
+WalkerServerSetup-<версия>.exe), DEVELOPMENT.md, раздел 18.
 Компенсация пинга (антилаг) для OSA, TOPOR, KOPYO: разбор мода Unlagged и план переноса -
 DEVELOPMENT.md, раздел 17 (не реализовано).
 
