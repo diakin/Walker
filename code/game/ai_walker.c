@@ -1185,9 +1185,11 @@ void BotWalkerFrame( void ) {
 		}
 		if ( state->retreatReason != state->retreatSaid && WB_LiveClient( number ) ) {
 			if ( g_gametype.integer >= GT_TEAM ) {
-				if ( state->retreatReason == RETREAT_OUTNUMBERED ) {
-					BotWalkerChat( bs, random() < 0.5f ? "Fall back!" : "Need help!", qtrue );
-				} else if ( state->retreatReason == RETREAT_STRUCTURE && random() < 0.5f ) {
+				// 03.12.2026: not urgent and every second time - in the first battles of the team
+				// game "Need help!" came six times a minute
+				if ( state->retreatReason == RETREAT_OUTNUMBERED && random() < 0.5f ) {
+					BotWalkerChat( bs, random() < 0.5f ? "Fall back!" : "Need help!", qfalse );
+				} else if ( state->retreatReason == RETREAT_STRUCTURE && random() < 0.4f ) {
 					BotWalkerChat( bs, "I'm hit, falling back", qfalse );
 				}
 			}
