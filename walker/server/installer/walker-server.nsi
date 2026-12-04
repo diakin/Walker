@@ -81,6 +81,73 @@ Function .onInit
   StrCpy $MailSecurity "ssl"
 FunctionEnd
 
+; --- the running server and panel (04.12.2026): their files cannot be replaced or removed while
+; they run; after a yes the server is asked to end ("walker-server.exe -stop" - POST
+; /panel/shutdown, the base is closed properly), the panel is closed; what still runs after
+; 10 seconds is ended by taskkill /F ---
+Var StopExe
+
+!macro FILES_LOCKED_FUNCTION PREFIX
+; $0: "1" when walker-server.exe or walker-panel.exe of the folder is in use
+Function ${PREFIX}FilesLocked
+  StrCpy $0 "0"
+  ${If} ${FileExists} "$INSTDIR\walker-server.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\walker-server.exe" a
+    ${If} ${Errors}
+      StrCpy $0 "1"
+    ${Else}
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\walker-panel.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\walker-panel.exe" a
+    ${If} ${Errors}
+      StrCpy $0 "1"
+    ${Else}
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; $StopExe: a walker-server.exe that knows -stop
+Function ${PREFIX}StopRunning
+  Call ${PREFIX}FilesLocked
+  ${If} $0 == "0"
+    Return
+  ${EndIf}
+  MessageBox MB_OKCANCEL|MB_ICONQUESTION "Сервер аккаунтов WALKER или панель управления сейчас работают.$\n$\nОстановить их и продолжить?" /SD IDOK IDOK stop
+  Abort
+stop:
+  DetailPrint "Остановка сервера аккаунтов..."
+  nsExec::ExecToLog '"$StopExe" -stop -config "$INSTDIR\walker-server.cfg"'
+  Pop $1
+  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /IM walker-panel.exe'
+  Pop $1
+  StrCpy $2 0
+  ${Do}
+    Call ${PREFIX}FilesLocked
+    ${If} $0 == "0"
+    ${OrIf} $2 >= 20
+      ${Break}
+    ${EndIf}
+    Sleep 500
+    IntOp $2 $2 + 1
+  ${Loop}
+  ${If} $0 == "1"
+    DetailPrint "Завершение процессов сервера и панели"
+    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM walker-server.exe'
+    Pop $1
+    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM walker-panel.exe'
+    Pop $1
+    Sleep 1500
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro FILES_LOCKED_FUNCTION ""
+!insertmacro FILES_LOCKED_FUNCTION "un."
+
 ; --- the mail page: skipped when walker-server.cfg is already in the folder ---
 
 Function MailPageCreate
@@ -135,6 +202,12 @@ Function MailPageLeave
 FunctionEnd
 
 Section "Сервер" MainSection
+  ; the new walker-server.exe stops the old one: the old may not know -stop
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  File /oname=walker-server-stop.exe "${SOURCE}\walker-server.exe"
+  StrCpy $StopExe "$PLUGINSDIR\walker-server-stop.exe"
+  Call StopRunning
   SetOutPath "$INSTDIR"
   File "${SOURCE}\walker-server.exe"
   File "${SOURCE}\walker-panel.exe"
@@ -204,6 +277,8 @@ Function un.DataPageLeave
 FunctionEnd
 
 Section "Uninstall"
+  StrCpy $StopExe "$INSTDIR\walker-server.exe"
+  Call un.StopRunning
   Delete "$INSTDIR\walker-server.exe"
   Delete "$INSTDIR\walker-panel.exe"
   Delete "$INSTDIR\README.txt"

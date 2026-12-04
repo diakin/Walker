@@ -26,7 +26,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.6 (panel)"
+const serverVersion = "0.6.1 (panel)"
 
 type serverState struct {
 	settings *Settings
@@ -39,6 +39,7 @@ func main() {
 	testMail := flag.String("testmail", "", "send a test letter to this address and exit (\"ask\": ask for the address, wait for Enter - the shortcut of the installer)")
 	testNet := flag.Bool("testnet", false, "check the connections to the mail services and exit")
 	initConfig := flag.Bool("initconfig", false, "write walker-server.cfg from the defaults and WALKER_SMTP_* (the installer) and exit")
+	stop := flag.Bool("stop", false, "stop the running server of these settings (POST /panel/shutdown) and exit: 0 - stopped or not running (the installer)")
 	flag.Parse()
 
 	baseDir := programDir()
@@ -55,6 +56,9 @@ func main() {
 			fmt.Printf("settings %s: kept\n", *settingsPath)
 		}
 		return
+	}
+	if *stop {
+		os.Exit(stopRunning(*settingsPath))
 	}
 	logFile := openLog(baseDir)
 	if logFile != nil {
@@ -290,4 +294,49 @@ func checkConnections(settings *Settings) {
 		connection.Close()
 		log.Printf("  %-22s ok, %v%s", target, time.Since(begin).Round(time.Millisecond), greeting)
 	}
+}
+
+// stopRunning: -stop - the server of the settings is asked to end (POST /panel/shutdown, from
+// this computer) and awaited for 10 seconds; 0 - it is not running (any more), 1 - it still
+// answers (the installer then ends the process itself)
+func stopRunning(settingsPath string) int {
+	address := "127.0.0.1:8080"
+	if _, err := os.Stat(settingsPath); err == nil {
+		if settings, _, err := LoadSettings(settingsPath); err == nil {
+			address = settings.Text("listen", address)
+		}
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		host, port = "127.0.0.1", "8080"
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	base := "http://" + net.JoinHostPort(host, port)
+	client := &http.Client{Timeout: 3 * time.Second}
+	alive := func() bool {
+		response, err := client.Get(base + "/health")
+		if err != nil {
+			return false
+		}
+		response.Body.Close()
+		return true
+	}
+	if !alive() {
+		fmt.Printf("no server at %s\n", base)
+		return 0
+	}
+	if response, err := client.Post(base+"/panel/shutdown", "text/plain", nil); err == nil {
+		response.Body.Close()
+	}
+	for wait := 0; wait < 20; wait++ {
+		time.Sleep(500 * time.Millisecond)
+		if !alive() {
+			fmt.Printf("the server at %s is stopped\n", base)
+			return 0
+		}
+	}
+	fmt.Printf("the server at %s still answers\n", base)
+	return 1
 }
