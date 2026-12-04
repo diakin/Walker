@@ -49,7 +49,14 @@ typedef struct
 	menutext_s		add;
 	char			info[MAX_INFO_STRING];
 	int				numlines;
+	int				firstLine;	// WALKER 04.12.2026: the first line shown (scrolling)
 } serverinfo_t;
+
+// WALKER 04.12.2026: the list stays between the title and ADD TO FAVORITES (it was drawn
+// down past the screen edge and over the button with more than 16 lines)
+#define INFO_TOP		66
+#define INFO_ROWS		28
+#define INFO_ROW_HEIGHT	TINYFONT_HEIGHT
 
 static serverinfo_t	s_serverinfo;
 
@@ -128,22 +135,34 @@ static void ServerInfo_MenuDraw( void )
 	const char		*s;
 	char			key[MAX_INFO_KEY];
 	char			value[MAX_INFO_VALUE];
-	int				y;
+	int				y, line, shown;
 
-	y = SCREEN_HEIGHT/2 - s_serverinfo.numlines*(SMALLCHAR_HEIGHT)/2 - 20;
+	shown = s_serverinfo.numlines < INFO_ROWS ? s_serverinfo.numlines : INFO_ROWS;
+	y = INFO_TOP + ( INFO_ROWS - shown ) * INFO_ROW_HEIGHT / 2;
+	line = 0;
 	s = s_serverinfo.info;
 	while ( s ) {
 		Info_NextPair( &s, key, value );
 		if ( !key[0] ) {
 			break;
 		}
+		if ( line >= s_serverinfo.firstLine && line < s_serverinfo.firstLine + INFO_ROWS ) {
+			Q_strcat( key, MAX_INFO_KEY, ":" );
+			UI_DrawString( SCREEN_WIDTH*0.50 - 6, y, key, UI_RIGHT|UI_TINYFONT, color_red );
+			UI_DrawString( SCREEN_WIDTH*0.50 + 6, y, value, UI_LEFT|UI_TINYFONT, text_color_normal );
+			y += INFO_ROW_HEIGHT;
+		}
+		line++;
+	}
 
-		Q_strcat( key, MAX_INFO_KEY, ":" ); 
-
-		UI_DrawString(SCREEN_WIDTH*0.50 - 8,y,key,UI_RIGHT|UI_SMALLFONT,color_red);
-		UI_DrawString(SCREEN_WIDTH*0.50 + 8,y,value,UI_LEFT|UI_SMALLFONT,text_color_normal);
-
-		y += SMALLCHAR_HEIGHT;
+	// more lines than fit: the marks of the scrolling
+	if ( s_serverinfo.firstLine > 0 ) {
+		UI_DrawString( SCREEN_WIDTH/2, INFO_TOP - INFO_ROW_HEIGHT, "- more above (wheel, arrows, PgUp) -",
+			UI_CENTER|UI_TINYFONT, text_color_disabled );
+	}
+	if ( s_serverinfo.firstLine + INFO_ROWS < s_serverinfo.numlines ) {
+		UI_DrawString( SCREEN_WIDTH/2, INFO_TOP + INFO_ROWS * INFO_ROW_HEIGHT, "- more below (wheel, arrows, PgDn) -",
+			UI_CENTER|UI_TINYFONT, text_color_disabled );
 	}
 
 	Menu_Draw( &s_serverinfo.menu );
@@ -156,6 +175,27 @@ ServerInfo_MenuKey
 */
 static sfxHandle_t ServerInfo_MenuKey( int key )
 {
+	int		lastFirst, step;
+
+	// WALKER 04.12.2026: scrolling of the long list
+	step = 0;
+	switch ( key ) {
+	case K_MWHEELUP:	case K_UPARROW:		case K_KP_UPARROW:		step = -1; break;
+	case K_MWHEELDOWN:	case K_DOWNARROW:	case K_KP_DOWNARROW:	step = 1; break;
+	case K_PGUP:		case K_KP_PGUP:		step = -INFO_ROWS; break;
+	case K_PGDN:		case K_KP_PGDN:		step = INFO_ROWS; break;
+	}
+	if ( step && s_serverinfo.numlines > INFO_ROWS ) {
+		lastFirst = s_serverinfo.numlines - INFO_ROWS;
+		s_serverinfo.firstLine += step;
+		if ( s_serverinfo.firstLine > lastFirst ) {
+			s_serverinfo.firstLine = lastFirst;
+		}
+		if ( s_serverinfo.firstLine < 0 ) {
+			s_serverinfo.firstLine = 0;
+		}
+		return menu_move_sound;
+	}
 	return ( Menu_DefaultKey( &s_serverinfo.menu, key ) );
 }
 
@@ -226,7 +266,7 @@ void UI_ServerInfoMenu( void )
 	s_serverinfo.add.generic.callback = ServerInfo_Event;
 	s_serverinfo.add.generic.id	      = ID_ADD;
 	s_serverinfo.add.generic.x		  = 320;
-	s_serverinfo.add.generic.y		  = 371;
+	s_serverinfo.add.generic.y		  = 420;	// WALKER 04.12.2026: was 371, the list takes 28 lines
 	s_serverinfo.add.string  		  = "ADD TO FAVORITES";
 	s_serverinfo.add.style  		  = UI_CENTER|UI_SMALLFONT;
 	s_serverinfo.add.color			  =	color_red;
@@ -257,8 +297,7 @@ void UI_ServerInfoMenu( void )
 		s_serverinfo.numlines++;
 	}
 
-	if (s_serverinfo.numlines > 16)
-		s_serverinfo.numlines = 16;
+	s_serverinfo.firstLine = 0;
 
 	Menu_AddItem( &s_serverinfo.menu, (void*) &s_serverinfo.banner );
 	Menu_AddItem( &s_serverinfo.menu, (void*) &s_serverinfo.framel );
