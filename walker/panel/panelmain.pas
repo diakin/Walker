@@ -9,7 +9,11 @@
 
   The settings of the panel: walker-panel.cfg next to the program
     game_folder C:\Games\Walker            the folder of Walker.exe
-    game <port> <map> <players> <name>     a battle server (as many lines as servers)
+    game <port> <map> <players> <bots> <mode> <skill> <name>
+                                           a battle server (as many lines as servers):
+                                           bots - the players kept with bots (bot_minplayers;
+                                           0 - none), mode - ffa, tourney, team, beacons,
+                                           skill - of the bots, 1..5
 
   A battle server is started with a random rcon_password and stopped by "rcon quit" (the
   server tells the master it is going); the account server is stopped by POST /panel/shutdown.
@@ -46,10 +50,14 @@ type
     Port: Integer;
     MapName: string;
     MaxPlayers: Integer;
+    BotPlayers: Integer;       // players kept with bots (a human joins - a bot leaves), 0 - none
+    Mode: string;              // ffa, tourney, team, beacons
+    BotSkill: Integer;         // 1..5
     Title: string;
     Process: TChildProcess;
     RconPassword: string;
     StopAsked: QWord;          // GetTickCount64 of the stop, 0 - none
+    constructor Create;
     destructor Destroy; override;
     function Running: Boolean;
   end;
@@ -190,6 +198,19 @@ end;
 
 { TGameServer }
 
+// Create: a new server - beacons, 8 places, bots keep 6 players in the battle
+constructor TGameServer.Create;
+begin
+  inherited Create;
+  Port := 27961;
+  MapName := 'wk_site';
+  MaxPlayers := 8;
+  BotPlayers := 6;
+  Mode := 'beacons';
+  BotSkill := 3;
+  Title := 'WALKER';
+end;
+
 destructor TGameServer.Destroy;
 begin
   Process.Free;
@@ -252,6 +273,24 @@ begin
     Rest := Trim(Copy(Rest, Pos(' ', Rest) + 1, MaxInt));
   end;
   Result := Rest;
+end;
+
+// ModeGametype: g_gametype of a mode of the panel (bg_public.h)
+function ModeGametype(const Mode: string): Integer;
+begin
+  if Mode = 'tourney' then
+    Result := 1
+  else if Mode = 'team' then
+    Result := 3
+  else if Mode = 'beacons' then
+    Result := 8
+  else
+    Result := 0;
+end;
+
+function ValidMode(const Mode: string): Boolean;
+begin
+  Result := (Mode = 'ffa') or (Mode = 'tourney') or (Mode = 'team') or (Mode = 'beacons');
 end;
 
 function RandomPassword: string;
@@ -384,11 +423,13 @@ begin
   GameList.ReadOnly := True;
   GameList.RowSelect := True;
   GameList.HideSelection := False;
-  AddColumn('Название', 200);
-  AddColumn('Порт', 60);
-  AddColumn('Карта', 110);
-  AddColumn('Мест', 50);
-  AddColumn('Состояние', 200);
+  AddColumn('Название', 150);
+  AddColumn('Порт', 50);
+  AddColumn('Карта', 90);
+  AddColumn('Режим', 70);
+  AddColumn('Мест', 45);
+  AddColumn('С ботами до', 80);
+  AddColumn('Состояние', 140);
   GameStart := MakeButton(GameBox, 'Запустить', 660, 4, 100, @GameStartClick);
   GameStop := MakeButton(GameBox, 'Остановить', 766, 4, 100, @GameStopClick);
   GameAdd := MakeButton(GameBox, 'Добавить...', 660, 36, 100, @GameAddClick);
@@ -432,12 +473,7 @@ begin
   GameFolder := '';
   if not FileExists(SettingsPath) then
   begin
-    Game := TGameServer.Create;
-    Game.Port := 27961;
-    Game.MapName := 'wk_site';
-    Game.MaxPlayers := 8;
-    Game.Title := 'WALKER';
-    Games.Add(Game);
+    Games.Add(TGameServer.Create);
     Exit;
   end;
   Lines := TStringList.Create;
@@ -461,7 +497,16 @@ begin
           Game.Port := StrToIntDef(Words[1], 27961);
           Game.MapName := Words[2];
           Game.MaxPlayers := StrToIntDef(Words[3], 8);
-          Game.Title := TitleAfterWords(Line, 4);
+          // since 04.12.2026: <bots> <mode> <skill> before the name; older lines: the name
+          if (Words.Count >= 7) and ValidMode(Words[5]) then
+          begin
+            Game.BotPlayers := StrToIntDef(Words[4], Game.BotPlayers);
+            Game.Mode := Words[5];
+            Game.BotSkill := StrToIntDef(Words[6], Game.BotSkill);
+            Game.Title := TitleAfterWords(Line, 7);
+          end
+          else
+            Game.Title := TitleAfterWords(Line, 4);
           if Game.Title = '' then
             Game.Title := 'WALKER';
           Games.Add(Game);
@@ -484,12 +529,14 @@ begin
   try
     Lines.Add('# WALKER: the settings of the control panel (walker-panel.exe)');
     Lines.Add('# game_folder - the folder of Walker.exe');
-    Lines.Add('# game <port> <map> <players> <name> - a battle server (Walker.exe +set dedicated 2)');
+    Lines.Add('# game <port> <map> <players> <bots> <mode> <skill> <name> - a battle server (Walker.exe +set dedicated 2):');
+    Lines.Add('#   bots - players kept with bots (0 - none), mode - ffa, tourney, team, beacons, skill - 1..5');
     Lines.Add('game_folder ' + GameFolder);
     for Index := 0 to Games.Count - 1 do
     begin
       Game := TGameServer(Games[Index]);
-      Lines.Add(Format('game %d %s %d %s', [Game.Port, Game.MapName, Game.MaxPlayers, Game.Title]));
+      Lines.Add(Format('game %d %s %d %d %s %d %s', [Game.Port, Game.MapName, Game.MaxPlayers, Game.BotPlayers,
+        Game.Mode, Game.BotSkill, Game.Title]));
     end;
     Lines.SaveToFile(SettingsPath);
   finally
@@ -688,6 +735,8 @@ begin
         Item.SubItems.Add('');
         Item.SubItems.Add('');
         Item.SubItems.Add('');
+        Item.SubItems.Add('');
+        Item.SubItems.Add('');
       end;
       if (Game.StopAsked > 0) and Game.Running and (GetTickCount64 - Game.StopAsked > STOP_WAIT) then
       begin
@@ -709,8 +758,13 @@ begin
       Item.Caption := Game.Title;
       Item.SubItems[0] := IntToStr(Game.Port);
       Item.SubItems[1] := Game.MapName;
-      Item.SubItems[2] := IntToStr(Game.MaxPlayers);
-      Item.SubItems[3] := State;
+      Item.SubItems[2] := Game.Mode;
+      Item.SubItems[3] := IntToStr(Game.MaxPlayers);
+      if Game.BotPlayers > 0 then
+        Item.SubItems[4] := Format('%d (ур. %d)', [Game.BotPlayers, Game.BotSkill])
+      else
+        Item.SubItems[4] := 'без ботов';
+      Item.SubItems[5] := State;
     end;
   finally
     GameList.Items.EndUpdate;
@@ -766,6 +820,7 @@ end;
 procedure TPanelForm.StartGame(Game: TGameServer);
 var
   Executable: string;
+  MinPlayers: Integer;
 begin
   Executable := IncludeTrailingPathDelimiter(GameFolder) + GAME_EXE;
   if (GameFolder = '') or not FileExists(Executable) then
@@ -778,10 +833,19 @@ begin
   Game.RconPassword := RandomPassword;
   if not Assigned(Game.Process) then
     Game.Process := TChildProcess.Create;
-  // dedicated 2: the server tells the master (the account server) about itself
+  // dedicated 2: the server tells the master (the account server) about itself;
+  // bot_minplayers: the game adds bots up to so many players and takes one away when a human
+  // comes (g_bot.c, G_CheckMinimumPlayers); in the team modes the number is per team;
+  // g_teamAutoJoin 1: a player goes into a team at once, not to the spectators (a spectator
+  // does not count, the bot would stay)
+  MinPlayers := Game.BotPlayers;
+  if ModeGametype(Game.Mode) >= 3 then
+    MinPlayers := (Game.BotPlayers + 1) div 2;
   if not Game.Process.Start(Executable, ExcludeTrailingPathDelimiter(GameFolder),
-    Format('+set dedicated 2 +set net_port %d +set sv_hostname "%s" +set sv_maxclients %d +set rconpassword %s +map %s',
-    [Game.Port, StringReplace(Game.Title, '"', '', [rfReplaceAll]), Game.MaxPlayers, Game.RconPassword, Game.MapName])) then
+    Format('+set dedicated 2 +set net_port %d +set sv_hostname "%s" +set sv_maxclients %d +set rconpassword %s ' +
+    '+set g_gametype %d +set bot_minplayers %d +set g_spSkill %d +set g_teamAutoJoin 1 +map %s',
+    [Game.Port, StringReplace(Game.Title, '"', '', [rfReplaceAll]), Game.MaxPlayers, Game.RconPassword,
+    ModeGametype(Game.Mode), MinPlayers, Game.BotSkill, Game.MapName])) then
     MessageDlg('Сервер боя не запустился: ' + SysErrorMessage(GetLastError), mtError, [mbOK], 0);
   Game.StopAsked := 0;
 end;
@@ -798,13 +862,16 @@ function TPanelForm.EditGame(Game: TGameServer; const DialogCaption: string): Bo
 var
   Values: array of string;
 begin
-  SetLength(Values, 4);
+  SetLength(Values, 7);
   Values[0] := Game.Title;
   Values[1] := IntToStr(Game.Port);
   Values[2] := Game.MapName;
   Values[3] := IntToStr(Game.MaxPlayers);
+  Values[4] := Game.Mode;
+  Values[5] := IntToStr(Game.BotPlayers);
+  Values[6] := IntToStr(Game.BotSkill);
   Result := InputQuery(DialogCaption, ['Название', 'Порт UDP (27960-27963 видны в локальной сети)', 'Карта (wk_site, wk_islands...)',
-    'Мест'], Values);
+    'Мест', 'Режим: beacons, team, ffa, tourney', 'Игроков вместе с ботами (0 - без ботов)', 'Уровень ботов (1-5)'], Values);
   if not Result then
     Exit;
   Game.Title := Trim(Values[0]);
@@ -814,6 +881,18 @@ begin
   if Trim(Values[2]) <> '' then
     Game.MapName := Trim(Values[2]);
   Game.MaxPlayers := StrToIntDef(Trim(Values[3]), Game.MaxPlayers);
+  if ValidMode(LowerCase(Trim(Values[4]))) then
+    Game.Mode := LowerCase(Trim(Values[4]));
+  Game.BotPlayers := StrToIntDef(Trim(Values[5]), Game.BotPlayers);
+  if Game.BotPlayers < 0 then
+    Game.BotPlayers := 0;
+  if Game.BotPlayers > Game.MaxPlayers then
+    Game.BotPlayers := Game.MaxPlayers;
+  Game.BotSkill := StrToIntDef(Trim(Values[6]), Game.BotSkill);
+  if Game.BotSkill < 1 then
+    Game.BotSkill := 1;
+  if Game.BotSkill > 5 then
+    Game.BotSkill := 5;
 end;
 
 procedure TPanelForm.OpenFile(const Path: string);
@@ -865,8 +944,6 @@ var
 begin
   Game := TGameServer.Create;
   Game.Port := 27961 + Games.Count;
-  Game.MapName := 'wk_site';
-  Game.MaxPlayers := 8;
   Game.Title := 'WALKER ' + IntToStr(Games.Count + 1);
   if EditGame(Game, 'Новый сервер боя') then
   begin
