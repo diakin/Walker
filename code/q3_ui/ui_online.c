@@ -825,7 +825,8 @@ OnlineMenu_DrawButton
 static void OnlineMenu_DrawButton( void *self ) {
 	onlineButton_t	*button = (onlineButton_t *)self;
 	menucommon_s	*item = &button->item.generic;
-	qboolean		focus = ( item->parent->cursor == item->menuPosition );
+	// the keyboard focus, or the mouse over it (a field keeps the focus then: UI_MouseEvent)
+	qboolean		focus = ( item->parent->cursor == item->menuPosition ) || ( item->flags & QMF_HASMOUSEFOCUS );
 	int				textY = item->y + ( button->item.height - TINYFONT_HEIGHT ) / 2;
 	float			*color = focus ? colorWhite : ( button->strong ? onlineAccentColor : onlineTextColor );
 
@@ -847,9 +848,36 @@ static void OnlineMenu_DrawButton( void *self ) {
 
 /*
 =================
+OnlineMenu_DrawCursor
+
+04.12.2026: the blinking text cursor of the field with the focus (MField_Draw draws it
+only with UI_PULSE, which also makes the text pulse)
+=================
+*/
+static void OnlineMenu_DrawCursor( menufield_s *field ) {
+	int		prestep = 0;
+
+	if ( (int)strlen( field->field.buffer ) + 1 > field->field.widthInChars ) {
+		prestep = field->field.scroll;		// as MField_Draw has just set it
+	}
+	if ( ( uis.realtime / 500 ) & 1 ) {
+		return;		// blinking: half a second on, half off
+	}
+	// a vertical bar before the character (Insert: a frame over it)
+	if ( trap_Key_GetOverstrikeMode() ) {
+		UI_DrawRect( field->generic.x + ( field->field.cursor - prestep ) * SMALLCHAR_WIDTH, field->generic.y - 1,
+			SMALLCHAR_WIDTH, SMALLCHAR_HEIGHT + 2, onlineAccentColor );
+	} else {
+		UI_FillRect( field->generic.x + ( field->field.cursor - prestep ) * SMALLCHAR_WIDTH - 1, field->generic.y - 1,
+			2, SMALLCHAR_HEIGHT + 2, onlineAccentColor );
+	}
+}
+
+/*
+=================
 OnlineMenu_DrawField
 
-a field in a box; passwords as '*'
+a field in a box; passwords as '*'; the cursor in the field with the focus
 =================
 */
 static void OnlineMenu_DrawField( void *self ) {
@@ -867,6 +895,9 @@ static void OnlineMenu_DrawField( void *self ) {
 		focus ? onlineAccentColor : onlineDimColor );
 	if ( ( id != FIELD_PASSWORD && id != FIELD_PASSWORD2 ) || onlineMenu.showPassword.checked ) {
 		MField_Draw( &field->field, field->generic.x, field->generic.y, UI_SMALLFONT, focus ? colorWhite : onlineTextColor );
+		if ( focus ) {
+			OnlineMenu_DrawCursor( field );
+		}
 		return;
 	}
 	Q_strncpyz( saved, field->field.buffer, sizeof( saved ) );
@@ -876,6 +907,9 @@ static void OnlineMenu_DrawField( void *self ) {
 	}
 	MField_Draw( &field->field, field->generic.x, field->generic.y, UI_SMALLFONT, focus ? colorWhite : onlineTextColor );
 	Q_strncpyz( field->field.buffer, saved, sizeof( field->field.buffer ) );
+	if ( focus ) {
+		OnlineMenu_DrawCursor( field );
+	}
 }
 
 /*

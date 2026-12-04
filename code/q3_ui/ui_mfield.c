@@ -253,7 +253,10 @@ void MField_CharEvent( mfield_t *edit, int ch ) {
 		return;
 	}
 
-	if ( !trap_Key_GetOverstrikeMode() ) {	
+	// WALKER 04.12.2026: the overstrike flag of the engine means overstrike (as in the
+	// console, cl_keys.c); the menu of id had it the other way round, and the fields of the
+	// menu overwrote the characters after the cursor until Insert was pressed
+	if ( trap_Key_GetOverstrikeMode() ) {
 		if ((edit->cursor == MAX_EDIT_LINE - 1) || (edit->maxchars && edit->cursor >= edit->maxchars))
 			return;
 	} else {

@@ -1323,7 +1323,8 @@ the buttons look like those of the hangar (ui_hangar.c)
 static void AccountMenu_DrawButton( void *self ) {
 	accountButton_t	*button = (accountButton_t *)self;
 	menucommon_s	*item = &button->item.generic;
-	qboolean		focus = ( item->parent->cursor == item->menuPosition );
+	// WALKER 04.12.2026: or the mouse over it while the name field keeps the focus (UI_MouseEvent)
+	qboolean		focus = ( item->parent->cursor == item->menuPosition ) || ( item->flags & QMF_HASMOUSEFOCUS );
 	float			*fill, *color;
 	int				textY = item->y + ( button->item.height - TINYFONT_HEIGHT ) / 2;
 

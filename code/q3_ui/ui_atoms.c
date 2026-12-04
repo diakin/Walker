@@ -868,6 +868,46 @@ void UI_SetActiveMenu( uiMenuCommand_t menu ) {
 UI_KeyEvent
 =================
 */
+/*
+=================
+UI_ItemUnderMouse
+
+WALKER 04.12.2026: the index of the active item under the mouse, -1 - none
+=================
+*/
+static int UI_ItemUnderMouse( void ) {
+	int				i;
+	menucommon_s	*m;
+
+	for ( i = 0; i < uis.activemenu->nitems; i++ ) {
+		m = (menucommon_s *)uis.activemenu->items[i];
+		if ( m->flags & ( QMF_GRAYED | QMF_INACTIVE ) ) {
+			continue;
+		}
+		if ( uis.cursorx >= m->left && uis.cursorx <= m->right && uis.cursory >= m->top && uis.cursory <= m->bottom ) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/*
+=================
+UI_ClearMouseFocus
+
+WALKER 04.12.2026: no item is under the mouse but the given one (-1: none)
+=================
+*/
+static void UI_ClearMouseFocus( int except ) {
+	int		i;
+
+	for ( i = 0; i < uis.activemenu->nitems; i++ ) {
+		if ( i != except ) {
+			((menucommon_s *)uis.activemenu->items[i])->flags &= ~QMF_HASMOUSEFOCUS;
+		}
+	}
+}
+
 void UI_KeyEvent( int key, int down ) {
 	sfxHandle_t		s;
 
@@ -877,6 +917,30 @@ void UI_KeyEvent( int key, int down ) {
 
 	if (!down) {
 		return;
+	}
+
+	// WALKER 04.12.2026: a click takes the focus to the item under the mouse - the mouse
+	// alone does not move it from or to an input field (UI_MouseEvent)
+	if ( key == K_MOUSE1 ) {
+		int		item = UI_ItemUnderMouse();
+
+		if ( item >= 0 && item != uis.activemenu->cursor ) {
+			Menu_SetCursor( uis.activemenu, item );
+		}
+		// a click in an input field puts the text cursor at the clicked character
+		if ( item >= 0 && ((menucommon_s *)uis.activemenu->items[item])->type == MTYPE_FIELD ) {
+			menufield_s	*field = (menufield_s *)uis.activemenu->items[item];
+			int			charWidth = ( field->generic.flags & QMF_SMALLFONT ) ? SMALLCHAR_WIDTH : BIGCHAR_WIDTH;
+			int			length = strlen( field->field.buffer );
+			// MenuField_Draw puts the text one character right of x; the WALKER fields draw it at x
+			int			textX = field->generic.x + ( field->generic.ownerdraw ? 0 : charWidth );
+			int			position = ( uis.cursorx - textX + charWidth / 2 ) / charWidth;
+
+			if ( length + 1 > field->field.widthInChars ) {
+				position += field->field.scroll;
+			}
+			field->field.cursor = position < 0 ? 0 : ( position > length ? length : position );
+		}
 	}
 
 	if (uis.activemenu->key)
@@ -943,6 +1007,16 @@ void UI_MouseEvent( int dx, int dy )
 			continue;
 		}
 
+		// WALKER 04.12.2026: an input field keeps the keyboard while the mouse passes over
+		// other items, and gets it only by a click (UI_KeyEvent); the item under the mouse is
+		// only marked (QMF_HASMOUSEFOCUS, the buttons of the WALKER menus light up)
+		if ( uis.activemenu->cursor != i && uis.activemenu->cursor >= 0 && uis.activemenu->cursor < uis.activemenu->nitems &&
+			( m->type == MTYPE_FIELD || ((menucommon_s*)uis.activemenu->items[uis.activemenu->cursor])->type == MTYPE_FIELD ) ) {
+			UI_ClearMouseFocus( i );
+			m->flags |= QMF_HASMOUSEFOCUS;
+			return;
+		}
+
 		// set focus to item at cursor
 		if (uis.activemenu->cursor != i)
 		{
@@ -959,8 +1033,8 @@ void UI_MouseEvent( int dx, int dy )
 	}  
 
 	if (uis.activemenu->nitems > 0) {
-		// out of any region
-		((menucommon_s*)(uis.activemenu->items[uis.activemenu->cursor]))->flags &= ~QMF_HASMOUSEFOCUS;
+		// out of any region (WALKER: also an item marked while a field kept the focus)
+		UI_ClearMouseFocus( -1 );
 	}
 }
 
