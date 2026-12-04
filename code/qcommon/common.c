@@ -84,6 +84,7 @@ cvar_t	*com_fixedtime;
 cvar_t	*com_dropsim;		// 0.0 to 1.0, simulated packet drops
 cvar_t	*com_journal;
 cvar_t	*com_maxfps;
+cvar_t	*com_maxfpsBackground;		// WALKER 04.12.2026: the frames of a window without the focus
 cvar_t	*com_timedemo;
 cvar_t	*com_sv_running;
 cvar_t	*com_cl_running;
@@ -2510,6 +2511,7 @@ void Com_Init( char *commandLine ) {
 	// init commands and vars
 	//
 	com_maxfps = Cvar_Get ("com_maxfps", "85", CVAR_ARCHIVE);
+	com_maxfpsBackground = Cvar_Get ("com_maxfpsBackground", "30", CVAR_ARCHIVE);
 	com_blood = Cvar_Get ("com_blood", "1", CVAR_ARCHIVE);
 
 	com_developer = Cvar_Get ("developer", "0", CVAR_TEMP );
@@ -2807,6 +2809,11 @@ void Com_Frame( void ) {
 	// we may want to spin here if things are going too fast
 	if ( !com_dedicated->integer && com_maxfps->integer > 0 && !com_timedemo->integer ) {
 		minMsec = 1000 / com_maxfps->integer;
+		// WALKER 04.12.2026: a window in the background (another program, a second copy of the
+		// game) draws fewer frames
+		if ( !Sys_WindowActive() && com_maxfpsBackground->integer > 0 && com_maxfpsBackground->integer < com_maxfps->integer ) {
+			minMsec = 1000 / com_maxfpsBackground->integer;
+		}
 	} else {
 		minMsec = 1;
 	}
@@ -2817,6 +2824,12 @@ void Com_Frame( void ) {
 			lastTime = com_frameTime;		// possible on first frame
 		}
 		msec = com_frameTime - lastTime;
+		// WALKER 04.12.2026: id spun here until the time of the frame came, and a core was busy
+		// all the time (25 % of a 4-core processor, in the menu too); now the rest of the frame is
+		// slept away by 1 ms (timeBeginPeriod 1 in win_main.c), the last millisecond still spins
+		if ( minMsec - msec > 1 ) {
+			Sys_Sleep( 1 );
+		}
 	} while ( msec < minMsec );
 	Cbuf_Execute ();
 

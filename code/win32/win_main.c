@@ -1178,6 +1178,21 @@ int	totalMsec, countMsec;
 
 /*
 ==================
+Sys_Sleep, Sys_WindowActive
+
+WALKER 04.12.2026: for Com_Frame
+==================
+*/
+void Sys_Sleep( int msec ) {
+	Sleep( msec > 0 ? msec : 0 );
+}
+
+qboolean Sys_WindowActive( void ) {
+	return g_wv.activeApp && !g_wv.isMinimized;
+}
+
+/*
+==================
 WinMain
 
 ==================

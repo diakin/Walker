@@ -988,6 +988,9 @@ void	Sys_Print( const char *msg );
 // Sys_Milliseconds should only be used for profiling purposes,
 // any game related timing information should come from event timestamps
 int		Sys_Milliseconds (void);
+// WALKER 04.12.2026: Com_Frame waits for the next frame without keeping a core busy
+void	Sys_Sleep( int msec );
+qboolean	Sys_WindowActive( void );		// the game window has the focus
 
 void	Sys_SnapVector( float *v );
 
