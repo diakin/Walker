@@ -416,6 +416,7 @@ enum {
 #define ID_THIRD			32
 #define ID_REMEMBER			33
 #define ID_BACK				34
+#define ID_SHOWPASSWORD		35		// 04.12.2026: the passwords as typed, not as '*'
 
 #define OPANEL_X			140
 #define OPANEL_Y			40
@@ -441,6 +442,7 @@ typedef struct {
 	onlineButton_t	main;
 	onlineButton_t	second;
 	onlineButton_t	third;
+	onlineButton_t	showPassword;
 	onlineButton_t	remember;
 	onlineButton_t	back;
 
@@ -690,6 +692,9 @@ static void OnlineMenu_Event( void *ptr, int event ) {
 	case ID_REMEMBER:
 		onlineMenu.remember.checked = !onlineMenu.remember.checked;
 		break;
+	case ID_SHOWPASSWORD:
+		onlineMenu.showPassword.checked = !onlineMenu.showPassword.checked;
+		break;
 	case ID_BACK:
 		UI_PopMenu();
 		break;
@@ -760,9 +765,18 @@ static void OnlineMenu_SetMode( int mode ) {
 		buttonsY = ROWS_Y + 70;
 	}
 
-	OnlineMenu_ShowButton( &onlineMenu.remember, mode == MODE_LOGIN ? "REMEMBER ME ON THIS COMPUTER" : NULL, buttonsY );
+	// the modes with a password: SHOW PASSWORD under the fields
+	if ( onlineMenu.fieldRow[FIELD_PASSWORD] >= 0 ) {
+		OnlineMenu_ShowButton( &onlineMenu.showPassword, "SHOW PASSWORD", buttonsY - 6 );
+		buttonsY += 22;
+	} else {
+		OnlineMenu_ShowButton( &onlineMenu.showPassword, NULL, 0 );
+	}
+	OnlineMenu_ShowButton( &onlineMenu.remember, mode == MODE_LOGIN ? "REMEMBER ME ON THIS COMPUTER" : NULL, buttonsY - 6 );
 	if ( mode == MODE_LOGIN ) {
-		buttonsY += 32;
+		buttonsY += 26;
+	} else if ( onlineMenu.fieldRow[FIELD_PASSWORD] >= 0 ) {
+		buttonsY += 6;
 	}
 	switch ( mode ) {
 	case MODE_LOGIN:
@@ -851,7 +865,7 @@ static void OnlineMenu_DrawField( void *self ) {
 		field->generic.bottom - field->generic.top, focus ? onlineAccentColor : onlineBorderColor );
 	UI_DrawString( OPANEL_X + OPANEL_PAD, field->generic.top + 6, onlineFieldLabels[id], UI_LEFT | UI_TINYFONT,
 		focus ? onlineAccentColor : onlineDimColor );
-	if ( id != FIELD_PASSWORD && id != FIELD_PASSWORD2 ) {
+	if ( ( id != FIELD_PASSWORD && id != FIELD_PASSWORD2 ) || onlineMenu.showPassword.checked ) {
 		MField_Draw( &field->field, field->generic.x, field->generic.y, UI_SMALLFONT, focus ? colorWhite : onlineTextColor );
 		return;
 	}
@@ -1010,6 +1024,8 @@ void UI_OnlineMenu( void ) {
 	Q_strncpyz( onlineMenu.fields[FIELD_EMAIL].field.buffer, UI_Cvar_VariableString( "ui_onlineEmail" ),
 		sizeof( onlineMenu.fields[FIELD_EMAIL].field.buffer ) );
 
+	OnlineMenu_InitButton( &onlineMenu.showPassword, ID_SHOWPASSWORD, FIELD_X, 0, FIELD_W, 20 );
+	onlineMenu.showPassword.checkBox = qtrue;
 	OnlineMenu_InitButton( &onlineMenu.remember, ID_REMEMBER, FIELD_X, 0, FIELD_W, 20 );
 	onlineMenu.remember.checkBox = qtrue;
 	onlineMenu.remember.checked = qtrue;

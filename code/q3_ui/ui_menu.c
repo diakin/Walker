@@ -245,7 +245,9 @@ static void Main_MenuDraw( void ) {
 					uiAccount.nick, uiAccount.battles, uiAccount.wins );
 			}
 			if ( uiAccount.lastBattle[0] ) {
-				UI_DrawString( 320, 132, uiAccount.lastBattle, UI_CENTER|UI_SMALLFONT, color_yellow );
+				// 04.12.2026: under the pilot (in the middle it covered SINGLE PLAYER); now only
+				// the words of the account server ("did not answer: a local pilot flies")
+				UI_DrawString( 632, 30, uiAccount.lastBattle, UI_RIGHT|UI_TINYFONT, color_yellow );
 			}
 		} else {
 			Q_strncpyz( s_main.pilotLabel, UI_OnlineBusy() ? "CONNECTING TO THE ACCOUNT SERVER..." : "CHOOSE PILOT",
