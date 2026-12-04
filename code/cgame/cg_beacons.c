@@ -631,6 +631,9 @@ health in percent in entityState generic1 (g_active.c, ClientEndFrame).
 #define HEALTH_BAR_HEIGHT		108		// over the robot's origin
 #define HEALTH_BAR_DISTANCE		6000	// units, 1200 m
 #define HEALTH_BAR_WIDTH		40
+#define NAME_WIDTH				5.5f	// WALKER 04.12.2026: the name over the bars
+#define NAME_HEIGHT				9
+#define NAME_CHARS				20
 #define SET_COLOR( c, r, g, b, a )	( (c)[0] = (r), (c)[1] = (g), (c)[2] = (b), (c)[3] = (a) )
 
 void CG_DrawHealthBars( void ) {
@@ -638,8 +641,9 @@ void CG_DrawHealthBars( void ) {
 	const entityState_t	*state;
 	centity_t		*cent;
 	vec3_t			point, delta;
-	float			forward, across, upward, screenX, screenY, scaleX, scaleY, distance, width;
+	float			forward, across, upward, screenX, screenY, scaleX, scaleY, distance, width, nameY;
 	vec4_t			back = { 0, 0, 0, 0.6f }, fill;
+	char			name[MAX_QPATH];
 	trace_t			trace;
 
 	if ( !cg_drawHealthBars.integer || !cg.snap ) {
@@ -684,10 +688,27 @@ void CG_DrawHealthBars( void ) {
 		CG_FillRect( screenX - width * 0.5f - 1, screenY - 1, width + 2, 6, back );
 		CG_FillRect( screenX - width * 0.5f, screenY, width * Com_Clamp( 0, 100, state->generic1 ) / 100.0f, 4, fill );
 		// WALKER: the shield above the structure (entityState time2, percent)
+		nameY = screenY - NAME_HEIGHT - 3;
 		if ( state->time2 > 0 ) {
 			vec4_t	shieldColor = { 0.45f, 0.85f, 1.0f, 0.95f };
 			CG_FillRect( screenX - width * 0.5f - 1, screenY - 5, width + 2, 4, back );
 			CG_FillRect( screenX - width * 0.5f, screenY - 4, width * Com_Clamp( 0, 100, state->time2 ) / 100.0f, 2, shieldColor );
+			nameY -= 5;
+		}
+		// WALKER 04.12.2026: the pilot's name over the bars, in the colour of the bar, with a shadow
+		Q_strncpyz( name, cgs.clientinfo[state->clientNum].name, sizeof( name ) );
+		Q_CleanStr( name );
+		name[NAME_CHARS] = 0;		// the colour codes are out first, then the length is cut
+		if ( name[0] ) {
+			vec4_t	shadow = { 0, 0, 0, 0.8f }, nameColor;
+			float	nameX = screenX - strlen( name ) * NAME_WIDTH * 0.5f;
+
+			Vector4Copy( fill, nameColor );
+			nameColor[0] = 0.4f + nameColor[0] * 0.6f;	// lighter than the bar: readable on the ground
+			nameColor[1] = 0.4f + nameColor[1] * 0.6f;
+			nameColor[2] = 0.4f + nameColor[2] * 0.6f;
+			CG_DrawThinString( nameX + 1, nameY + 1, name, shadow, NAME_WIDTH, NAME_HEIGHT );
+			CG_DrawThinString( nameX, nameY, name, nameColor, NAME_WIDTH, NAME_HEIGHT );
 		}
 	}
 
