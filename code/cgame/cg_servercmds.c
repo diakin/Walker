@@ -1023,6 +1023,13 @@ static void CG_ServerCommand( void ) {
 	// the screen of the results (ui_battleresult.c): walker_battle "<winner> <my client>
 	// <gametype> <count>", walker_battle0.. one player each "<client> <team> <score>
 	// <damage> <assists> <kills> <beacons> <points> <credits> <experience>"
+	// WALKER 04.12.2026: the robots as the server took them (equal hangars of a local game):
+	// the cards of the robot choice show them (ui_robotchoice.c); empty - the own hangar
+	if ( !strcmp( cmd, "robots" ) ) {
+		trap_Cvar_Set( "walker_battleRobots", CG_Argv( 1 ) );
+		return;
+	}
+
 	if ( !strcmp( cmd, "wstats" ) ) {
 		int		count = 0, argument = 2, field;
 		int		winner = atoi( CG_Argv( 1 ) );

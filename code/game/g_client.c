@@ -794,6 +794,9 @@ void ClientUserinfoChanged( int clientNum ) {
 	// WALKER: robots of the account of a human player; the model is that of the current robot
 	if ( !( ent->r.svFlags & SVF_BOT ) ) {
 		G_RobotParse( client, Info_ValueForKey( userinfo, "walker_robots" ) );
+		if ( client->pers.connected == CON_CONNECTED ) {
+			G_RobotSendList( ent );		// WALKER 04.12.2026: the hangar changed in the battle
+		}
 	}
 	if ( client->pers.numRobots > 0 ) {
 		G_RobotModel( client, model, sizeof( model ) );
@@ -1087,6 +1090,9 @@ void ClientBegin( int clientNum ) {
 		}
 	}
 	G_LogPrintf( "ClientBegin: %i\n", clientNum );
+
+	// WALKER 04.12.2026: the robots as the server took them (equal hangars, ui_robotchoice.c)
+	G_RobotSendList( ent );
 
 	// count current clients and rank for scoreboard
 	CalculateRanks();

@@ -101,7 +101,12 @@ static void RobotChoice_SyncRobots( void ) {
 	char	list[MAX_CVAR_VALUE_STRING];
 	int		index, slot;
 
-	trap_Cvar_VariableStringBuffer( "walker_robots", list, sizeof( list ) );
+	// WALKER 04.12.2026: the squad as the server took it (the equal hangars of a local game,
+	// g_robots.c G_RobotSendList), otherwise the own hangar
+	trap_Cvar_VariableStringBuffer( "walker_battleRobots", list, sizeof( list ) );
+	if ( !list[0] ) {
+		trap_Cvar_VariableStringBuffer( "walker_robots", list, sizeof( list ) );
+	}
 	if ( strcmp( list, choiceInfo.list ) ) {
 		Q_strncpyz( choiceInfo.list, list, sizeof( choiceInfo.list ) );
 		choiceInfo.numRobots = BG_RobotParseList( list, choiceInfo.robots, ROBOT_HANGAR_SIZE );

@@ -38,11 +38,107 @@ G_RobotParse
 robots of a player from his userinfo (BG_RobotParseList)
 =================
 */
+/*
+=================
+G_HangarLevel
+
+WALKER 04.12.2026: the level of everything in the equal hangars of a local game
+(g_hangarMode 1 - the level the host chose, 3 - the highest); 0 - the levels as
+they come
+=================
+*/
+static int G_HangarLevel( void ) {
+	if ( g_hangarMode.integer == HANGAR_OPEN ) {
+		return (int)Com_Clamp( 1, ROBOT_LEVELS, g_hangarLevel.integer );
+	}
+	if ( g_hangarMode.integer == HANGAR_OPEN_MAX ) {
+		return ROBOT_LEVELS;
+	}
+	return 0;
+}
+
+/*
+=================
+G_RobotEqualize
+
+WALKER 04.12.2026: the hangars of a local game are equal for all (g_hangarMode,
+chosen by the host in the menu of the server): in the open modes every player
+brings the robots and weapons he wants, all of the same level; with the host's
+squad all fly the same robots. The server does not take the levels from the
+client then.
+=================
+*/
+static void G_RobotEqualize( battleRobot_t *robots, int count ) {
+	int		index, slot, hangarLevel = G_HangarLevel();
+
+	if ( !hangarLevel ) {
+		return;
+	}
+	for ( index = 0; index < count; index++ ) {
+		battleRobot_t	*robot = &robots[index];
+
+		robot->level = hangarLevel;
+		for ( slot = 0; slot < ROBOT_MAX_SLOTS; slot++ ) {
+			robot->weapons[slot].level = hangarLevel < WEAPON_LEVELS ? hangarLevel : WEAPON_LEVELS;
+		}
+	}
+}
+
 void G_RobotParse( gclient_t *client, const char *list ) {
+	// WALKER 04.12.2026: the host's squad for everybody (the client's own list is not used)
+	if ( g_hangarMode.integer == HANGAR_HOST_SET && g_hangarSet.string[0] ) {
+		list = g_hangarSet.string;
+	}
 	client->pers.numRobots = BG_RobotParseList( list, client->pers.robots, ROBOT_HANGAR_SIZE );
+	G_RobotEqualize( client->pers.robots, client->pers.numRobots );
 	if ( client->pers.robotIndex >= client->pers.numRobots ) {
 		client->pers.robotIndex = 0;
 	}
+}
+
+/*
+=================
+G_RobotSendList
+
+WALKER 04.12.2026: the robots as the server took them go back to the player
+("robots <list>", cgame -> cvar walker_battleRobots), so the cards of the robot
+choice (ui_robotchoice.c) show the squad of the equal hangars and not the
+player's own hangar. Own hangars (g_hangarMode 0) - an empty list: the player's own.
+=================
+*/
+void G_RobotSendList( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	char		list[MAX_STRING_CHARS];
+	int			index, slot;
+
+	if ( !client || ( ent->r.svFlags & SVF_BOT ) ) {
+		return;
+	}
+	list[0] = 0;
+	if ( g_hangarMode.integer != HANGAR_OWN ) {
+		for ( index = 0; index < client->pers.numRobots; index++ ) {
+			battleRobot_t	*robot = &client->pers.robots[index];
+
+			Q_strcat( list, sizeof( list ), va( "%s%s.%i", list[0] ? "," : "", bg_robots[robot->type].id, robot->level ) );
+			if ( robot->paint == ROBOT_PAINT_COLOR ) {
+				char	color[8];
+
+				BG_ColorString( robot->color, color );
+				Q_strcat( list, sizeof( list ), va( "/%s", color ) );
+			} else if ( robot->paint > 0 && robot->paint < ROBOT_PAINTS ) {
+				Q_strcat( list, sizeof( list ), va( "/%s", bg_robotPaints[robot->paint] ) );
+			}
+			for ( slot = 0; slot < bg_robots[robot->type].numSlots; slot++ ) {
+				if ( robot->weapons[slot].type >= 0 ) {
+					Q_strcat( list, sizeof( list ), va( ":%s.%i", bg_robotWeapons[robot->weapons[slot].type].id,
+						robot->weapons[slot].level ) );
+				} else {
+					Q_strcat( list, sizeof( list ), ":-" );
+				}
+			}
+		}
+	}
+	trap_SendServerCommand( ent - g_entities, va( "robots \"%s\"", list ) );
 }
 
 
@@ -85,9 +181,19 @@ static void G_RobotGiveBot( gentity_t *ent ) {
 			break;
 		}
 	}
+	// WALKER 04.12.2026: the bots fly the host's squad too
+	if ( g_hangarMode.integer == HANGAR_HOST_SET && g_hangarSet.string[0] ) {
+		client->pers.numRobots = BG_RobotParseList( g_hangarSet.string, client->pers.robots, ROBOT_HANGAR_SIZE );
+		if ( client->pers.numRobots > 0 ) {
+			return;
+		}
+	}
 	robotLevel = g_botLevel.integer;
 	if ( humanTeam != TEAM_FREE && client->sess.sessionTeam != humanTeam ) {
 		robotLevel++;		// the enemies are a little stronger
+	}
+	if ( G_HangarLevel() ) {
+		robotLevel = G_HangarLevel();	// WALKER 04.12.2026: equal hangars - the same level as the players
 	}
 	if ( robotLevel < 1 ) {
 		robotLevel = 1;

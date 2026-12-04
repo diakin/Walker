@@ -1934,7 +1934,8 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 	memset( cg_items, 0, sizeof(cg_items) );
 
 	cg.clientNum = clientNum;
-	trap_Cvar_Set( "walker_battle", "" );	// WALKER 04.12.2026: no results of the last battle on the screen
+	trap_Cvar_Set( "walker_battle", "" );
+	trap_Cvar_Set( "walker_battleRobots", "" );		// WALKER 04.12.2026: the server sends its list on ClientBegin	// WALKER 04.12.2026: no results of the last battle on the screen
 
 	cgs.processedSnapshotNum = serverMessageNum;
 	cgs.serverCommandSequence = serverCommandSequence;

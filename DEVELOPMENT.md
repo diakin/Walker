@@ -3581,3 +3581,41 @@ again». Выбранный отсек после покупки или прод
 - Видимость та же, что у полосок: до 1200 м, не за стенами (`CG_VisibleFromView`);
   `cg_drawHealthBars 0` убирает и имена.
 - Проверено: бой на wk_site с ботами, имя союзника Cinder видно над полосками.
+
+## 22. Одинаковые ангары в локальной игре (04.12.2026)
+
+### Решение
+- Игра по сети на своём сервере (как в Quake) и игра с ботами: ангары у всех одинаковые, вариант
+  выбирает создатель сервера. Игра через интернет: вход по почте и паролю, свой ангар у каждого
+  (сервер аккаунтов, раздел 18).
+- Локальный пилот в дальнейшем — только ник и статистика игр на этом компьютере; уровни,
+  кредиты и прокачка — только онлайн (этап 2, ещё не сделан: свободный редактор отряда вместо
+  локального ангара, без наград в локальной игре).
+
+### Сервер боя (`g_robots.c`)
+- `g_hangarMode` (SERVERINFO): `HANGAR_OWN` 0 — свой ангар каждого (строка `walker_robots`
+  клиента, как раньше); `HANGAR_OPEN` 1 — роботы и оружие клиента, уровень всего —
+  `g_hangarLevel` (SERVERINFO, 1–12); `HANGAR_HOST_SET` 2 — у всех отряд `g_hangarSet`
+  (формат `walker_robots`), строка клиента не используется; `HANGAR_OPEN_MAX` 3 — роботы и
+  оружие клиента, уровень 12. Константы — `bg_robots.h`.
+- `G_RobotParse` → `G_RobotEqualize`: в режимах 1 и 3 уровень робота и оружия задаёт сервер.
+- Боты (`G_RobotGiveBot`): в режиме 2 — тот же отряд, в 1 и 3 — тот же уровень, без «+1
+  противникам».
+- `G_RobotSendList` (`ClientBegin`, смена userinfo в бою): сервер шлёт игроку `robots "<список>"`
+  — отряд, как он его принял (в режиме 0 — пусто). cgame кладёт его в `walker_battleRobots`
+  (`CG_Init` очищает), `ui_robotchoice.c` берёт карточки оттуда, если не пусто.
+
+### Меню (`ui_startserver.c`)
+- Экран GAME SERVER (и SINGLE PLAYER, и MULTIPLAYER): "Hangars:" и кнопки OPEN / MY SQUAD /
+  ALL MAX (свой рисунок `HangarButton_Draw`), "Robot Level" только для OPEN, строка пояснения.
+  Выбор запоминается (`ui_hangarMode`, `ui_hangarLevel`, CVAR_ARCHIVE; по умолчанию OPEN, 5).
+- `ServerOptions_Start`: `g_hangarMode`, `g_hangarLevel`, для MY SQUAD `g_hangarSet` =
+  `walker_robots` создателя.
+
+### Проверено
+- Экран GAME SERVER: кнопки, уровень и пояснение на месте.
+- Бой на wk_site, пилот Tester (`walker_robots` mech.1, k7.1, mech.1, strizh.1):
+  `g_hangarMode 2`, `g_hangarSet molot.7/desert:taran.7,strizh.7:osa.7` → `walker_battleRobots`
+  тот же, игрок на MOLOT в desert, прочность 185 000 (уровень 7); `g_hangarMode 1`,
+  `g_hangarLevel 9` → роботы игрока, все уровни 9; `g_hangarMode 0` → пусто (свой ангар).
+- Не проверено: двое живых игроков по сети.

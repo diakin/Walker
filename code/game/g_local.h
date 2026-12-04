@@ -633,6 +633,7 @@ float			G_RobotSpeed( gclient_t *client );
 float			G_RobotReach( gclient_t *client );
 int				G_BotPickRobot( gclient_t *client, int lostMask );	// WALKER 03.12.2026: ai_walker.c
 int				G_BattleScore( gclient_t *client );					// WALKER 04.12.2026: g_robots.c
+void			G_RobotSendList( gentity_t *ent );					// WALKER 04.12.2026: g_robots.c
 void			G_ChatFilter( char *text );							// WALKER 03.12.2026: g_chatfilter.c
 void			G_RobotFire( gentity_t *ent, int msec );
 void			G_RobotBalanceChanged( void );
@@ -810,6 +811,9 @@ extern	vmCvar_t	g_beaconDrain;
 extern	vmCvar_t	g_robots;
 extern	vmCvar_t	g_robotChoice;
 extern	vmCvar_t	g_botLevel;
+extern	vmCvar_t	g_hangarMode;
+extern	vmCvar_t	g_hangarLevel;
+extern	vmCvar_t	g_hangarSet;
 extern	vmCvar_t	g_botRobots;
 extern	vmCvar_t	g_botChat;
 extern	vmCvar_t	g_botTactics;

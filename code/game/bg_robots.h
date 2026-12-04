@@ -245,6 +245,13 @@ typedef struct {
 // the renderer tints it by the entity's shaderRGBA, bake_walker.py); red and blue removed
 #define ROBOT_PAINTS		4
 #define ROBOT_PAINT_COLOR	1
+
+// WALKER 04.12.2026: the hangars of a battle (g_hangarMode): own - every player brings his own
+// (the online battles), the others are the equal hangars of a local game chosen by the host
+#define HANGAR_OWN			0
+#define HANGAR_OPEN			1		// any robots and weapons, all of the level g_hangarLevel
+#define HANGAR_HOST_SET		2		// all fly the host's squad g_hangarSet
+#define HANGAR_OPEN_MAX		3		// any robots and weapons, all of the highest level
 extern const char	*bg_robotPaints[ROBOT_PAINTS];			// skin names
 extern const char	*bg_robotPaintTitles[ROBOT_PAINTS];		// for the hangar
 int		BG_RobotPaintByName( const char *name );			// 0 for an unknown one

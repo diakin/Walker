@@ -630,6 +630,8 @@ SERVER OPTIONS MENU *****
 #define ID_DEDICATED			22
 #define ID_GO					23
 #define ID_BACK					24
+#define ID_HANGAR_MODE			25		// WALKER 04.12.2026: 25, 26, 27 - the three buttons of the hangars
+#define ID_HANGAR_LEVEL			28
 
 #define PLAYER_SLOTS			12
 
@@ -659,6 +661,12 @@ typedef struct {
 	menubitmap_s		go;
 	menubitmap_s		next;
 	menubitmap_s		back;
+
+	// WALKER 04.12.2026: the equal hangars of a local game (g_hangarMode, g_robots.c)
+	menutext_s			hangarButton[3];
+	menulist_s			hangarLevel;
+	menutext_s			hangarInfo;
+	int					hangarMode;		// HANGAR_OPEN, HANGAR_HOST_SET, HANGAR_OPEN_MAX
 
 	qboolean			multiplayer;
 	int					gametype;
@@ -691,6 +699,15 @@ static const char *playerType_list[] = {
 static const char *playerTeam_list[] = {
 	"Blue",
 	"Red",
+	0
+};
+
+// WALKER 04.12.2026: the buttons of the hangars and the modes they choose
+static const char *hangarButton_names[] = { "OPEN", "MY SQUAD", "ALL MAX" };
+static const int hangarButton_modes[] = { HANGAR_OPEN, HANGAR_HOST_SET, HANGAR_OPEN_MAX };
+
+static const char *hangarLevel_list[] = {
+	"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
 	0
 };
 
@@ -823,6 +840,14 @@ static void ServerOptions_Start( void ) {
 	trap_Cvar_Set("sv_hostname", s_serveroptions.hostname.field.buffer );
 	
 	trap_Cvar_SetValue( "sv_punkbuster", s_serveroptions.punkbuster.curvalue );
+
+	// WALKER 04.12.2026: the hangars are equal for all players and bots (g_robots.c); the host's
+	// squad - the robots he takes into a battle now (walker_robots of his pilot)
+	trap_Cvar_SetValue( "g_hangarMode", s_serveroptions.hangarMode );
+	trap_Cvar_SetValue( "g_hangarLevel", s_serveroptions.hangarLevel.curvalue + 1 );
+	trap_Cvar_Set( "g_hangarSet", s_serveroptions.hangarMode == HANGAR_HOST_SET ? UI_Cvar_VariableString( "walker_robots" ) : "" );
+	trap_Cvar_SetValue( "ui_hangarMode", s_serveroptions.hangarMode );
+	trap_Cvar_SetValue( "ui_hangarLevel", s_serveroptions.hangarLevel.curvalue + 1 );
 
 	// the wait commands will allow the dedicated to take effect
 	trap_Cmd_ExecuteText( EXEC_APPEND, va( "wait ; wait ; map %s\n", s_startserver.maplist[s_startserver.currentmap] ) );
@@ -965,6 +990,76 @@ static void ServerOptions_SetPlayerItems( void ) {
 ServerOptions_Event
 =================
 */
+/*
+=================
+ServerOptions_SetHangarItems
+
+WALKER 04.12.2026: the level of the robots only for OPEN
+=================
+*/
+static void ServerOptions_SetHangarItems( void ) {
+	if ( s_serveroptions.hangarMode == HANGAR_OPEN ) {
+		s_serveroptions.hangarLevel.generic.flags &= ~( QMF_HIDDEN | QMF_INACTIVE );
+	} else {
+		s_serveroptions.hangarLevel.generic.flags |= QMF_HIDDEN | QMF_INACTIVE;
+	}
+}
+
+/*
+=================
+HangarButton_Draw
+
+WALKER 04.12.2026: a button of the hangars: the chosen one is filled
+=================
+*/
+#define HANGAR_BUTTON_WIDTH		92
+#define HANGAR_BUTTON_HEIGHT	18
+
+static void HangarButton_Draw( void *item ) {
+	menutext_s	*button = (menutext_s *)item;
+	int			index = button->generic.id - ID_HANGAR_MODE;
+	qboolean	focus = ( button->generic.parent->cursor == button->generic.menuPosition );
+	qboolean	chosen = ( hangarButton_modes[index] == s_serveroptions.hangarMode );
+	vec4_t		fill = { 0.45f, 0.22f, 0.04f, 0.9f }, frame = { 1.0f, 0.55f, 0.1f, 1.0f };
+	vec4_t		dark = { 0.05f, 0.07f, 0.09f, 0.8f }, gray = { 0.45f, 0.5f, 0.55f, 1.0f };
+	int			x = button->generic.x, y = button->generic.y;
+
+	UI_FillRect( x, y, HANGAR_BUTTON_WIDTH, HANGAR_BUTTON_HEIGHT, chosen ? fill : dark );
+	UI_DrawRect( x, y, HANGAR_BUTTON_WIDTH, HANGAR_BUTTON_HEIGHT, chosen || focus ? frame : gray );
+	UI_DrawString( x + HANGAR_BUTTON_WIDTH / 2, y + 1, hangarButton_names[index],
+		UI_CENTER | UI_SMALLFONT | ( focus ? UI_PULSE : 0 ), chosen || focus ? color_white : text_color_normal );
+}
+
+/*
+=================
+HangarInfo_Draw
+
+WALKER 04.12.2026: what the chosen hangars mean
+=================
+*/
+static void HangarInfo_Draw( void *item ) {
+	menutext_s	*info = (menutext_s *)item;
+	const char	*text;
+	char		squad[MAX_CVAR_VALUE_STRING];
+	battleRobot_t	robots[ROBOT_HANGAR_SIZE];
+
+	UI_DrawString( s_serveroptions.hangarButton[0].generic.x - 6, s_serveroptions.hangarButton[0].generic.y + 1, "Hangars:",
+		UI_RIGHT | UI_SMALLFONT, text_color_normal );
+	switch ( s_serveroptions.hangarMode ) {
+	case HANGAR_HOST_SET:
+		trap_Cvar_VariableStringBuffer( "walker_robots", squad, sizeof( squad ) );
+		text = va( "all players and bots fly your squad: %i robots", BG_RobotParseList( squad, robots, ROBOT_HANGAR_SIZE ) );
+		break;
+	case HANGAR_OPEN_MAX:
+		text = va( "each pilot picks his robots, all of level %i", ROBOT_LEVELS );
+		break;
+	default:
+		text = va( "each pilot picks his robots, all of level %i", s_serveroptions.hangarLevel.curvalue + 1 );
+		break;
+	}
+	UI_DrawString( 320, info->generic.y, text, UI_CENTER | UI_TINYFONT, color_white );
+}
+
 static void ServerOptions_Event( void* ptr, int event ) {
 	switch( ((menucommon_s*)ptr)->id ) {
 	
@@ -981,6 +1076,16 @@ static void ServerOptions_Event( void* ptr, int event ) {
 	case ID_MAXCLIENTS:
 	case ID_DEDICATED:
 		ServerOptions_SetPlayerItems();
+		break;
+
+	case ID_HANGAR_MODE:
+	case ID_HANGAR_MODE + 1:
+	case ID_HANGAR_MODE + 2:
+		if( event != QM_ACTIVATED ) {
+			break;
+		}
+		s_serveroptions.hangarMode = hangarButton_modes[((menucommon_s*)ptr)->id - ID_HANGAR_MODE];
+		ServerOptions_SetHangarItems();
 		break;
 	case ID_GO:
 		if( event != QM_ACTIVATED ) {
@@ -1402,6 +1507,47 @@ static void ServerOptions_MenuInit( qboolean multiplayer ) {
 	s_serveroptions.punkbuster.generic.y				= y;
 	s_serveroptions.punkbuster.itemnames				= punkbuster_items;
 	
+	// WALKER 04.12.2026: the hangars, the same for all players (g_hangarMode): three buttons,
+	// the level for OPEN, a line what they mean
+	s_serveroptions.hangarMode = (int)trap_Cvar_VariableValue( "ui_hangarMode" );
+	if ( s_serveroptions.hangarMode != HANGAR_HOST_SET && s_serveroptions.hangarMode != HANGAR_OPEN_MAX ) {
+		s_serveroptions.hangarMode = HANGAR_OPEN;
+	}
+	for ( n = 0; n < 3; n++ ) {
+		menutext_s	*button = &s_serveroptions.hangarButton[n];
+
+		button->generic.type		= MTYPE_TEXT;
+		button->generic.flags		= QMF_SMALLFONT;
+		button->generic.id			= ID_HANGAR_MODE + n;
+		button->generic.callback	= ServerOptions_Event;
+		button->generic.ownerdraw	= HangarButton_Draw;
+		button->generic.x			= 352 + n * ( HANGAR_BUTTON_WIDTH + 4 );
+		button->generic.y			= 364;
+		button->generic.left		= button->generic.x;
+		button->generic.top			= button->generic.y;
+		button->generic.right		= button->generic.x + HANGAR_BUTTON_WIDTH;
+		button->generic.bottom		= button->generic.y + HANGAR_BUTTON_HEIGHT;
+		button->string				= (char *)hangarButton_names[n];
+		button->color				= color_orange;
+		button->style				= UI_SMALLFONT;
+	}
+	s_serveroptions.hangarLevel.generic.type		= MTYPE_SPINCONTROL;
+	s_serveroptions.hangarLevel.generic.flags		= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
+	s_serveroptions.hangarLevel.generic.id			= ID_HANGAR_LEVEL;
+	s_serveroptions.hangarLevel.generic.x			= OPTIONS_X;
+	s_serveroptions.hangarLevel.generic.y			= 386;
+	s_serveroptions.hangarLevel.generic.name		= "Robot Level:";
+	s_serveroptions.hangarLevel.itemnames			= hangarLevel_list;
+	s_serveroptions.hangarLevel.curvalue			= (int)Com_Clamp( 1, ROBOT_LEVELS, trap_Cvar_VariableValue( "ui_hangarLevel" ) ) - 1;
+
+	s_serveroptions.hangarInfo.generic.type			= MTYPE_TEXT;
+	s_serveroptions.hangarInfo.generic.flags		= QMF_INACTIVE;
+	s_serveroptions.hangarInfo.generic.x			= 352;
+	s_serveroptions.hangarInfo.generic.y			= 404;
+	s_serveroptions.hangarInfo.generic.ownerdraw	= HangarInfo_Draw;
+	s_serveroptions.hangarInfo.string				= "";
+	ServerOptions_SetHangarItems();
+
 	y = 80;
 	s_serveroptions.botSkill.generic.type			= MTYPE_SPINCONTROL;
 	s_serveroptions.botSkill.generic.flags			= QMF_PULSEIFFOCUS|QMF_SMALLFONT;
@@ -1517,6 +1663,15 @@ static void ServerOptions_MenuInit( qboolean multiplayer ) {
 	}
 	if( s_serveroptions.multiplayer ) {
 		Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.hostname );
+	}
+
+	Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.hangarButton[0] );
+	Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.hangarButton[1] );
+	Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.hangarButton[2] );
+	Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.hangarLevel );
+	Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.hangarInfo );
+	for ( n = 0; n < 3; n++ ) {
+		s_serveroptions.hangarButton[n].generic.flags &= ~QMF_INACTIVE;	// Text_Init made them inactive
 	}
 
 	Menu_AddItem( &s_serveroptions.menu, &s_serveroptions.back );

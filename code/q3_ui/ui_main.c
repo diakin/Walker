@@ -224,6 +224,8 @@ static cvarTable_t		cvarTable[] = {
 	{ NULL, "ui_hangarNoWeapons", "0", CVAR_ARCHIVE },	// WALKER 30.11.2026: the hangar robot drawn without weapons
 	{ NULL, "ui_shopFree", "1", 0 },					// WALKER 30.11.2026: robots of the shop for free (for now)
 	{ NULL, "walker_robots", "", CVAR_USERINFO },		// WALKER: robots of the account the player takes into a battle
+	{ NULL, "ui_hangarMode", "1", CVAR_ARCHIVE },		// WALKER 04.12.2026: the hangars of the created server (HANGAR_OPEN...)
+	{ NULL, "ui_hangarLevel", "5", CVAR_ARCHIVE },		// WALKER 04.12.2026: their level with HANGAR_OPEN
 	{ NULL, "walker_level", "1", CVAR_USERINFO },		// WALKER: level of the pilot
 	{ NULL, "walker_reward", "", 0 },					// WALKER: reward of the last battle (cgame -> ui)
 	// WALKER 03.12.2026 (stage 5): the account server (walker/server, ui_online.c)

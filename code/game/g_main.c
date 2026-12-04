@@ -58,6 +58,9 @@ vmCvar_t	g_beaconDrain;		// points per second per beacon of difference
 vmCvar_t	g_robots;			// robots in each player's hangar
 vmCvar_t	g_robotChoice;		// WALKER: choice of the robot before a drop (0 - by turns, for tests)
 vmCvar_t	g_botLevel;			// WALKER: level of the robots of the bots (the ui sets it from the account)
+vmCvar_t	g_hangarMode;		// WALKER 04.12.2026: 0 own hangars, 1 open (g_hangarLevel), 2 the host's squad, 3 open max
+vmCvar_t	g_hangarLevel;		// WALKER 04.12.2026: the level of all robots and weapons in g_hangarMode 1
+vmCvar_t	g_hangarSet;		// WALKER 04.12.2026: the squad of all players in g_hangarMode 2 (walker_robots format)
 vmCvar_t	g_botRobots;		// WALKER: robots of each bot
 vmCvar_t	g_botChat;			// WALKER 03.12.2026: short team messages of the bots (ai_walker.c)
 vmCvar_t	g_botTactics;		// WALKER 03.12.2026: 0 off, 1 both teams, 2 red only, 3 blue only
@@ -166,6 +169,9 @@ static cvarTable_t		gameCvarTable[] = {
 	{ &g_robots, "g_robots", "5", CVAR_SERVERINFO, 0, qfalse },
 	{ &g_robotChoice, "g_robotChoice", "1", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_botLevel, "g_botLevel", "1", 0, 0, qfalse },
+	{ &g_hangarMode, "g_hangarMode", "0", CVAR_SERVERINFO, 0, qfalse },
+	{ &g_hangarLevel, "g_hangarLevel", "5", CVAR_SERVERINFO, 0, qfalse },
+	{ &g_hangarSet, "g_hangarSet", "", 0, 0, qfalse },
 	{ &g_botRobots, "g_botRobots", "1", 0, 0, qfalse },
 	{ &g_botChat, "g_botChat", "1", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_botTactics, "g_botTactics", "1", 0, 0, qfalse },
