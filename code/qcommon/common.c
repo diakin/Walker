@@ -36,7 +36,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #endif
 
 int demo_protocols[] =
-{ 66, 67, 68, 0 };
+{ PROTOCOL_VERSION, 68, 0 };		// WALKER: 68 - the demos of WALKER before 04.12.2026
 
 #define MAX_NUM_ARGVS	50
 

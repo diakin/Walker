@@ -29,6 +29,7 @@ cvar_t	*cl_debugMove;
 
 cvar_t	*cl_noprint;
 cvar_t	*cl_motd;
+cvar_t	*cl_master;		// WALKER 04.12.2026: the master of WALKER servers (the account server)
 
 cvar_t	*rcon_client_password;
 cvar_t	*rconAddress;
@@ -815,7 +816,8 @@ CL_RequestMotd
 void CL_RequestMotd( void ) {
 	char		info[MAX_INFO_STRING];
 
-	if ( !cl_motd->integer ) {
+	// WALKER 04.12.2026: the message of the day of id Software (update.quake3arena.com) is not asked
+	if ( 1 ) {
 		return;
 	}
 	Com_Printf( "Resolving %s\n", UPDATE_SERVER_NAME );
@@ -1516,9 +1518,7 @@ void CL_CheckForResend( void ) {
 	switch ( cls.state ) {
 	case CA_CONNECTING:
 		// requesting a challenge
-		if ( !Sys_IsLANAddress( clc.serverAddress ) ) {
-			CL_RequestAuthorization();
-		}
+		// WALKER 04.12.2026: no CD key to the authorize server of id Software (CL_RequestAuthorization)
 		NET_OutOfBandPrint(NS_CLIENT, clc.serverAddress, "getchallenge");
 		break;
 		
@@ -2281,6 +2281,7 @@ void CL_Init( void ) {
 	//
 	cl_noprint = Cvar_Get( "cl_noprint", "0", 0 );
 	cl_motd = Cvar_Get ("cl_motd", "1", 0);
+	cl_master = Cvar_Get ("cl_master", MASTER_SERVER_NAME, CVAR_ARCHIVE);
 
 	cl_timeout = Cvar_Get ("cl_timeout", "200", 0);
 
@@ -2528,6 +2529,11 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 	prot = atoi( Info_ValueForKey( infoString, "protocol" ) );
 	if ( prot != PROTOCOL_VERSION ) {
 		Com_DPrintf( "Different protocol info packet: %s\n", infoString );
+		return;
+	}
+	// WALKER 04.12.2026: and the servers of other games with the same protocol number
+	if ( Q_stricmp( Info_ValueForKey( infoString, "gamename" ), GAMENAME_FOR_MASTER ) ) {
+		Com_DPrintf( "Not a WALKER server: %s\n", infoString );
 		return;
 	}
 
@@ -2877,18 +2883,24 @@ void CL_GlobalServers_f( void ) {
 	// reset the list, waiting for response
 	// -1 is used to distinguish a "no response"
 
+	// WALKER 04.12.2026: the master of cl_master ("host" or "host:port", 27950 by default)
+	// instead of master.quake3arena.com
+	if ( !NET_StringToAdr( cl_master->string, &to ) ) {
+		Com_Printf( "Couldn't resolve the master %s (cl_master)\n", cl_master->string );
+		return;
+	}
 	if( cls.masterNum == 1 ) {
-		NET_StringToAdr( MASTER_SERVER_NAME, &to );
 		cls.nummplayerservers = -1;
 		cls.pingUpdateSource = AS_MPLAYER;
 	}
 	else {
-		NET_StringToAdr( MASTER_SERVER_NAME, &to );
 		cls.numglobalservers = -1;
 		cls.pingUpdateSource = AS_GLOBAL;
 	}
 	to.type = NA_IP;
-	to.port = BigShort(PORT_MASTER);
+	if ( !strchr( cl_master->string, ':' ) ) {
+		to.port = BigShort(PORT_MASTER);
+	}
 
 	sprintf( command, "getservers %s", Cmd_Argv(2) );
 

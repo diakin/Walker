@@ -82,7 +82,9 @@ void SV_GetChallenge( netadr_t from ) {
 	}
 
 	// if they are on a lan address, send the challengeResponse immediately
-	if ( Sys_IsLANAddress( from ) ) {
+	// WALKER 04.12.2026: to everybody - WALKER has no CD keys, and the authorize server of id
+	// Software (authorize.quake3arena.com) is not asked
+	if ( 1 ) {
 		challenge->pingTime = svs.time;
 		NET_OutOfBandPrint( NS_SERVER, from, "challengeResponse %i", challenge->challenge );
 		return;

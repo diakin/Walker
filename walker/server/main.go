@@ -25,7 +25,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.4.1 (stage 5)"
+const serverVersion = "0.5 (master)"
 
 type serverState struct {
 	settings *Settings
@@ -104,6 +104,15 @@ func main() {
 	}
 	hangar := &hangarService{auth: auth, catalog: catalog, shopFree: settings.Number("shop_free", 1) != 0}
 	hangar.register(mux)
+	// the master of WALKER servers (04.12.2026, master.go)
+	if listen := settings.Text("master_listen", "127.0.0.1:27950"); listen != "" && listen != "off" {
+		master, err := startMaster(listen)
+		if err != nil {
+			log.Printf("master of WALKER servers on udp %s: %v - the list of servers does not work", listen, err)
+		} else {
+			mux.HandleFunc("/servers", master.handleServers)
+		}
+	}
 	log.Printf("catalog: %d robots, %d weapons; shop_free %v", len(catalog.Robots), len(catalog.Weapons), hangar.shopFree)
 	if auth.logCodes {
 		log.Printf("mail_log_codes 1: the codes of the letters also go to the log (testing only)")

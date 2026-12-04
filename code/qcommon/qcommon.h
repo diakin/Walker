@@ -220,17 +220,24 @@ PROTOCOL
 ==============================================================
 */
 
-#define	PROTOCOL_VERSION	68
+// WALKER 04.12.2026: a protocol of its own (Quake III 1.32 - 68): the masters list WALKER
+// servers only by it, the browser of the game ignores the servers of other games, the
+// servers refuse their clients. Two digits: the demo code expects them (.dm_87)
+#define	PROTOCOL_VERSION	87
 // 1.31 - 67
+// WALKER: the name in the infoResponse of a server and in the heartbeat to a master
+#define	GAMENAME_FOR_MASTER	"WALKER"
 
 // maintain a list of compatible protocols for demo playing
 // NOTE: that stuff only works with two digits protocols
 extern int demo_protocols[];
 
-#define	UPDATE_SERVER_NAME	"update.quake3arena.com"
+#define	UPDATE_SERVER_NAME	"update.quake3arena.com"	// WALKER: not asked (CL_RequestMotd)
 // override on command line, config files etc.
+// WALKER 04.12.2026: the master of WALKER servers is the account server (walker/server,
+// UDP 27950); the default is this computer, cvars sv_master1 (server) and cl_master (client)
 #ifndef MASTER_SERVER_NAME
-#define MASTER_SERVER_NAME	"master.quake3arena.com"
+#define MASTER_SERVER_NAME	"127.0.0.1"
 #endif
 #ifndef AUTHORIZE_SERVER_NAME
 #define	AUTHORIZE_SERVER_NAME	"authorize.quake3arena.com"

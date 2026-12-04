@@ -49,6 +49,11 @@ dev_page 1
 # 1 - robots of the shop cost nothing (as ui_shopFree 1 of the game now); 0 - the
 # prices of the catalog. Weapons always cost their price
 shop_free 1
+
+# the master of WALKER servers (UDP; the game: cl_master, a server: sv_master1); off - none.
+# 127.0.0.1:27950 - for servers and players of this computer; 0.0.0.0:27950 - for all
+# (open UDP 27950 in the firewall)
+master_listen 127.0.0.1:27950
 `
 
 // installerKeys: the settings the installer passes in the environment

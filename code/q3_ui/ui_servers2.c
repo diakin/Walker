@@ -146,7 +146,8 @@ static char* netnames[] = {
 	NULL
 };
 
-static char quake3worldMessage[] = "Visit www.quake3world.com - News, Community, Events, Files";
+// WALKER 04.12.2026: instead of the advertisement of quake3world.com
+static char quake3worldMessage[] = "WALKER servers only - the list of the master cl_master";
 
 const char* punkbuster_items[] = {
 	"Disabled",
