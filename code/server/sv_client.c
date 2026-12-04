@@ -229,6 +229,54 @@ A "connect" OOB command has been received
 				"and Enabled in order to join this server. An updated game patch can be downloaded from " \
 				"www.idsoftware.com"
 
+/*
+==================
+SV_BotToMakeRoom
+
+WALKER: the bot that leaves when a human connects to a server without a free
+slot. A spectating bot goes first, then a bot of the side with the most
+players (team modes), else the bot in the highest slot. NULL - no bots.
+==================
+*/
+static client_t *SV_BotToMakeRoom( int startIndex ) {
+	int			teamPlayers[TEAM_NUM_TEAMS];
+	int			index, team, bestTeam;
+	client_t	*client, *chosen;
+
+	memset( teamPlayers, 0, sizeof( teamPlayers ) );
+	for ( index = 0; index < sv_maxclients->integer; index++ ) {
+		if ( svs.clients[index].state < CS_CONNECTED || !sv.configstrings[CS_PLAYERS + index] ) {
+			continue;
+		}
+		team = atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + index], "t" ) );
+		if ( team >= 0 && team < TEAM_NUM_TEAMS ) {
+			teamPlayers[team]++;
+		}
+	}
+
+	chosen = NULL;
+	bestTeam = -1;
+	for ( index = startIndex; index < sv_maxclients->integer; index++ ) {
+		client = &svs.clients[index];
+		if ( client->state < CS_CONNECTED || client->netchan.remoteAddress.type != NA_BOT ) {
+			continue;
+		}
+		team = sv.configstrings[CS_PLAYERS + index] ?
+			atoi( Info_ValueForKey( sv.configstrings[CS_PLAYERS + index], "t" ) ) : TEAM_FREE;
+		if ( team < 0 || team >= TEAM_NUM_TEAMS ) {
+			team = TEAM_FREE;
+		}
+		if ( team == TEAM_SPECTATOR ) {
+			return client;
+		}
+		if ( !chosen || teamPlayers[team] >= teamPlayers[bestTeam] ) {
+			chosen = client;
+			bestTeam = team;
+		}
+	}
+	return chosen;
+}
+
 void SV_DirectConnect( netadr_t from ) {
 	char		userinfo[MAX_INFO_STRING];
 	int			i;
@@ -372,23 +420,15 @@ void SV_DirectConnect( netadr_t from ) {
 	}
 
 	if ( !newcl ) {
-		if ( NET_IsLocalAddress( from ) ) {
-			count = 0;
-			for ( i = startIndex; i < sv_maxclients->integer ; i++ ) {
-				cl = &svs.clients[i];
-				if (cl->netchan.remoteAddress.type == NA_BOT) {
-					count++;
-				}
-			}
-			// if they're all bots
-			if (count >= sv_maxclients->integer - startIndex) {
-				SV_DropClient(&svs.clients[sv_maxclients->integer - 1], "only bots on server");
-				newcl = &svs.clients[sv_maxclients->integer - 1];
-			}
-			else {
-				Com_Error( ERR_FATAL, "server is full on local connect\n" );
-				return;
-			}
+		// WALKER: bots only keep the places warm - a human who finds every
+		// slot taken gets the place of a bot, from any address
+		newcl = SV_BotToMakeRoom( startIndex );
+		if ( newcl ) {
+			SV_DropClient( newcl, "left to make room for a player" );
+		}
+		else if ( NET_IsLocalAddress( from ) ) {
+			Com_Error( ERR_FATAL, "server is full on local connect\n" );
+			return;
 		}
 		else {
 			NET_OutOfBandPrint( NS_SERVER, from, "print\nServer is full.\n" );
