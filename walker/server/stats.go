@@ -21,11 +21,11 @@ import (
 
 const (
 	statsSampleEvery = 10 * time.Second
-	statsPollEvery   = 5 * time.Second
+	statsPollEvery   = 20 * time.Second
 	statsKeepSamples = 24 * 60 * 6 // 24 hours of samples
 	onlineWindow     = 5 * time.Minute
-	visitGap         = 30 * time.Second // a player away longer: the next time is a new visit
-	gameSilentAfter  = 15 * time.Second // a battle server without an answer: offline
+	visitGap         = 60 * time.Second // a player away longer: the next time is a new visit
+	gameSilentAfter  = 50 * time.Second // a battle server without an answer (2 polls missed): offline
 )
 
 // statsSample: one sample; the rates are bytes per second

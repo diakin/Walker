@@ -5,7 +5,7 @@
   - the top: the account server (walker-server.exe) and the battle servers (Walker.exe
     +set dedicated 2) - their state, start and stop;
   - the bottom: the page of the statistics of the account server (/panel) in TIpHtmlPanel,
-    the HTML component of Lazarus; reloaded every 5 seconds.
+    the HTML component of Lazarus; reloaded every 20 seconds.
 
   The settings of the panel: walker-panel.cfg next to the program
     game_folder C:\Games\Walker            the folder of Walker.exe
@@ -91,8 +91,9 @@ type
     Splitter: TSplitter;
     Html: TIpHtmlPanel;
     Provider: TPanelProvider;
-    StateTimer, PageTimer: TTimer;
-    PageScroll: Integer;
+    StateTimer, PageTimer, ScrollTimer: TTimer;
+    PageScroll: Integer;         // the scroll position to restore after a reload
+    ScrollTries: Integer;        // attempts left (the layout of the new page may not be ready)
     PageURL: string;             // of the page shown (a link of the page changes the period)
     PageLoaded: Boolean;         // a page of the server is shown (not the offline text)
 
@@ -127,6 +128,7 @@ type
     procedure GameFolderClick(Sender: TObject);
     procedure StateTimerTick(Sender: TObject);
     procedure PageTimerTick(Sender: TObject);
+    procedure ScrollTimerTick(Sender: TObject);
     procedure HtmlDocumentOpen(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
   public
@@ -457,8 +459,12 @@ begin
   StateTimer.Interval := 1000;
   StateTimer.OnTimer := @StateTimerTick;
   PageTimer := TTimer.Create(Self);
-  PageTimer.Interval := 5000;
+  PageTimer.Interval := 20000;
   PageTimer.OnTimer := @PageTimerTick;
+  ScrollTimer := TTimer.Create(Self);
+  ScrollTimer.Enabled := False;
+  ScrollTimer.Interval := 40;
+  ScrollTimer.OnTimer := @ScrollTimerTick;
 end;
 
 { the settings }
@@ -662,9 +668,28 @@ begin
       PageURL := Html.CurURL;
       PageLoaded := True;
     end;
+    // OpenURL builds a new frame scrolled to the top; its scroll range appears only after the
+    // layout, so the position is set again a little later (ScrollTimerTick)
     if PageLoaded and (PageScroll > 0) then
+    begin
       Html.VScrollPos := PageScroll;
+      ScrollTries := 10;
+      ScrollTimer.Enabled := True;
+    end;
   except
+  end;
+end;
+
+procedure TPanelForm.ScrollTimerTick(Sender: TObject);
+begin
+  try
+    Dec(ScrollTries);
+    if PageLoaded and (Html.VScrollPos <> PageScroll) then
+      Html.VScrollPos := PageScroll;
+    if (ScrollTries <= 0) or not PageLoaded or (Html.VScrollPos = PageScroll) then
+      ScrollTimer.Enabled := False;
+  except
+    ScrollTimer.Enabled := False;
   end;
 end;
 

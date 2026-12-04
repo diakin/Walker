@@ -26,7 +26,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.6.3 (panel)"
+const serverVersion = "0.6.4 (panel)"
 
 type serverState struct {
 	settings *Settings
