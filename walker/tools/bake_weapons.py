@@ -64,7 +64,7 @@ AO_DISTANCE = 3.0 * SCALE   # единицы Quake
 RAY_OFFSET = 0.02 * SCALE
 
 # цвета материалов - те же, что у make_robots.py (WEAPON_MATERIALS)
-MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
+MATERIAL_COLORS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'bore': (30, 30, 32), 'barrel': (58, 60, 64), 'paint': (104, 110, 96), 'accent': (214, 168, 48),
                    'glow_cyan': (130, 235, 255), 'glow_red': (255, 70, 40), 'brass': (176, 128, 64),
                    # 01.12.2026: яркие орудия (SHMEL, ISKRA, KOPYO по образцу Pinata и Tulumbas):
                    # светлая крашеная сталь, красная краска, тёмная рама, жёлто-чёрная полоса,
@@ -107,6 +107,7 @@ REFLECTION = {'gunmetal': 0.22, 'dark': 0.16, 'brass': 0.2, 'barrel': 0.2, 'lens
               'chrome': 0.7, 'steel_bare': 0.25, 'headlight': 0.4, 'tail_red': 0.15, 'lamp_amber': 0.15,
               'machine_yellow': 0.05, 'machine_orange': 0.05, 'paint_white': 0.05,
               'bronze': 0.52}   # 03.12.2026: было 0,14 - металличность в шейдере 0,25, статуя выглядела матовой; 0,52 -> 0,95
+BORE_COLOR = np.array([34.0, 33.0, 32.0])      # канал ствола у самого среза (05.12.2026)
 # стволы (материал 'barrel', 30.11.2026): блик от взгляда, как у штока (rod_shader.py), но слабее -
 # ствол не полирован: края темнее (минимум, степень), мягкий блеск и узкий блик (уровень, степень)
 BARREL_EDGE = (0.45, 1.4)
@@ -269,6 +270,8 @@ def material_class(name):
         return 'glow'
     if name == 'barrel':
         return 'barrel'         # свой шейдер с бликом от взгляда, не в общем проходе
+    if name == 'bore':
+        return 'bore'           # 05.12.2026: канал ствола - без освещения, не в общем проходе
     return 'paint' if name in PAINTED else 'metal'
 
 
@@ -540,6 +543,13 @@ class Weapon:
         color *= (floor + (1 - floor) * self.sample_ao)[:, None]
         # свечение - без износа и тени
         color = np.where(glowing[:, None], base, color)
+        # 05.12.2026: канал ствола - не освещается (шейдер rgbGen identity), темнота вглубь по
+        # затенению: у среза тёмно-серый, дальше чёрный. Раньше стенка канала была материалом
+        # 'dark' с освещением и бликом - на свету внутренность ствола была видна серой
+        bore = material == 'bore'
+        if bore.any():
+            fade = np.clip(self.sample_ao[bore] * 1.6, 0, 1) ** 2
+            color[bore] = BORE_COLOR * (0.08 + 0.92 * fade)[:, None]
 
         # маска классов
         specular = np.array([SPECULAR.get(name, 0.0) for name in material])
@@ -550,6 +560,7 @@ class Weapon:
         mask[glowing] = (0.0, 0.0, 0.0, 1.0)
         mask[:, 0] = np.maximum(mask[:, 0], np.array([REFLECTION.get(name, 0.0) for name in material]) * gloss.clip(0, 1))
         mask[glowing] = (0.0, 0.0, 0.0, 1.0)
+        mask[material == 'bore'] = 0.0      # канал: без отражения и блика
         self.color, self.mask = np.clip(color, 0, 255), mask
         # рельеф: скругление к выпуклым рёбрам, сколы, царапины
         roll = 1 - smoothstep(0.0, EDGE_ROLL_WIDTH, self.sample_convex)
@@ -557,6 +568,7 @@ class Weapon:
         # 03.12.2026: полированная бронза без рельефа - на гладкой фигуре скругление кромок давало шум,
         # а нормировка наклонов (write_bump) растягивала его до «чеканки»
         self.height[material == 'bronze'] = 0.0
+        self.height[material == 'bore'] = 0.0
 
     def apply_decals(self, color, position, normal):
         """надписи и знаки (01.12.2026): asset.extras.walker_decals модели (make_robots.py,
@@ -721,6 +733,9 @@ class Weapon:
                              f'\t\talphaGen viewFacing 0 {exponent:g}\n\t}}\n')
                 body += (f'\t{{\n\t\tmap {ENV_SHINE}\n\t\ttcGen environment\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n'
                          f'\t\trgbGen const ( 0.30 0.30 0.30 )\n\t\talphaGen lightingSpecular\n\t}}\n')
+            elif klass == 'bore':
+                # канал ствола (05.12.2026): атлас как есть, без освещения, отражения и блика
+                body = f'\t{{\n\t\tmap {prefix}.jpg\n\t\trgbGen identity\n\t}}\n'
             elif klass == 'glass':
                 # прозрачное стекло (01.12.2026): умножение на холодный серо-зелёный тон и отражение
                 # окружения поверх; видно, что внутри кабины

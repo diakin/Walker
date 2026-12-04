@@ -1920,7 +1920,8 @@ def tube_ring(part, material, start, axis, length, outer, inner, sides=None):
 
 def hollow_muzzle(part, material, start, axis, length, outer, bore, depth):
     """пламегаситель с открытым каналом (30.11.2026): снаружи цилиндр с фаской на торце, в торце
-    отверстие радиуса bore, стенка канала уходит внутрь на depth, дно канала тёмное. До этого
+    отверстие радиуса bore, стенка канала уходит внутрь на depth, дно канала тёмное (материал
+    'bore', 05.12.2026: без освещения, темнеет вглубь - bake_weapons.py). До этого
     торец был сплошным, а канал - тёмной шайбой поверх (выглядело как заглушка)."""
     start, axis = np.asarray(start, dtype=float), np.asarray(axis, dtype=float)
     axis = axis / np.linalg.norm(axis)
@@ -1929,7 +1930,7 @@ def hollow_muzzle(part, material, start, axis, length, outer, bore, depth):
     lathe(part, material, start, axis, [(0.0, bore), (0.0, outer), (length - chamfer, outer), (length, outer - chamfer),
                                         (length, bore + lip), (length - lip, bore), (length - 0.12, bore)],
           WEAPON_MIN_SIDES, smooth=False)
-    lathe(part, 'dark', start, axis, [(length - 0.12, bore), (length - depth, bore), (length - depth, 0.0)],
+    lathe(part, 'bore', start, axis, [(length - 0.12, bore), (length - depth, bore), (length - depth, 0.0)],
           WEAPON_MIN_SIDES, smooth=False)
 
 
@@ -1962,7 +1963,9 @@ def rounded_rect_ring(half_y, half_z, radius, count=48):
 def muzzle_brake(part, material, centre, size, bore, depth, bevel, count=48):
     """дульный тормоз-короб с отверстием канала (30.11.2026): скруглённый короб centre/size
     (вдоль +X), фаски по переднему и заднему краю, в переднем торце круглый канал радиуса bore
-    глубиной depth (первые 0,15 - металл, дальше 'dark', дно тёмное). Раньше короб был сплошным."""
+    глубиной depth (первые 0,15 - металл, дальше 'bore', дно тёмное). Раньше короб был сплошным.
+    Дно канала должно быть ближе к дулу, чем торцы деталей позади (казённик): они пересекли бы
+    канал и были бы видны в нём освещёнными."""
     cx, cy, cz = centre
     length, width, height = size
     front, back = cx + length / 2, cx - length / 2
@@ -2009,15 +2012,17 @@ def muzzle_brake(part, material, centre, size, bore, depth, bevel, count=48):
 
     back_inner, back_outer = ring(inner, back), ring(outer, back + bevel)
     front_outer, front_inner = ring(outer, front - bevel), ring(inner, front)
-    connect(material, ring([(0.0, 0.0)] * count, back), back_inner, (-1, 0))     # задний торец (в стволе)
+    # задний торец (в стволе) - кольцо вокруг канала (05.12.2026): сплошной торец перекрывал канал
+    # на глубине короба, и в отверстии было видно освещённый металл
+    connect(material, ring(circle(bore), back), back_inner, (-1, 0))
     connect(material, back_inner, back_outer, (-1, 1))                            # задняя фаска
     connect(material, back_outer, front_outer, (0, 1))                            # бока
     connect(material, front_outer, front_inner, (1, 1))                           # передняя фаска
     connect(material, front_inner, ring(circle(bore + lip), front), (1, 0))      # передний торец
     connect(material, ring(circle(bore + lip), front), ring(circle(bore), front - lip), (1, -1))
     connect(material, ring(circle(bore), front - lip), ring(circle(bore), front - 0.15), (0, -1))
-    connect('dark', ring(circle(bore), front - 0.15), ring(circle(bore), front - depth), (0, -1))
-    connect('dark', ring(circle(bore), front - depth), ring([(0.0, 0.0)] * count, front - depth), (1, 0))
+    connect('bore', ring(circle(bore), front - 0.15), ring(circle(bore), front - depth), (0, -1))
+    connect('bore', ring(circle(bore), front - depth), ring([(0.0, 0.0)] * count, front - depth), (1, 0))
 
 
 def weapon_osa():
@@ -2216,7 +2221,8 @@ def weapon_taran():
     wcyl(part, 'barrel', (15, 0, 0.5), (30, 0, 0.5), 2.2, 32, radius_end=2.0, caps=False)
     for offset in (-1, 1):
         wcyl(part, 'gunmetal', (11, offset * 2.8, -2.2), (22, offset * 2.8, -2.2), 0.8, 8)
-    muzzle_brake(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), 1.2, BORE_DEPTH * 1.2 * 2, 0.6)
+    # канал 17,6 (было BORE_DEPTH * 2,4 = 19,2): дно перед торцом казённика (x 15), иначе торец в канале
+    muzzle_brake(part, 'gunmetal', (31.5, 0, 0.5), (3.4, 5.2, 4.0), 1.2, 17.6, 0.6)
     for offset in (-1, 1):
         wbox(part, 'dark', (31.5, offset * 2.7, 0.5), (2.2, 0.6, 2.4))
     wbox(part, 'dark', (-2.6, 0, 0), (2.4, 6, 5), bevel=0.5)
@@ -2370,7 +2376,9 @@ WEAPON_MATERIALS = {'gunmetal': (84, 88, 92), 'dark': (36, 36, 38), 'barrel': (5
                     'brass': (176, 128, 64),      # 29.11.2026: патроны в ленте (OSA)
                     # 01.12.2026: яркие орудия (SHMEL, ISKRA, KOPYO), те же цвета в bake_weapons.py
                     'steel_light': (178, 182, 186), 'red_paint': (196, 34, 30), 'frame': (60, 62, 68),
-                    'hazard': (236, 182, 34), 'lens': (26, 44, 56), 'glow_white': (225, 248, 255), 'glow_blue': (80, 150, 255)}
+                    'hazard': (236, 182, 34), 'lens': (26, 44, 56), 'glow_white': (225, 248, 255), 'glow_blue': (80, 150, 255),
+                    # 05.12.2026: канал ствола - почти чёрный, без освещения (свой шейдер в bake_weapons.py)
+                    'bore': (30, 30, 32)}
 
 
 def write_weapon_materials(folder):
