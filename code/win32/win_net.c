@@ -239,6 +239,15 @@ Never called by the game logic, just the system event queing
 */
 int	recvfromCount;
 
+// WALKER 04.12.2026: the traffic of the process for the control panel (SVC_Status): the UDP
+// payload plus 28 bytes of the IP and UDP headers of every packet
+static double	netBytesIn, netBytesOut;
+
+void Sys_NetTraffic( double *bytesIn, double *bytesOut ) {
+	*bytesIn = netBytesIn;
+	*bytesOut = netBytesOut;
+}
+
 qboolean Sys_GetPacket( netadr_t *net_from, msg_t *net_message ) {
 	int 	ret;
 	struct sockaddr from;
@@ -272,6 +281,7 @@ qboolean Sys_GetPacket( netadr_t *net_from, msg_t *net_message ) {
 			Com_Printf( "NET_GetPacket: %s\n", NET_ErrorString() );
 			continue;
 		}
+		netBytesIn += ret + 28;		// WALKER: Sys_NetTraffic
 
 		if ( net_socket == ip_socket ) {
 			memset( ((struct sockaddr_in *)&from)->sin_zero, 0, 8 );
@@ -355,6 +365,9 @@ void Sys_SendPacket( int length, const void *data, netadr_t to ) {
 	}
 	else {
 		ret = sendto( net_socket, data, length, 0, &addr, sizeof(addr) );
+	}
+	if ( ret > 0 ) {
+		netBytesOut += ret + 28;		// WALKER: Sys_NetTraffic
 	}
 	if( ret == SOCKET_ERROR ) {
 		int err = WSAGetLastError();

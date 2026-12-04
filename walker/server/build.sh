@@ -24,6 +24,15 @@ go vet ./...
 go test ./...
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$OUT/walker-server.exe" .
 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o "$OUT/walker-server-linux" .
+# the control panel (04.12.2026, walker/panel, Lazarus): walker-panel.exe; without Free
+# Pascal the one already built is taken
+if command -v ppcx64 >/dev/null && [ -d /usr/lib/lazarus/3.0/lcl ]; then
+	../panel/build.sh
+fi
+if [ ! -f "$OUT/walker-panel.exe" ]; then
+	echo "walker-panel.exe not built: walker/panel/build.sh needs fpc and the sources of Lazarus"
+	exit 1
+fi
 # the installer (NSIS 3, stage 3): WalkerServerSetup-<version>.exe
 VERSION=$(sed -n 's/^const serverVersion = "\([0-9.]*\).*/\1/p' main.go)
 if command -v makensis >/dev/null; then

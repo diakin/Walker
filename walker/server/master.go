@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,6 +66,8 @@ type masterQuery struct {
 type masterServer struct {
 	connection *net.UDPConn
 	now        func() time.Time
+
+	bytesIn, bytesOut int64 // atomic: the traffic of the master (the control panel, stats.go)
 
 	mutex   sync.Mutex
 	servers map[string]*gameServer  // by "ip:port"
@@ -103,6 +106,7 @@ func (master *masterServer) readLoop() {
 			}
 			continue
 		}
+		atomic.AddInt64(&master.bytesIn, int64(count+28))
 		master.handle(buffer[:count], from)
 	}
 }
@@ -114,7 +118,9 @@ func (master *masterServer) cleanupLoop() {
 }
 
 func (master *masterServer) send(to *net.UDPAddr, text []byte) {
-	master.connection.WriteToUDP(append(append([]byte{}, outOfBand...), text...), to)
+	if count, err := master.connection.WriteToUDP(append(append([]byte{}, outOfBand...), text...), to); err == nil {
+		atomic.AddInt64(&master.bytesOut, int64(count+28))
+	}
 }
 
 // handle: one packet

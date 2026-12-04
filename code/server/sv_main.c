@@ -337,6 +337,27 @@ void SVC_Status( netadr_t from ) {
 	status[0] = 0;
 	statusLength = 0;
 
+	// WALKER 04.12.2026: for the control panel (walker/server, panel.go): the time since the
+	// start, the traffic of the process, and which of the player lines below are bots
+	// ("hbb": a human, two bots)
+	{
+		double	bytesIn, bytesOut;
+		char	kinds[MAX_CLIENTS + 1];
+		int		count = 0;
+
+		Sys_NetTraffic( &bytesIn, &bytesOut );
+		Info_SetValueForKey( infostring, "walker_uptime", va( "%i", Sys_Milliseconds() / 1000 ) );
+		Info_SetValueForKey( infostring, "walker_bytesIn", va( "%.0f", bytesIn ) );
+		Info_SetValueForKey( infostring, "walker_bytesOut", va( "%.0f", bytesOut ) );
+		for ( i = 0 ; i < sv_maxclients->integer && count < MAX_CLIENTS ; i++ ) {
+			if ( svs.clients[i].state >= CS_CONNECTED ) {
+				kinds[count++] = svs.clients[i].netchan.remoteAddress.type == NA_BOT ? 'b' : 'h';
+			}
+		}
+		kinds[count] = 0;
+		Info_SetValueForKey( infostring, "walker_kinds", count ? kinds : "-" );
+	}
+
 	for (i=0 ; i < sv_maxclients->integer ; i++) {
 		cl = &svs.clients[i];
 		if ( cl->state >= CS_CONNECTED ) {

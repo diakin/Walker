@@ -1,13 +1,13 @@
 // Registration, e-mail confirmation, login, password reset (stage 2, 03.12.2026).
 //
-//   POST /auth/register       {email, nick, password}  -> letter with a 6-digit code
-//   POST /auth/confirm        {email, code}            -> {token, account}
-//   POST /auth/resend         {email}                  -> a new code
-//   POST /auth/login          {email, password}        -> {token, account}
-//   POST /auth/logout         (Authorization: Bearer <token>)
-//   POST /auth/reset_request  {email}                  -> letter with a code (the same answer for any address)
-//   POST /auth/reset          {email, code, password}  -> {token, account}, other sessions closed
-//   GET  /account             (Authorization: Bearer <token>) -> {account}
+//	POST /auth/register       {email, nick, password}  -> letter with a 6-digit code
+//	POST /auth/confirm        {email, code}            -> {token, account}
+//	POST /auth/resend         {email}                  -> a new code
+//	POST /auth/login          {email, password}        -> {token, account}
+//	POST /auth/logout         (Authorization: Bearer <token>)
+//	POST /auth/reset_request  {email}                  -> letter with a code (the same answer for any address)
+//	POST /auth/reset          {email, code, password}  -> {token, account}, other sessions closed
+//	GET  /account             (Authorization: Bearer <token>) -> {account}
 //
 // Errors: HTTP status and {"error": <word>, "message": <text>}. The password comes
 // as it is (over HTTPS on the internet) and is kept as a bcrypt hash; codes and
@@ -57,6 +57,7 @@ type LetterSender interface {
 }
 
 type authService struct {
+	activity func(accountID int64) // a request with a session (stats.go), may be nil
 	store    *Store
 	mailer   LetterSender
 	logCodes bool // mail_log_codes 1: codes also go to the log (testing without mail)
@@ -525,6 +526,9 @@ func (service *authService) sessionAccount(request *http.Request) (*Account, err
 	}
 	if account.Banned {
 		return nil, newAuthError(http.StatusForbidden, "banned", "the account is blocked")
+	}
+	if service.activity != nil {
+		service.activity(account.ID) // the control panel: pilots online and per period
 	}
 	return account, nil
 }

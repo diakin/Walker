@@ -137,6 +137,7 @@ FunctionEnd
 Section "Сервер" MainSection
   SetOutPath "$INSTDIR"
   File "${SOURCE}\walker-server.exe"
+  File "${SOURCE}\walker-panel.exe"
   File "README.txt"
   CreateDirectory "$INSTDIR\logs"
   ; the settings: from the defaults of the program and the page above (a kept file is not touched)
@@ -164,6 +165,7 @@ Section "Сервер" MainSection
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
 
   CreateDirectory "${MENU_FOLDER}"
+  CreateShortcut "${MENU_FOLDER}\Панель управления.lnk" "$INSTDIR\walker-panel.exe" "" "$INSTDIR\walker-panel.exe" 0 SW_SHOWNORMAL "" "Запуск и остановка серверов, статистика"
   CreateShortcut "${MENU_FOLDER}\Walker Server.lnk" "$INSTDIR\walker-server.exe" "" "$INSTDIR\walker-server.exe" 0 SW_SHOWNORMAL "" "Запустить сервер аккаунтов"
   CreateShortcut "${MENU_FOLDER}\Проверить почту.lnk" "$INSTDIR\walker-server.exe" "-testmail ask" "$INSTDIR\walker-server.exe" 0 SW_SHOWNORMAL "" "Пробное письмо через ящик из настроек"
   CreateShortcut "${MENU_FOLDER}\Проверить соединения.lnk" "$SYSDIR\cmd.exe" '/k ""$INSTDIR\walker-server.exe" -testnet"' "$INSTDIR\walker-server.exe" 0 SW_SHOWNORMAL "" "Соединения с почтовыми серверами"
@@ -174,6 +176,7 @@ Section "Сервер" MainSection
   WriteINIStr "${MENU_FOLDER}\Тестовая страница.url" "InternetShortcut" "URL" "http://127.0.0.1:8080/dev"
   CreateShortcut "${MENU_FOLDER}\Удалить.lnk" "$INSTDIR\uninstall.exe"
   CreateShortcut "$DESKTOP\Walker Server.lnk" "$INSTDIR\walker-server.exe" "" "$INSTDIR\walker-server.exe" 0
+  CreateShortcut "$DESKTOP\WALKER - панель управления.lnk" "$INSTDIR\walker-panel.exe" "" "$INSTDIR\walker-panel.exe" 0
 SectionEnd
 
 ; --- uninstall ---
@@ -202,6 +205,7 @@ FunctionEnd
 
 Section "Uninstall"
   Delete "$INSTDIR\walker-server.exe"
+  Delete "$INSTDIR\walker-panel.exe"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\uninstall.exe"
   ${If} $RemoveData == ${BST_CHECKED}
@@ -209,6 +213,7 @@ Section "Uninstall"
     Delete "$INSTDIR\walker.db"
     Delete "$INSTDIR\walker.db-wal"
     Delete "$INSTDIR\walker.db-shm"
+    Delete "$INSTDIR\walker-panel.cfg"
     RMDir /r "$INSTDIR\logs"
     RMDir /r "$INSTDIR\backup"
   ${EndIf}
@@ -217,6 +222,7 @@ Section "Uninstall"
   Delete "${MENU_FOLDER}\*.url"
   RMDir "${MENU_FOLDER}"
   Delete "$DESKTOP\Walker Server.lnk"
+  Delete "$DESKTOP\WALKER - панель управления.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "Software\WalkerServer"
 SectionEnd

@@ -54,6 +54,10 @@ shop_free 1
 # 127.0.0.1:27950 - for servers and players of this computer; 0.0.0.0:27950 - for all
 # (open UDP 27950 in the firewall)
 master_listen 127.0.0.1:27950
+
+# the control panel (walker-panel.exe, http://127.0.0.1:8080/panel) watches the battle
+# servers of the master list; more addresses (host:port, separated by commas) - here
+monitor_servers
 `
 
 // installerKeys: the settings the installer passes in the environment

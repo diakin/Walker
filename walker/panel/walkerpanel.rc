@@ -1,0 +1,3 @@
+// WALKER control panel: the icon of the game and the manifest (themed controls of Windows)
+MAINICON ICON "walkerpanel.ico"
+1 24 "walkerpanel.manifest"

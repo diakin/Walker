@@ -11,6 +11,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -25,7 +26,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.5 (master)"
+const serverVersion = "0.6 (panel)"
 
 type serverState struct {
 	settings *Settings
@@ -104,6 +105,12 @@ func main() {
 	}
 	hangar := &hangarService{auth: auth, catalog: catalog, shopFree: settings.Number("shop_free", 1) != 0}
 	hangar.register(mux)
+	// the statistics of the control panel (04.12.2026, stats.go, panel.go)
+	stats := newStatsCollector(store, time.Now)
+	auth.activity = stats.accountActive
+	for _, address := range strings.FieldsFunc(settings.Text("monitor_servers", ""), func(char rune) bool { return char == ',' || char == ' ' }) {
+		stats.watch = append(stats.watch, address)
+	}
 	// the master of WALKER servers (04.12.2026, master.go)
 	if listen := settings.Text("master_listen", "127.0.0.1:27950"); listen != "" && listen != "off" {
 		master, err := startMaster(listen)
@@ -111,8 +118,17 @@ func main() {
 			log.Printf("master of WALKER servers on udp %s: %v - the list of servers does not work", listen, err)
 		} else {
 			mux.HandleFunc("/servers", master.handleServers)
+			stats.masterIn, stats.masterOut = &master.bytesIn, &master.bytesOut
+			stats.extra = func() []string {
+				addresses := []string{}
+				for _, server := range master.list() {
+					addresses = append(addresses, server.Address)
+				}
+				return addresses
+			}
 		}
 	}
+	stats.start()
 	log.Printf("catalog: %d robots, %d weapons; shop_free %v", len(catalog.Robots), len(catalog.Weapons), hangar.shopFree)
 	if auth.logCodes {
 		log.Printf("mail_log_codes 1: the codes of the letters also go to the log (testing only)")
@@ -124,11 +140,18 @@ func main() {
 	go cleanupLoop(store)
 
 	address := settings.Text("listen", "127.0.0.1:8080")
-	log.Printf("listening on http://%s", address)
-	server := &http.Server{Addr: address, Handler: logRequests(mux), ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
-	if err := server.ListenAndServe(); err != nil {
+	server := &http.Server{Addr: address, Handler: stats.countTraffic(logRequests(mux)), ReadTimeout: 15 * time.Second, WriteTimeout: 15 * time.Second}
+	panel := &panelService{stats: stats, store: store, listen: address, shutdown: func() {
+		context, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		server.Shutdown(context)
+	}}
+	panel.register(mux)
+	log.Printf("listening on http://%s (the control panel: http://%s/panel)", address, address)
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("listen %s: %v", address, err)
 	}
+	log.Printf("the server is stopped")
 }
 
 // cleanupLoop: expired sessions and codes, unconfirmed accounts older than a day - at the
@@ -169,6 +192,9 @@ func logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		begin := time.Now()
 		next.ServeHTTP(writer, request)
+		if (strings.HasPrefix(request.URL.Path, "/panel") && request.URL.Path != "/panel/shutdown") || request.URL.Path == "/health" {
+			return // the window of the panel asks every second or so
+		}
 		log.Printf("%s %s %s %v", request.RemoteAddr, request.Method, request.URL.Path, time.Since(begin).Round(time.Millisecond))
 	})
 }

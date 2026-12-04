@@ -96,6 +96,31 @@ var schemaSteps = []string{
 		points_after INTEGER NOT NULL
 	);
 	CREATE INDEX ledger_account ON ledger(account_id, time)`,
+	// 4 (04.12.2026, the control panel): the hours a pilot used the server, the visits of
+	// players to the battle servers, the statistics of every minute (30 days)
+	`CREATE TABLE activity_hours (
+		account_id INTEGER NOT NULL,
+		hour INTEGER NOT NULL,
+		PRIMARY KEY (account_id, hour)
+	);
+	CREATE INDEX activity_hour ON activity_hours(hour);
+	CREATE TABLE game_visits (
+		id INTEGER PRIMARY KEY,
+		server TEXT NOT NULL,
+		name TEXT NOT NULL,
+		first_seen INTEGER NOT NULL,
+		last_seen INTEGER NOT NULL
+	);
+	CREATE INDEX game_visits_seen ON game_visits(last_seen);
+	CREATE TABLE stats_minutes (
+		time INTEGER PRIMARY KEY,
+		accounts INTEGER NOT NULL,
+		players INTEGER NOT NULL,
+		http_in INTEGER NOT NULL,
+		http_out INTEGER NOT NULL,
+		game_in INTEGER NOT NULL,
+		game_out INTEGER NOT NULL
+	)`,
 }
 
 func OpenStore(path string) (*Store, error) {

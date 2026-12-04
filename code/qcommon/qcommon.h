@@ -991,6 +991,7 @@ int		Sys_Milliseconds (void);
 // WALKER 04.12.2026: Com_Frame waits for the next frame without keeping a core busy
 void	Sys_Sleep( int msec );
 qboolean	Sys_WindowActive( void );		// the game window has the focus
+void	Sys_NetTraffic( double *bytesIn, double *bytesOut );	// bytes of the UDP socket since the start
 
 void	Sys_SnapVector( float *v );
 
