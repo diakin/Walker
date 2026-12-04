@@ -26,7 +26,7 @@ import (
 )
 
 // serverVersion is shown by /health and in the log
-const serverVersion = "0.6.2 (panel)"
+const serverVersion = "0.6.3 (panel)"
 
 type serverState struct {
 	settings *Settings
@@ -297,8 +297,10 @@ func checkConnections(settings *Settings) {
 }
 
 // stopRunning: -stop - the server of the settings is asked to end (POST /panel/shutdown, from
-// this computer) and awaited for 10 seconds; 0 - it is not running (any more), 1 - it still
-// answers (the installer then ends the process itself)
+// this computer) and awaited for 10 seconds. The exit code (the installer prints its own text
+// by it: the console output of a program comes to the installer in another code page):
+// 0 - stopped or not running; 1 - still answers; 2 - a server older than 0.6 (no
+// /panel/shutdown), it is to be ended by the system
 func stopRunning(settingsPath string) int {
 	address := "127.0.0.1:8080"
 	if _, err := os.Stat(settingsPath); err == nil {
@@ -315,24 +317,37 @@ func stopRunning(settingsPath string) int {
 	}
 	base := "http://" + net.JoinHostPort(host, port)
 	client := &http.Client{Timeout: 3 * time.Second}
-	alive := func() bool {
+	alive := func() (bool, string) {
 		response, err := client.Get(base + "/health")
 		if err != nil {
-			return false
+			return false, ""
 		}
-		response.Body.Close()
-		return true
+		defer response.Body.Close()
+		var health struct {
+			Version string `json:"version"`
+		}
+		json.NewDecoder(response.Body).Decode(&health)
+		return true, health.Version
 	}
-	if !alive() {
+	running, version := alive()
+	if !running {
 		fmt.Printf("no server at %s\n", base)
 		return 0
 	}
-	if response, err := client.Post(base+"/panel/shutdown", "text/plain", nil); err == nil {
-		response.Body.Close()
+	fmt.Printf("server %s at %s\n", version, base)
+	response, err := client.Post(base+"/panel/shutdown", "text/plain", nil)
+	if err != nil {
+		fmt.Printf("shutdown request: %v\n", err)
+		return 1
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		fmt.Printf("shutdown request: answer %d (a server without /panel/shutdown)\n", response.StatusCode)
+		return 2
 	}
 	for wait := 0; wait < 20; wait++ {
 		time.Sleep(500 * time.Millisecond)
-		if !alive() {
+		if running, _ = alive(); !running {
 			fmt.Printf("the server at %s is stopped\n", base)
 			return 0
 		}

@@ -120,12 +120,35 @@ Function ${PREFIX}StopRunning
   MessageBox MB_OKCANCEL|MB_ICONQUESTION "Сервер аккаунтов WALKER или панель управления сейчас работают.$\n$\nОстановить их и продолжить?" /SD IDOK IDOK stop
   Abort
 stop:
+  ; the output of the programs is not shown (nsExec::Exec): the console of Windows writes in
+  ; the OEM code page (866), the window of the installer shows it as 1251 - unreadable
   DetailPrint "Остановка сервера аккаунтов..."
-  nsExec::ExecToLog '"$StopExe" -stop -config "$INSTDIR\walker-server.cfg"'
-  Pop $1
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /IM walker-panel.exe'
-  Pop $1
+  nsExec::Exec '"$StopExe" -stop -config "$INSTDIR\walker-server.cfg"'
+  Pop $3
+  StrCpy $1 $3
+  ${If} $1 == "0"
+    DetailPrint "Сервер аккаунтов остановлен (или не отвечал по своему адресу)"
+  ${ElseIf} $1 == "2"
+    DetailPrint "Работает сервер старше 0.6 без команды остановки: он будет завершён"
+  ${Else}
+    DetailPrint "Сервер аккаунтов не остановился за 10 секунд (код $1): он будет завершён"
+  ${EndIf}
+  ; the panel: closed if it runs (it asks itself about the battle servers started from it)
+  ${If} ${FileExists} "$INSTDIR\walker-panel.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\walker-panel.exe" a
+    ${If} ${Errors}
+      DetailPrint "Закрытие панели управления..."
+      nsExec::Exec '"$SYSDIR\taskkill.exe" /IM walker-panel.exe'
+      Pop $1
+    ${Else}
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
   StrCpy $2 0
+  ${If} $3 == "2"
+    StrCpy $2 20        ; an old server does not stop by itself: no waiting
+  ${EndIf}
   ${Do}
     Call ${PREFIX}FilesLocked
     ${If} $0 == "0"
@@ -136,12 +159,16 @@ stop:
     IntOp $2 $2 + 1
   ${Loop}
   ${If} $0 == "1"
-    DetailPrint "Завершение процессов сервера и панели"
-    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM walker-server.exe'
+    DetailPrint "Завершение процессов сервера аккаунтов и панели"
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM walker-server.exe'
     Pop $1
-    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM walker-panel.exe'
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM walker-panel.exe'
     Pop $1
     Sleep 1500
+    Call ${PREFIX}FilesLocked
+    ${If} $0 == "1"
+      DetailPrint "Файлы в папке всё ещё заняты: закройте сервер и панель вручную и нажмите «Повтор»"
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 !macroend
@@ -220,7 +247,7 @@ Section "Сервер" MainSection
   System::Call 'Kernel32::SetEnvironmentVariable(t "WALKER_SMTP_USER", t "$MailUser")'
   System::Call 'Kernel32::SetEnvironmentVariable(t "WALKER_SMTP_PASSWORD", t "$MailPassword")'
   System::Call 'Kernel32::SetEnvironmentVariable(t "WALKER_SMTP_FROM", t "$MailFrom")'
-  nsExec::ExecToLog '"$INSTDIR\walker-server.exe" -initconfig'
+  nsExec::Exec '"$INSTDIR\walker-server.exe" -initconfig'
   Pop $0
   System::Call 'Kernel32::SetEnvironmentVariable(t "WALKER_SMTP_PASSWORD", p 0)'
   ${If} $0 != 0
