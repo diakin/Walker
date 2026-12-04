@@ -3619,3 +3619,25 @@ again». Выбранный отсек после покупки или прод
   тот же, игрок на MOLOT в desert, прочность 185 000 (уровень 7); `g_hangarMode 1`,
   `g_hangarLevel 9` → роботы игрока, все уровни 9; `g_hangarMode 0` → пусто (свой ангар).
 - Не проверено: двое живых игроков по сети.
+
+### Этап 2: локальный пилот — ник и статистика (04.12.2026)
+- `UI_AccountFree()` (`ui_account.c`) — локальный пилот (`!uiAccount.online`). Для него:
+  - `Account_FreeLevels` (из `UI_AccountUpdate`, ангар вызывает его каждый кадр): уровень всех
+    роботов (отсеки и склад) и оружия = `ui_hangarLevel` (`UI_AccountFreeLevel`), идущие
+    улучшения снимаются. Ангар показывает характеристики того уровня, что будет в бою (OPEN,
+    MY SQUAD); `walker_robots` несёт этот уровень.
+  - Награда за бой (`Account_TakeReward`) не даёт кредитов, очков и опыта; в аккаунт пишутся
+    счётчики `battles wins kills damage beacons` (строка `stats` в `.acc`).
+- Ангар (`ui_hangar.c`): `Hangar_RobotPrice` и новая `Hangar_WeaponPrice` — 0 для локального
+  пилота (вместо `bg_robotWeapons[].price` во всех местах); кнопки UPGRADE робота и оружия
+  скрыты, CHANGE/REMOVE оружия встают на их место; SELL → REMOVE, подтверждение «REMOVE …?»;
+  нет приростов «+N» и «THE LAST LEVEL»; верхняя строка — «LOCAL PILOT: THE SQUAD FOR LOCAL
+  GAMES» и «LEVEL N (THE GAME SERVER SETS IT)».
+- PILOTS: у локальных пилотов «N battles  M wins  K destroyed» вместо LV/robots/CR. Главное
+  меню: «PILOT ник - N BATTLES M WINS»; у пилота сервера — уровень, кредиты, очки, как раньше.
+- MY SQUAD: сервер выравнивает отряд создателя по `g_hangarLevel` (как OPEN), в меню для него
+  тоже показывается «Robot Level».
+- Пилот сервера аккаунтов не меняется: цены, улучшения, продажа — как в этапах 4–5.
+- Проверено: ангар пилота Tester — верхняя строка, уровни 5 у всех роботов и оружия, нет UPGRADE,
+  REMOVE; главное меню «PILOT Tester - 0 BATTLES 0 WINS». Не проверено: счётчики после боя,
+  магазин оружия бесплатно (по коду — та же функция цены).

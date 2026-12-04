@@ -43,12 +43,12 @@ robots of a player from his userinfo (BG_RobotParseList)
 G_HangarLevel
 
 WALKER 04.12.2026: the level of everything in the equal hangars of a local game
-(g_hangarMode 1 - the level the host chose, 3 - the highest); 0 - the levels as
-they come
+(g_hangarMode 1 and 2 - the level the host chose, 3 - the highest); 0 - the levels
+as they come
 =================
 */
 static int G_HangarLevel( void ) {
-	if ( g_hangarMode.integer == HANGAR_OPEN ) {
+	if ( g_hangarMode.integer == HANGAR_OPEN || g_hangarMode.integer == HANGAR_HOST_SET ) {
 		return (int)Com_Clamp( 1, ROBOT_LEVELS, g_hangarLevel.integer );
 	}
 	if ( g_hangarMode.integer == HANGAR_OPEN_MAX ) {
@@ -185,6 +185,7 @@ static void G_RobotGiveBot( gentity_t *ent ) {
 	if ( g_hangarMode.integer == HANGAR_HOST_SET && g_hangarSet.string[0] ) {
 		client->pers.numRobots = BG_RobotParseList( g_hangarSet.string, client->pers.robots, ROBOT_HANGAR_SIZE );
 		if ( client->pers.numRobots > 0 ) {
+			G_RobotEqualize( client->pers.robots, client->pers.numRobots );
 			return;
 		}
 	}

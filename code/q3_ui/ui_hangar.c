@@ -546,7 +546,21 @@ WALKER 30.11.2026: robots of the shop are free for now (cvar ui_shopFree, 1 by d
 =================
 */
 static int Hangar_RobotPrice( int type ) {
+	if ( UI_AccountFree() ) {
+		return 0;		// WALKER 04.12.2026: a local pilot takes everything for nothing
+	}
 	return trap_Cvar_VariableValue( "ui_shopFree" ) ? 0 : bg_robots[type].price;
+}
+
+/*
+=================
+Hangar_WeaponPrice
+
+WALKER 04.12.2026: a local pilot takes the weapons for nothing too
+=================
+*/
+static int Hangar_WeaponPrice( int type ) {
+	return UI_AccountFree() ? 0 : bg_robotWeapons[type].price;
 }
 
 /*
@@ -885,11 +899,11 @@ static void Hangar_UpdateStrip( void ) {
 		}
 		Hangar_SetButton( card, "", "", qtrue );
 		if ( hangarMenuInfo.strip == STRIP_WEAPONS && hangarMenuInfo.choiceKind[choice] == CHOICE_BUY ) {
-			card->enabled = uiAccount.currency >= bg_robotWeapons[hangarMenuInfo.choiceValue[choice]].price;
+			card->enabled = uiAccount.currency >= Hangar_WeaponPrice( hangarMenuInfo.choiceValue[choice] );
 		} else if ( hangarMenuInfo.strip == STRIP_STORAGE && hangarMenuInfo.storageSection == SECTION_WEAPONS ) {
 			card->enabled = Hangar_WeaponFits( hangarMenuInfo.choiceValue[choice] );
 		} else if ( hangarMenuInfo.strip == STRIP_SHOP && hangarMenuInfo.shopSection == SECTION_WEAPONS ) {
-			card->enabled = uiAccount.currency >= bg_robotWeapons[choice].price && uiAccount.numWeapons < MAX_ACCOUNT_WEAPONS;
+			card->enabled = uiAccount.currency >= Hangar_WeaponPrice( choice ) && uiAccount.numWeapons < MAX_ACCOUNT_WEAPONS;
 		} else if ( hangarMenuInfo.strip == STRIP_SHOP ) {
 			card->enabled = uiAccount.currency >= Hangar_RobotPrice( choice )
 				&& ( uiAccount.numRobots < ROBOT_HANGAR_SIZE || uiAccount.numStored < ROBOT_STORAGE_SIZE );
@@ -1091,7 +1105,7 @@ static void Hangar_UpdateButtons( void ) {
 	hangarMenuInfo.changeRobot.marked = hangarMenuInfo.strip == STRIP_STORAGE && hangarMenuInfo.storageSection == SECTION_ROBOTS;
 	hangarMenuInfo.changeRobot.item.width = PANEL_W - 2 * PANEL_PAD - SELL_W - 3;
 	hangarMenuInfo.changeRobot.item.generic.right = hangarMenuInfo.changeRobot.item.generic.x + hangarMenuInfo.changeRobot.item.width;
-	Hangar_SetButton( &hangarMenuInfo.sellRobot, "SELL", "", uiAccount.numRobots > 1 && !robot->upgrading );
+	Hangar_SetButton( &hangarMenuInfo.sellRobot, UI_AccountFree() ? "REMOVE" : "SELL", "", uiAccount.numRobots > 1 && !robot->upgrading );
 
 	// the slots: the weapon avatar, its class (LIGHT, MEDIUM, HEAVY - written whole since
 	// 02.12.2026), name and level
@@ -1127,8 +1141,17 @@ static void Hangar_UpdateButtons( void ) {
 	Hangar_PlaceButton( &hangarMenuInfo.upgradeWeapon, actionsY );
 	Hangar_PlaceButton( &hangarMenuInfo.changeWeapon, actionsY + BUTTON2_H + 3 );
 	if ( weapon ) {
-		Hangar_SetButton( &hangarMenuInfo.sellWeapon, "SELL", "", !weapon->upgrading );
+		Hangar_SetButton( &hangarMenuInfo.sellWeapon, UI_AccountFree() ? "REMOVE" : "SELL", "", !weapon->upgrading );
 		Hangar_PlaceButton( &hangarMenuInfo.sellWeapon, actionsY + BUTTON2_H + 3 );
+	}
+	// WALKER 04.12.2026: a local pilot has no upgrades: CHANGE and REMOVE take their place
+	if ( UI_AccountFree() ) {
+		Hangar_Show( &hangarMenuInfo.upgradeRobot, qfalse );
+		Hangar_Show( &hangarMenuInfo.upgradeWeapon, qfalse );
+		Hangar_PlaceButton( &hangarMenuInfo.changeWeapon, actionsY );
+		if ( weapon ) {
+			Hangar_PlaceButton( &hangarMenuInfo.sellWeapon, actionsY );
+		}
 	}
 }
 
@@ -1279,7 +1302,7 @@ static void Hangar_DrawPanel( void ) {
 		level = 1;
 	}
 	info = &bg_robots[type];
-	showNext = robot && !robot->upgrading;
+	showNext = robot && !robot->upgrading && !UI_AccountFree();		// WALKER 04.12.2026: no upgrades locally
 
 	// the robot (03.12.2026: the panel title ROBOTS, as the weapon panel has WEAPONS; the
 	// name and the level under it)
@@ -1307,7 +1330,7 @@ static void Hangar_DrawPanel( void ) {
 	value = BG_RobotSpeed( type, level );
 	Hangar_DrawLine( y, "SPEED", va( "%ikm/h", value ),
 		showNext && next > level && BG_RobotSpeed( type, next ) > value ? va( "+%i", BG_RobotSpeed( type, next ) - value ) : "" );
-	if ( robot && !robot->upgrading && robot->level >= ROBOT_LEVELS ) {
+	if ( robot && !robot->upgrading && robot->level >= ROBOT_LEVELS && !UI_AccountFree() ) {
 		Hangar_Text( PANEL_X + PANEL_W / 2, ROBOT_BUTTON_Y + 7, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
 	}
 
@@ -1323,8 +1346,8 @@ static void Hangar_DrawPanel( void ) {
 	Hangar_Rule( y - 3 );
 	weapon = Hangar_SlotWeapon( hangarMenuInfo.selectedSlot );
 	if ( weapon ) {
-		Hangar_DrawWeaponLines( y, weapon->type, weapon->level, !weapon->upgrading );
-		if ( !weapon->upgrading && weapon->level >= WEAPON_LEVELS ) {
+		Hangar_DrawWeaponLines( y, weapon->type, weapon->level, !weapon->upgrading && !UI_AccountFree() );
+		if ( !weapon->upgrading && weapon->level >= WEAPON_LEVELS && !UI_AccountFree() ) {
 			Hangar_Text( PANEL_X + PANEL_W / 2, Hangar_ActionsY( info->numSlots ) + 7, "THE LAST LEVEL", UI_CENTER, hangarDimColor );
 		}
 	} else {
@@ -1541,7 +1564,7 @@ static void Hangar_DrawCard( void *self ) {
 		} else if ( kind == CHOICE_BUY ) {
 			Hangar_DrawAvatar( x + 2, y + 2, width - 4, 48, value );
 			name = bg_robotWeapons[value].title;
-			info = va( "BUY %s", Hangar_Number( bg_robotWeapons[value].price ) );
+			info = Hangar_WeaponPrice( value ) ? va( "BUY %s", Hangar_Number( Hangar_WeaponPrice( value ) ) ) : "TAKE";
 			infoColor = button->enabled ? hangarMoneyColor : hangarDimColor;
 		} else {
 			UI_FillRect( x + 2, y + 2, width - 4, 48, hangarBarColor );
@@ -1591,7 +1614,7 @@ static void Hangar_DrawCard( void *self ) {
 			Hangar_DrawAvatar( x + 2, y + 2, width - 4, 48, type );
 			UI_DrawString( x + 4, y + 4, bg_weaponClassNames[bg_robotWeapons[type].weaponClass], UI_LEFT | UI_MICROFONT, hangarDimColor );
 			name = bg_robotWeapons[type].title;
-			price = bg_robotWeapons[type].price;
+			price = Hangar_WeaponPrice( type );
 		} else {
 			if ( type >= ROBOT_COUNT ) {
 				return;
@@ -2137,9 +2160,16 @@ static void Hangar_Draw( void ) {
 	UI_FillRect( 0, 0, SCREEN_WIDTH, TOPBAR_H, hangarBarColor );
 	UI_FillRect( 0, TOPBAR_H, SCREEN_WIDTH, 1, hangarRuleColor );
 	Hangar_TextTiny( 10, 5, uiAccount.nick, UI_LEFT, hangarTextColor );
-	Hangar_TextTiny( 10 + ( strlen( uiAccount.nick ) + 2 ) * TINYFONT_WIDTH, 5, va( "PILOT LEVEL %i", uiAccount.level ), UI_LEFT, hangarDimColor );
-	Hangar_TextTiny( 630, 5, va( "%s PTS", Hangar_Number( uiAccount.points ) ), UI_RIGHT, hangarGreenColor );
-	Hangar_TextTiny( 630 - 14 * TINYFONT_WIDTH, 5, va( "%s CR", Hangar_Number( uiAccount.currency ) ), UI_RIGHT, hangarMoneyColor );
+	if ( UI_AccountFree() ) {
+		// WALKER 04.12.2026: a local pilot - the squad for the local games, nothing to pay
+		Hangar_TextTiny( 10 + ( strlen( uiAccount.nick ) + 2 ) * TINYFONT_WIDTH, 5, "LOCAL PILOT: THE SQUAD FOR LOCAL GAMES",
+			UI_LEFT, hangarDimColor );
+		Hangar_TextTiny( 630, 5, va( "LEVEL %i (THE GAME SERVER SETS IT)", UI_AccountFreeLevel() ), UI_RIGHT, hangarGreenColor );
+	} else {
+		Hangar_TextTiny( 10 + ( strlen( uiAccount.nick ) + 2 ) * TINYFONT_WIDTH, 5, va( "PILOT LEVEL %i", uiAccount.level ), UI_LEFT, hangarDimColor );
+		Hangar_TextTiny( 630, 5, va( "%s PTS", Hangar_Number( uiAccount.points ) ), UI_RIGHT, hangarGreenColor );
+		Hangar_TextTiny( 630 - 14 * TINYFONT_WIDTH, 5, va( "%s CR", Hangar_Number( uiAccount.currency ) ), UI_RIGHT, hangarMoneyColor );
+	}
 
 	Hangar_DrawPanel();
 
@@ -2437,10 +2467,10 @@ static void Hangar_Choose( int index ) {
 			Q_strncpyz( hangarMenuInfo.message, "The weapon store is full", sizeof( hangarMenuInfo.message ) );
 			return;
 		}
-		if ( !Hangar_Spend( 0, bg_robotWeapons[value].price ) ) {
+		if ( !Hangar_Spend( 0, Hangar_WeaponPrice( value ) ) ) {
 			return;
 		}
-		price = bg_robotWeapons[value].price;
+		price = Hangar_WeaponPrice( value );
 		value = UI_AccountAddWeapon( value, 1 );
 		if ( value >= 0 ) {
 			uiAccount.weapons[value].paid = price;		// 02.12.2026: what the sale pays back from
@@ -2537,7 +2567,8 @@ static void Hangar_Sell( qboolean weaponSale ) {
 			return;
 		}
 		hangarMenuInfo.sellWeaponIndex = robot->slots[hangarMenuInfo.selectedSlot];
-		UI_ConfirmMenu( va( "SELL %s LV %i FOR %s CR?", bg_robotWeapons[weapon->type].title, weapon->level,
+		UI_ConfirmMenu( UI_AccountFree() ? va( "REMOVE %s?", bg_robotWeapons[weapon->type].title )
+			: va( "SELL %s LV %i FOR %s CR?", bg_robotWeapons[weapon->type].title, weapon->level,
 			Hangar_Number( Hangar_SellPrice( weapon->paid ) ) ), NULL, Hangar_SellAction );
 		return;
 	}
@@ -2549,7 +2580,8 @@ static void Hangar_Sell( qboolean weaponSale ) {
 		Q_strncpyz( hangarMenuInfo.message, "The robot is being upgraded", sizeof( hangarMenuInfo.message ) );
 		return;
 	}
-	UI_ConfirmMenu( va( "SELL %s LV %i FOR %s CR?", bg_robots[robot->type].title, robot->level,
+	UI_ConfirmMenu( UI_AccountFree() ? va( "REMOVE %s?", bg_robots[robot->type].title )
+		: va( "SELL %s LV %i FOR %s CR?", bg_robots[robot->type].title, robot->level,
 		Hangar_Number( Hangar_SellPrice( robot->paid ) ) ), NULL, Hangar_SellAction );
 }
 
@@ -2674,12 +2706,12 @@ static void Hangar_CardChosen( int index ) {
 			Q_strncpyz( hangarMenuInfo.message, "The weapon store is full", sizeof( hangarMenuInfo.message ) );
 			return;
 		}
-		if ( !Hangar_Spend( 0, bg_robotWeapons[type].price ) ) {
+		if ( !Hangar_Spend( 0, Hangar_WeaponPrice( type ) ) ) {
 			return;
 		}
 		weapon = UI_AccountAddWeapon( type, 1 );
 		if ( weapon >= 0 ) {
-			uiAccount.weapons[weapon].paid = bg_robotWeapons[type].price;
+			uiAccount.weapons[weapon].paid = Hangar_WeaponPrice( type );
 		}
 		Com_sprintf( hangarMenuInfo.message, sizeof( hangarMenuInfo.message ), "%s went to the storage",
 			bg_robotWeapons[type].title );

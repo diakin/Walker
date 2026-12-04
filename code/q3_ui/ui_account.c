@@ -338,6 +338,13 @@ static qboolean Account_Parse( char *text, account_t *account ) {
 			account->points = atoi( COM_Parse( &cursor ) );
 		} else if ( !Q_stricmp( token, "lastReward" ) ) {
 			Q_strncpyz( account->lastReward, COM_Parse( &cursor ), sizeof( account->lastReward ) );
+		} else if ( !Q_stricmp( token, "stats" ) ) {
+			// WALKER 04.12.2026: stats <battles> <wins> <kills> <damage> <beacons>
+			account->battles = atoi( COM_Parse( &cursor ) );
+			account->wins = atoi( COM_Parse( &cursor ) );
+			account->kills = atoi( COM_Parse( &cursor ) );
+			account->damage = atoi( COM_Parse( &cursor ) );
+			account->beacons = atoi( COM_Parse( &cursor ) );
 		} else if ( !Q_stricmp( token, "revision" ) ) {
 			account->revision = atoi( COM_Parse( &cursor ) );		// the account server
 		} else if ( !Q_stricmp( token, "serverTime" ) ) {
@@ -493,9 +500,10 @@ static void Account_Write( const account_t *account ) {
 		"xp %i\n"
 		"currency %i\n"
 		"points %i\n"
-		"lastReward \"%s\"\n",
+		"lastReward \"%s\"\n"
+		"stats %i %i %i %i %i\n",
 		ACCOUNT_VERSION, account->nick, account->level, account->xp, account->currency, account->points,
-		account->lastReward );
+		account->lastReward, account->battles, account->wins, account->kills, account->damage, account->beacons );
 	// weapons first: the slots of the robots refer to them by number
 	for ( index = 0; index < account->numWeapons; index++ ) {
 		const accountWeapon_t	*weapon = &account->weapons[index];
@@ -814,7 +822,7 @@ static qboolean Account_TakeReward( void ) {
 	char	text[256];
 	char	*cursor, *token;
 	char	battle[32];
-	int		points, currency, xp;
+	int		kills, damage, captures, won;
 
 	trap_Cvar_VariableStringBuffer( "walker_reward", text, sizeof( text ) );
 	if ( !text[0] ) {
@@ -827,23 +835,76 @@ static qboolean Account_TakeReward( void ) {
 	if ( !battle[0] || !Q_stricmp( battle, uiAccount.lastReward ) ) {
 		return qfalse;		// already taken
 	}
-	points = atoi( COM_Parse( &cursor ) );
-	currency = atoi( COM_Parse( &cursor ) );
-	xp = atoi( COM_Parse( &cursor ) );
-	// WALKER 04.12.2026: kills, damage, beacons and the victory are on the screen of the
-	// results (ui_battleresult.c) - the main menu does not repeat them
+	COM_Parse( &cursor );		// points, currency, xp: WALKER 04.12.2026 - not for a local pilot
+	COM_Parse( &cursor );
+	COM_Parse( &cursor );
+	kills = atoi( COM_Parse( &cursor ) );
+	damage = atoi( COM_Parse( &cursor ) );
+	captures = atoi( COM_Parse( &cursor ) );
+	won = atoi( COM_Parse( &cursor ) );
 
 	Q_strncpyz( uiAccount.lastReward, battle, sizeof( uiAccount.lastReward ) );
-	uiAccount.points += points;
-	uiAccount.currency += currency;
-	uiAccount.xp += xp;
-	while ( uiAccount.xp >= BG_PlayerLevelXP( uiAccount.level ) ) {
-		uiAccount.xp -= BG_PlayerLevelXP( uiAccount.level );
-		uiAccount.level++;
-	}
+	// WALKER 04.12.2026: a local pilot gets no credits, points and experience (the hangars of a
+	// local game are equal), only the counts of his battles
+	uiAccount.battles++;
+	uiAccount.wins += won ? 1 : 0;
+	uiAccount.kills += kills;
+	uiAccount.damage += damage;
+	uiAccount.beacons += captures;
 	return qtrue;
 }
 
+
+/*
+=================
+UI_AccountFree
+
+WALKER 04.12.2026: a local pilot: his hangar is a free editor of the squad (every robot and
+weapon for nothing, no upgrades), the levels come from the game server (g_hangarMode)
+=================
+*/
+qboolean UI_AccountFree( void ) {
+	return uiAccount.loaded && !uiAccount.online;
+}
+
+int UI_AccountFreeLevel( void ) {
+	return (int)Com_Clamp( 1, ROBOT_LEVELS, trap_Cvar_VariableValue( "ui_hangarLevel" ) );
+}
+
+/*
+=================
+Account_FreeLevels
+
+WALKER 04.12.2026: all robots and weapons of a local pilot have the level of the equal hangars
+the host chooses (ui_hangarLevel, the menu of the game server), so the hangar shows what they
+will be in the battle; upgrades of the time before stop. qtrue - something changed.
+=================
+*/
+static qboolean Account_FreeLevels( void ) {
+	int			index, level = UI_AccountFreeLevel();
+	qboolean	changed = qfalse;
+
+	for ( index = 0; index < uiAccount.numRobots + uiAccount.numStored; index++ ) {
+		accountRobot_t	*robot = index < uiAccount.numRobots ? &uiAccount.robots[index] : &uiAccount.stored[index - uiAccount.numRobots];
+		if ( robot->level != level || robot->upgrading ) {
+			robot->level = level;
+			robot->upgrading = qfalse;
+			robot->upgradeEnd = 0;
+			changed = qtrue;
+		}
+	}
+	for ( index = 0; index < uiAccount.numWeapons; index++ ) {
+		accountWeapon_t	*weapon = &uiAccount.weapons[index];
+		int				weaponLevel = level < WEAPON_LEVELS ? level : WEAPON_LEVELS;
+		if ( weapon->level != weaponLevel || weapon->upgrading ) {
+			weapon->level = weaponLevel;
+			weapon->upgrading = qfalse;
+			weapon->upgradeEnd = 0;
+			changed = qtrue;
+		}
+	}
+	return changed;
+}
 
 /*
 =================
@@ -885,6 +946,9 @@ void UI_AccountUpdate( void ) {
 	// WALKER, for testing (28.11.2026): the blockout robot MECH in the hangar; a full test
 	// hangar gives up its last bay for it
 	if ( !uiAccount.online && trap_Cvar_VariableValue( "ui_testHangar" ) && Account_EnsureRobot( &uiAccount, ROBOT_MECH ) ) {
+		changed = qtrue;
+	}
+	if ( UI_AccountFree() && Account_FreeLevels() ) {
 		changed = qtrue;
 	}
 	for ( index = 0; index < uiAccount.numRobots; index++ ) {
@@ -1212,8 +1276,9 @@ static void AccountMenu_Fill( void ) {
 		if ( index < accountMenu.count ) {
 			account_t	*account = &accountMenu.accounts[index];
 			Q_strncpyz( entry->label, account->nick, sizeof( entry->label ) );
-			Com_sprintf( entry->detail, sizeof( entry->detail ), "LV %i   %i robot%s   %i CR", account->level,
-				account->numRobots, account->numRobots == 1 ? "" : "s", account->currency );
+			// WALKER 04.12.2026: a local pilot - the counts of his battles on this computer
+			Com_sprintf( entry->detail, sizeof( entry->detail ), "%i battle%s   %i win%s   %i destroyed",
+				account->battles, account->battles == 1 ? "" : "s", account->wins, account->wins == 1 ? "" : "s", account->kills );
 			entry->marked = ( index == accountMenu.selected );
 			entry->item.generic.flags &= ~( QMF_HIDDEN | QMF_INACTIVE );
 		} else {

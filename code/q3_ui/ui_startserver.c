@@ -763,6 +763,11 @@ static void ServerOptions_Start( void ) {
 	int		n;
 	char	buf[64];
 
+	// WALKER 04.12.2026: the level of the equal hangars first - a local pilot's squad
+	// (walker_robots) takes it in UI_AccountUpdate
+	trap_Cvar_SetValue( "ui_hangarMode", s_serveroptions.hangarMode );
+	trap_Cvar_SetValue( "ui_hangarLevel", s_serveroptions.hangarLevel.curvalue + 1 );
+
 	// WALKER: robots being upgraded do not go into battles
 	if ( uiAccount.loaded ) {
 		UI_AccountUpdate();
@@ -846,8 +851,6 @@ static void ServerOptions_Start( void ) {
 	trap_Cvar_SetValue( "g_hangarMode", s_serveroptions.hangarMode );
 	trap_Cvar_SetValue( "g_hangarLevel", s_serveroptions.hangarLevel.curvalue + 1 );
 	trap_Cvar_Set( "g_hangarSet", s_serveroptions.hangarMode == HANGAR_HOST_SET ? UI_Cvar_VariableString( "walker_robots" ) : "" );
-	trap_Cvar_SetValue( "ui_hangarMode", s_serveroptions.hangarMode );
-	trap_Cvar_SetValue( "ui_hangarLevel", s_serveroptions.hangarLevel.curvalue + 1 );
 
 	// the wait commands will allow the dedicated to take effect
 	trap_Cmd_ExecuteText( EXEC_APPEND, va( "wait ; wait ; map %s\n", s_startserver.maplist[s_startserver.currentmap] ) );
@@ -994,11 +997,11 @@ ServerOptions_Event
 =================
 ServerOptions_SetHangarItems
 
-WALKER 04.12.2026: the level of the robots only for OPEN
+WALKER 04.12.2026: the level of the robots for OPEN and MY SQUAD (ALL MAX - the highest)
 =================
 */
 static void ServerOptions_SetHangarItems( void ) {
-	if ( s_serveroptions.hangarMode == HANGAR_OPEN ) {
+	if ( s_serveroptions.hangarMode != HANGAR_OPEN_MAX ) {
 		s_serveroptions.hangarLevel.generic.flags &= ~( QMF_HIDDEN | QMF_INACTIVE );
 	} else {
 		s_serveroptions.hangarLevel.generic.flags |= QMF_HIDDEN | QMF_INACTIVE;
@@ -1048,7 +1051,8 @@ static void HangarInfo_Draw( void *item ) {
 	switch ( s_serveroptions.hangarMode ) {
 	case HANGAR_HOST_SET:
 		trap_Cvar_VariableStringBuffer( "walker_robots", squad, sizeof( squad ) );
-		text = va( "all players and bots fly your squad: %i robots", BG_RobotParseList( squad, robots, ROBOT_HANGAR_SIZE ) );
+		text = va( "all players and bots fly your squad (%i robots), all of level %i",
+			BG_RobotParseList( squad, robots, ROBOT_HANGAR_SIZE ), s_serveroptions.hangarLevel.curvalue + 1 );
 		break;
 	case HANGAR_OPEN_MAX:
 		text = va( "each pilot picks his robots, all of level %i", ROBOT_LEVELS );

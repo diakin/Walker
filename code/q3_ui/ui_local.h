@@ -785,6 +785,13 @@ typedef struct {
 	int				numWeapons;
 	accountWeapon_t	weapons[MAX_ACCOUNT_WEAPONS];
 	char			lastReward[32];	// id of the last battle whose reward was taken
+	// WALKER 04.12.2026: a local pilot keeps only the nick and these counts of his battles
+	// (the hangars of a local game are equal, set by the host: no credits, points, upgrades)
+	int				battles;
+	int				wins;
+	int				kills;
+	int				damage;
+	int				beacons;
 	char			lastBattle[128];// what the last battle gave, for the main menu
 	// WALKER 03.12.2026 (stage 5): an account of the account server (walker/server)
 	qboolean		online;			// the hangar is on the server; actions go there as requests
@@ -817,6 +824,8 @@ void		UI_AccountUpdate( void );
 int			UI_AccountTime( void );
 int			UI_AccountAvailableRobots( void );
 qboolean	UI_AccountRobotReady( const accountRobot_t *robot );
+qboolean	UI_AccountFree( void );			// WALKER 04.12.2026: a local pilot: a free squad editor
+int			UI_AccountFreeLevel( void );	// the level of his robots (ui_hangarLevel)
 int			UI_AccountAddWeapon( int type, int level );		// index or -1 (store full)
 qboolean	UI_AccountAddRobot( int type );					// with its default weapons
 int			UI_AccountWeaponRobot( int weapon, int *slot );	// robot carrying the weapon, -1 in the store

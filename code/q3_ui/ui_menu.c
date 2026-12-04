@@ -237,8 +237,13 @@ static void Main_MenuDraw( void ) {
 	{
 		// WALKER: the pilot; the account may have changed in another menu
 		if ( uiAccount.loaded ) {
-			Com_sprintf( s_main.pilotLabel, sizeof( s_main.pilotLabel ), "PILOT %s%s  LV %i  -  %i CR  %i PTS",
-				uiAccount.nick, uiAccount.online ? " (SERVER)" : "", uiAccount.level, uiAccount.currency, uiAccount.points );
+			if ( uiAccount.online ) {
+				Com_sprintf( s_main.pilotLabel, sizeof( s_main.pilotLabel ), "PILOT %s (SERVER)  LV %i  -  %i CR  %i PTS",
+					uiAccount.nick, uiAccount.level, uiAccount.currency, uiAccount.points );
+			} else {	// WALKER 04.12.2026: a local pilot - his battles on this computer
+				Com_sprintf( s_main.pilotLabel, sizeof( s_main.pilotLabel ), "PILOT %s  -  %i BATTLES  %i WINS",
+					uiAccount.nick, uiAccount.battles, uiAccount.wins );
+			}
 			if ( uiAccount.lastBattle[0] ) {
 				UI_DrawString( 320, 132, uiAccount.lastBattle, UI_CENTER|UI_SMALLFONT, color_yellow );
 			}
