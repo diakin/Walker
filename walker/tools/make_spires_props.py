@@ -36,8 +36,11 @@ GOLD, GOLD_DARK, IVORY, GLOW, CRYSTAL = 'sp_gold', 'sp_gold_dark', 'sp_ivory', '
 ENAMEL, GEM = 'sp_enamel', 'sp_gem'
 # 05.12.2026, третья редакция (ветхость): излом золота — золотистые кристаллы, погасшие кристаллы и овалы
 AMBER, CRYSTAL_DARK, GEM_DARK = 'sp_amber', 'sp_crystal_dark', 'sp_gem_dark'
+# 05.12.2026: кристалл, мигающий как неисправная лампа дневного света (шейдер - make_map_spires.flicker)
+CRYSTAL_FLICKER = 'sp_crystal_flicker'
+GLOW_ALONG = 64             # неон: одна трубка текстуры на 64 единицы вдоль полосы (loft)
 props.TILE.update({GOLD: 192, GOLD_DARK: 128, IVORY: 160, GLOW: 32, CRYSTAL: 64, ENAMEL: 96, GEM: 48,
-                   AMBER: 40, CRYSTAL_DARK: 64, GEM_DARK: 48})
+                   AMBER: 40, CRYSTAL_DARK: 64, GEM_DARK: 48, CRYSTAL_FLICKER: 64})
 
 HAZE = []                   # (x, y, z, радиус): голубая дымка у кристаллов (рисует игра, cgame)
 GEM_LIGHTS = []             # (x, y, z): свет голубых овалов (лампы карты)
@@ -147,14 +150,32 @@ def ring_uvs(rings, closed, tile):
     return np.stack([u, v], axis=-1)
 
 
-def loft(mesh, material, rings, closed=True, cap_start=False, cap_end=False, band_materials=None):
+def glow_uvs(uvs, closed, tile):
+    """05.12.2026: неоновая полоса: s - поперёк полосы от 0 до 1 (профиль трубки в текстуре),
+    t - вдоль, одна трубка на GLOW_ALONG единиц. Полоса - либо два ряда точек (незамкнутые кольца
+    по 2 точки: поперёк - кольцо), либо два кольца (поперёк - протяжка)."""
+    rows, columns = uvs.shape[:2]
+    result = np.empty_like(uvs)
+    if not closed and columns == 2:
+        result[..., 0] = np.arange(columns)[None, :] / (columns - 1)
+        result[..., 1] = uvs[..., 1] * tile / GLOW_ALONG
+    elif rows == 2:
+        result[..., 0] = np.arange(rows)[:, None] / (rows - 1)
+        result[..., 1] = (uvs[..., 0] - uvs[:, :1, 0]) * tile / GLOW_ALONG
+    else:
+        return uvs
+    return result
+
+
+def loft(mesh, material, rings, closed=True, cap_start=False, cap_end=False, band_materials=None, normals=None):
     """поверхность по кольцам (R, N, 3). Кольца обходят сечение против часовой стрелки,
     если смотреть по направлению протяжки назад (наружная нормаль = вдоль кольца × вдоль протяжки).
     band_materials — материал каждой полосы между соседними кольцами (иначе material);
     нормали считаются по всей сетке, поэтому на стыке материалов излома нет."""
     rings = np.asarray(rings, dtype=float)
     count_rings, count_points = rings.shape[:2]
-    normals = grid_normals(rings, closed)
+    if normals is None:
+        normals = grid_normals(rings, closed)
     if band_materials is None:
         band_materials = [material] * (count_rings - 1)
     tile = props.TILE.get(material, 128)
@@ -174,6 +195,8 @@ def loft(mesh, material, rings, closed=True, cap_start=False, cap_end=False, ban
         block = positions[start:end + 2]
         block_normals = vertex_normals[start:end + 2]
         uvs = ring_uvs(rings[start:end + 2], closed, props.TILE.get(band_material, tile))
+        if band_material == GLOW:
+            uvs = glow_uvs(uvs, closed, props.TILE.get(GLOW, tile))
         faces = []
         for ring in range(end - start + 1):
             for point in range(columns - 1):
@@ -256,13 +279,13 @@ def lens_section(count, width, depth, flutes=0.0, flute_count=6, turn=0.0):
     return np.stack([local_x * cos_turn - local_y * sin_turn, local_x * sin_turn + local_y * cos_turn], axis=1)
 
 
-def ellipsoid_cap(mesh, material, center, axes, radii, detail=True, full=False):
+def ellipsoid_cap(mesh, material, center, axes, radii, detail=True, full=False, around=16):
     """половина эллипсоида (или весь при full) по осям axes = (A, B, C): выпуклость по C."""
     center = np.asarray(center, dtype=float)
     axis_a, axis_b, axis_c = (np.asarray(axis, dtype=float) for axis in axes)
     if np.cross(axis_a, axis_b) @ axis_c < 0:        # левая тройка: обход граней был бы внутрь
         axis_b = -axis_b
-    around = 16 if detail else 8
+    around = around if detail else 8
     up = 6 if detail else 3
     low = -up if full else 0
     rings, normals = [], []
@@ -364,16 +387,18 @@ def bipyramid(mesh, material, center, radius, half_height_top, half_height_botto
 
 
 def crystal_with_haze(mesh, center, radius, top, bottom, sides, turn, haze_scale=2.6, state='glow'):
-    """парящий кристалл: 'glow' — светится, с голубой дымкой (их на карте пять); 'dark' — погас."""
-    bipyramid(mesh, CRYSTAL if state == 'glow' else CRYSTAL_DARK, center, radius, top, bottom, sides, turn)
-    if state == 'glow' and not props._caster_pause[0]:          # только у ближней детализации
+    """парящий кристалл: 'glow' — светится, с голубой дымкой (их на карте пять); 'dark' — погас;
+    'flicker' — мигает, как неисправная лампа дневного света (05.12.2026)."""
+    material = {'glow': CRYSTAL, 'flicker': CRYSTAL_FLICKER}.get(state, CRYSTAL_DARK)
+    bipyramid(mesh, material, center, radius, top, bottom, sides, turn)
+    if state in ('glow', 'flicker') and not props._caster_pause[0]:          # только у ближней детализации
         HAZE.append((center[0], center[1], center[2], (top + bottom) / 2 * haze_scale))
 
 
-def gem(mesh, center, along, across, out, length, width, detail=True, dark=False):
+def gem(mesh, center, along, across, out, length, width, detail=True, dark=False, around=16):
     """голубой овал в золотой оправе: выпуклая линза по out; dark — погасший."""
-    ellipsoid_cap(mesh, GOLD_DARK, center - out * 0.5, (along, across, out), (length * 1.28, width * 1.32, 3.2), detail)
-    ellipsoid_cap(mesh, GEM_DARK if dark else GEM, center + out * 0.4, (along, across, out), (length, width, 4.6), detail)
+    ellipsoid_cap(mesh, GOLD_DARK, center - out * 0.5, (along, across, out), (length * 1.28, width * 1.32, 3.2), detail, around=around)
+    ellipsoid_cap(mesh, GEM_DARK if dark else GEM, center + out * 0.4, (along, across, out), (length, width, 4.6), detail, around=around)
     if not dark and not props._caster_pause[0]:
         GEM_LIGHTS.append(tuple(center + out * 14))
 
@@ -476,20 +501,21 @@ def fallen_crystal(mesh, x, y, ground_z, radius, top, bottom, angle, local, side
     return points
 
 
-def round_end_rings(path, sections, side_hint, radius, steps):
+def round_end_rings(path, sections, side_hint, radius, steps, tip=0.06):
     """скруглённые концы протяжки: за каждым концом ещё несколько колец, толщина (ось N сечения)
-    сходит по четверти окружности — торец полукруглый в плане, без острых рёбер."""
+    сходит по четверти окружности — торец полукруглый в плане, без острых рёбер. tip — остаток
+    толщины на самом конце (доля); его закрывает крышка loft."""
     path = np.asarray(path, dtype=float)
     tangents, _, _ = frames_along(path, side_hint)
     start_points, start_sections, end_points, end_sections = [], [], [], []
     for step in range(steps, 0, -1):
         theta = math.pi / 2 * step / steps
-        scale = max(math.cos(theta), 0.06)
+        scale = max(math.cos(theta), tip)
         start_points.append(path[0] - tangents[0] * radius * math.sin(theta))
         start_sections.append(sections[0] * np.array([1.0, scale]))
     for step in range(1, steps + 1):
         theta = math.pi / 2 * step / steps
-        scale = max(math.cos(theta), 0.06)
+        scale = max(math.cos(theta), tip)
         end_points.append(path[-1] + tangents[-1] * radius * math.sin(theta))
         end_sections.append(sections[-1] * np.array([1.0, scale]))
     new_path = np.vstack([np.array(start_points), path, np.array(end_points)])
@@ -706,8 +732,10 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
         width = claw_width(radius, levels[index])
         tangent = path[min(index + 1, claw_count - 1)] - path[max(index - 1, 0)]
         tangent /= np.linalg.norm(tangent)
-        gem(mesh, path[index] + normals[index] * depth * 0.47, tangent, sides[index], normals[index], width * 0.5, width * 0.2, detail,
-            dark=broken or bool(claw_dark[claw]))
+        # 05.12.2026: лапа у основания сильно изогнута: длинный овал (0.5 ширины) концами уходил в
+        # поверхность, и край окна получался угловатым; короче, чуть выше над поверхностью, 32 сегмента
+        gem(mesh, path[index] + normals[index] * (depth * 0.47 + 1.2), tangent, sides[index], normals[index], width * 0.34, width * 0.2, detail,
+            dark=broken or bool(claw_dark[claw]), around=32)
         # светящаяся полоса по наружному ребру (у сломанной лапы погасла)
         if detail and not broken:
             strip = []
@@ -734,7 +762,8 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
 
     # ---- кристалл над ядром и три осколка
     crystal_z = top_z + 0.056 * height + radius * 0.26 + 34
-    crystal_with_haze(mesh, (x, y, crystal_z), radius * 0.13, radius * 0.36, radius * 0.26, 6 if detail else 4, turn)
+    crystal_with_haze(mesh, (x, y, crystal_z), radius * 0.13, radius * 0.36, radius * 0.26, 6 if detail else 4, turn,
+                      state='flicker' if damage.get('flicker') else 'glow')
     for shard in range(3):
         angle = turn + 0.5 + 2 * math.pi * shard / 3
         shard_center = (x + math.cos(angle) * radius * 0.30, y + math.sin(angle) * radius * 0.30, crystal_z - radius * 0.16)
@@ -1103,7 +1132,9 @@ def wall(cx, cy, radius, start, end, base_z, height, detail=True, ends=('round',
     tangents, _, _ = frames_along(path, up)
     for material, section, end_radius in ((IVORY, body, 12.0), (GOLD, coping, 15.0)):
         sections = [section] * count
-        rounded_path, rounded_sections = round_end_rings(path, sections, up, end_radius, 4 if detail else 1)
+        # 05.12.2026: остаток толщины на торце 1.2 % (0.3 единицы): крышка шириной 1.5 единицы
+        # (при 6 %) была видна светлой полосой во всю высоту
+        rounded_path, rounded_sections = round_end_rings(path, sections, up, end_radius, 4 if detail else 1, 0.012)
         steps = 4 if detail else 1
         rings = sweep_rings(rounded_path, rounded_sections, up)
         # излом вместо полукруглого торца: кольца закругления отбрасываются, край рваный
@@ -1115,7 +1146,21 @@ def wall(cx, cy, radius, start, end, base_z, height, detail=True, ends=('round',
             last = len(rings) - steps
             rings[last - 1] = break_ring(rings[last - 1], tangents[-1], 12.0, local)
         rings = rings[first:last]
-        loft(mesh, material, rings, True, False, False)
+        # 05.12.2026: торец закругления сходится до 6 % толщины, а не до нуля - без крышки там
+        # оставалась сквозная щель во всю высоту (видна тёмной линией); 'round' - с крышкой
+        # нормали на самом конце скругления: у почти нулевой толщины сетка даёт по бокам ±N, и
+        # на торце виден излом света; там нормаль - вдоль протяжки наружу (верх и низ сечения - как были)
+        ring_normals = grid_normals(rings, True)
+        for kind, ring_index, outward in ((ends[0], 0, -tangents[0]), (ends[1], len(rings) - 1, tangents[-1])):
+            if kind != 'round':
+                continue
+            side = np.cross(up, outward)
+            side /= np.linalg.norm(side) or 1
+            tip = ring_normals[ring_index]
+            sideways = tip @ side
+            adjusted = tip - sideways[:, None] * side[None] + np.abs(sideways)[:, None] * outward[None]
+            ring_normals[ring_index] = adjusted / np.maximum(np.linalg.norm(adjusted, axis=1, keepdims=True), 1e-6)
+        loft(mesh, material, rings, True, ends[0] == 'round', ends[1] == 'round', normals=ring_normals)
         if ends[0] == 'broken':
             fracture(mesh, rings[0], -tangents[0], local, detail, shards=material == IVORY)
         if ends[1] == 'broken':
@@ -1123,7 +1168,10 @@ def wall(cx, cy, radius, start, end, base_z, height, detail=True, ends=('round',
     if detail:
         band = np.array([[body_height * 0.45, -11.7], [body_height * 0.45 + 6, -11.5], [body_height * 0.45 + 6, 11.5],
                          [body_height * 0.45, 11.7]], dtype=float)
-        sweep(mesh, GLOW, path, [band] * count, up, False, False)
+        # 05.12.2026: неон - две полосы (снаружи и внутри), у каждой своя развёртка поперёк (glow_uvs)
+        band_rings = sweep_rings(path, [band] * count, up)
+        loft(mesh, GLOW, band_rings[:, [0, 1]], closed=False)
+        loft(mesh, GLOW, band_rings[:, [2, 3]], closed=False)
     for end_index, kind in enumerate(ends):
         if kind == 'broken':
             point = path_points[0] - tangents[0][:2] * 30 if end_index == 0 else path_points[-1] + tangents[-1][:2] * 30
@@ -1454,13 +1502,26 @@ def tex_wall(size=1024):
     return Image.fromarray(np.clip(image, 0, 255).astype(np.uint8))
 
 
-def tex_glow(size=128):
-    coords = (np.arange(size) + 0.5) / size
-    px, py = np.meshgrid(coords, coords)
-    core = np.clip(1 - np.abs(np.sin(py * np.pi * 4)) * 0.4, 0, 1)
-    base = np.array([110, 214, 255])[None, None] * (0.75 + 0.25 * core[..., None])
-    base = base + (np.clip(core - 0.85, 0, 1) * 600)[..., None]
-    return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+def tex_glow(width=64, length=256):
+    """05.12.2026: неоновая трубка (по образцу неоновых линий): поперёк (s, ширина картинки) -
+    белая сердцевина, голубое свечение и фиолетово-синий ореол к краям полосы; вдоль (t, одна
+    трубка на GLOW_ALONG единиц) - ровная яркость с лёгкой рябью люминофора, у концов трубки
+    электроды: короткий тёмный стык и яркий ободок перед ним."""
+    across = (np.arange(width) + 0.5) / width * 2 - 1
+    along = (np.arange(length) + 0.5) / length
+    distance = np.abs(across)[None, :]
+    core = np.exp(-(distance / 0.16) ** 2)
+    glow = np.exp(-(distance / 0.48) ** 2)
+    halo = 1 - 0.55 * distance ** 2          # к краю полосы ореол слабее, но не чёрный
+    ripple = 1 + 0.06 * (_noise(length, 1.2, 571)[:, :1] - 0.5) * 2
+    ends = np.minimum(along, 1 - along)[:, None]
+    joint = np.clip(ends / 0.025, 0, 1) ** 1.5
+    cap = np.exp(-((ends - 0.04) / 0.012) ** 2) * 0.35
+    white, cyan, violet = np.array([235, 250, 255]), np.array([70, 200, 255]), np.array([80, 70, 220])
+    color = (white * core[..., None] + cyan * (glow - core * 0.6).clip(0)[..., None] * 0.95
+             + violet * (halo - glow * 0.7).clip(0)[..., None] * 0.75)
+    color = color * (ripple * joint + cap)[..., None] + np.array([18, 12, 40]) * (1 - joint)[..., None]
+    return Image.fromarray(np.clip(color, 0, 255).astype(np.uint8))
 
 
 def tex_crystal(size=256):
@@ -1547,12 +1608,13 @@ def tex_amber(size=512):
 
 
 def tex_crystal_dark(size=256):
-    """погасший кристалл: дымчатый тёмно-сине-серый, тусклые грани и светлые рёбра."""
+    """погасший кристалл (05.12.2026: прозрачно-серый, шейдер - make_map_spires.glass): светло-серые
+    грани с лёгким сиреневым оттенком, светлые рёбра; прозрачность задаёт шейдер."""
     near, second, cell = _cells(size, 40, 581)
     local = np.random.default_rng(581)
     tone = local.random(40)[cell][..., None]
-    base = np.array([34, 40, 56]) * (0.7 + 0.6 * tone) + _noise(size, 1.6, 582)[..., None] * np.array([12, 14, 22])
-    base = base + (np.clip(1 - (second - near) / 2.2, 0, 1) * 46)[..., None]
+    base = np.array([150, 150, 162]) * (0.72 + 0.4 * tone) + _noise(size, 1.6, 582)[..., None] * np.array([16, 16, 20])
+    base = base + (np.clip(1 - (second - near) / 2.2, 0, 1) * 70)[..., None]
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
 
 

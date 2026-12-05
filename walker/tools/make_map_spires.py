@@ -135,11 +135,21 @@ def make_textures():
                         (sp.IVORY, sp.tex_ivory(521)), ('sp_wall', sp.tex_wall()), (sp.GLOW, sp.tex_glow()),
                         (sp.CRYSTAL, sp.tex_crystal()), (sp.ENAMEL, sp.tex_enamel()), (sp.GEM, sp.tex_gem()),
                         ('sp_env', env), ('sp_glint', glint), ('sp_haze', sp.tex_haze()),
-                        (sp.AMBER, sp.tex_amber()), (sp.CRYSTAL_DARK, sp.tex_crystal_dark()), (sp.GEM_DARK, sp.tex_gem_dark())) + \
+                        (sp.AMBER, sp.tex_amber()), (sp.CRYSTAL_DARK, sp.tex_crystal_dark()), (sp.GEM_DARK, sp.tex_gem_dark()),
+                        (sp.CRYSTAL_FLICKER, sp.tex_crystal())) + \
             tuple((f'sp_crack{index}', sp.tex_crack(900 + index)) for index in range(CRACK_VARIANTS)):
         isl.save_texture(f'textures/walker/{name}', image)
     for index, letter in enumerate('ABCDE'):
         isl.save_texture(f'textures/walker/sp_beacon_{letter.lower()}', tex_pad(letter, 560 + index))
+    # 05.12.2026: кадры мигающего кристалла (flicker): тусклый и погасший, кадр «горит» с альфой
+    crystal = np.array(sp.tex_crystal()).astype(float)
+    for name, level in (('sp_flicker_dim', 0.45), ('sp_flicker_off', 0.16)):
+        isl.save_texture(f'textures/walker/{name}', Image.fromarray(np.clip(crystal * level + 10, 0, 255).astype(np.uint8)))
+    for name, alpha in (('sp_flicker_cover', 255), ('sp_flicker_clear', 0)):
+        rgba = np.dstack([crystal, np.full(crystal.shape[:2], alpha)]).astype(np.uint8)
+        path = os.path.join(isl.DATA, f'textures/walker/{name}.tga')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.fromarray(rgba, 'RGBA').save(path)
     # склоны за туманом рельеф помечает скалой (их почти не видно; та же текстура, что у других карт)
     isl.save_texture('textures/walker/rock', isl.tex_rock(21))
 
@@ -740,6 +750,52 @@ def emissive(text):
     return '\ntextures/'.join(out)
 
 
+def glass(text):
+    """05.12.2026 (пользователь: «кристалл надо сделать не чёрным, а прозрачно-серым»): погасшие
+    кристаллы - полупрозрачное серое стекло: текстура с освещением по вершинам и альфой 0.45, поверх
+    отблеск окружения; без крупного рисунка (умножение затемняло бы то, что за стеклом), без тени
+    в q3map (trans)."""
+    blocks = text.split('\ntextures/')
+    out = []
+    for block in blocks:
+        head = block.split('\n', 1)[0].strip()
+        if re.match(rf'walker/v_{sp.CRYSTAL_DARK}(_lod|$)', head):
+            lines = block.split('\n')
+            keep = [line for line in lines[1:] if line.startswith('\tqer_') or line.startswith('\tdeformVertexes')]
+            block = (head + '\n{\n' + '\n'.join(keep) + '\n\tsurfaceparm trans\n\tsurfaceparm nomarks\n'
+                     f'\t{{\n\t\tmap textures/walker/{sp.CRYSTAL_DARK}.jpg\n\t\tblendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA\n'
+                     '\t\trgbGen exactVertex\n\t\talphaGen const 0.45\n\t}\n'
+                     '\t{\n\t\tclampmap textures/walker/sp_env.jpg\n\t\tblendFunc GL_ONE GL_ONE\n'
+                     '\t\ttcGen environmentUp\n\t\trgbGen const ( 0.22 0.22 0.25 )\n\t}\n}\n')
+        out.append(block)
+    return '\ntextures/'.join(out)
+
+
+def flicker(text):
+    """05.12.2026 (пользователь: «один из кристаллов должен мигать, как неисправная лампа дневного
+    света»): кристалл над зданием северо-востока. Первая ступень - быстрая дробь (11 кадров/с:
+    горит, гаснет, тускнеет); вторая поверх - кадр «горит» с альфой 1 или пустой с альфой 0
+    (0.75 кадра/с): почти всё время кристалл ровно горит, дважды за 10.7 с проступает дробь -
+    на 1.3 и на 2.7 с. Без освещения, как у светящихся."""
+    blocks = text.split('\ntextures/')
+    out = []
+    on, dim, off = (f'textures/walker/{name}.jpg' for name in (sp.CRYSTAL_FLICKER, 'sp_flicker_dim', 'sp_flicker_off'))
+    cover, clear = 'textures/walker/sp_flicker_cover.tga', 'textures/walker/sp_flicker_clear.tga'
+    stutter = ' '.join([on, off, on, dim, off, on, off, dim])
+    gate = ' '.join([cover, cover, cover, clear, cover, cover, clear, clear])
+    for block in blocks:
+        head = block.split('\n', 1)[0].strip()
+        if re.match(rf'walker/v_{sp.CRYSTAL_FLICKER}(_lod|$)', head):
+            lines = block.split('\n')
+            keep = [line for line in lines[1:] if line.startswith('\tqer_') or line.startswith('\tdeformVertexes')
+                    or line.startswith('\tsurfaceparm trans')]
+            block = (head + '\n{\n' + '\n'.join(keep) + '\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\treceiveNoShadows\n'
+                     f'\t{{\n\t\tanimMap 11 {stutter}\n\t\trgbGen identity\n\t}}\n'
+                     f'\t{{\n\t\tanimMap 0.75 {gate}\n\t\tblendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA\n\t\trgbGen identity\n\t}}\n}}\n')
+        out.append(block)
+    return '\ntextures/'.join(out)
+
+
 # ================================================================ вывод
 
 def patch_map(path):
@@ -801,7 +857,7 @@ def main():
                                        tile=1.0 / TILE_UNITS, neg_tile=-1.0 / TILE_UNITS, sample=sample)
     text += isl.make_ao_decals()
     text += cracks()
-    text += isl.lightmapped_shaders() + sheen(emissive(isl.vertex_lit_shaders())) + extra_shaders()
+    text += isl.lightmapped_shaders() + flicker(glass(sheen(emissive(isl.vertex_lit_shaders())))) + extra_shaders()
     text = isl.mark_no_sun_shadow(text)
     print('shadow shapes for the occlusion (not written: shadows are baked):', len(props.CASTERS))
     mb.write_shaders(text)
