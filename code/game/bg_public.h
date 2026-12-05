@@ -234,7 +234,8 @@ typedef enum {
 	STAT_MAX_SHIELD,
 	STAT_FIRE_INTERVAL,				// WALKER: msec between shots of the robot weapon (bg_robots.c)
 	STAT_ROBOT_CHOICE,				// WALKER: the choice of the robot before a drop (bg_robots.h ROBOT_CHOICE_*)
-	STAT_LAVA						// WALKER 05.12.2026: sinking in lava, permille of LAVA_SINK_TIME (entityState angles2[ROLL])
+	STAT_LAVA,						// WALKER 05.12.2026: sinking in lava, permille of LAVA_SINK_TIME (entityState angles2[ROLL])
+	STAT_SEA						// WALKER 05.12.2026: drowning in the sea, permille of SEA_DROWN_TIME (entityState angles2[PITCH])
 } statIndex_t;
 
 // WALKER 05.12.2026: a robot in lava (map wk_inferno) sinks for LAVA_SINK_TIME: slower and slower
@@ -242,6 +243,14 @@ typedef enum {
 #define	LAVA_SINK_TIME		9000
 #define	LAVA_SLOWEST		0.1f
 #define	LAVA_SINK_DEPTH		100
+
+// WALKER 05.12.2026: a map with a sea (wk_harbor, worldspawn "sea" "1"): robots do not swim, they
+// walk on the bottom (bg_seaWalk, pmove); a robot with water over its head (waterlevel 3) drowns
+// for SEA_DROWN_TIME: slower and slower (to SEA_SLOWEST), the model goes down by SEA_SINK_DEPTH
+#define	SEA_DROWN_TIME		6000
+#define	SEA_SLOWEST			0.25f
+#define	SEA_SINK_DEPTH		60
+extern int	bg_seaWalk;
 
 
 // player_state->persistant[] indexes

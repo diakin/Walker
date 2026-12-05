@@ -172,6 +172,43 @@ Player teleporting in or out
 void CG_SpawnEffect( vec3_t org ) {
 	localEntity_t	*le;
 	refEntity_t		*re;
+	int				number;
+
+	// WALKER 05.12.2026: the Q3 teleport model is not in the game data - a blue flash of light
+	// and sparks rising round the robot (the gates of wk_harbor)
+	if ( !cgs.media.teleportEffectModel ) {
+		for ( number = 0; number < 14; number++ ) {
+			vec3_t	point, velocity;
+
+			VectorCopy( org, point );
+			point[0] += crandom() * 24;
+			point[1] += crandom() * 24;
+			point[2] += -10 + random() * 50;
+			VectorSet( velocity, crandom() * 16, crandom() * 16, 20 + random() * 40 );
+			CG_SmokePuff( point, velocity, 6 + random() * 10, 0.45f, 0.65f, 1.0f, 1.0f, 600 + random() * 500,
+				cg.time, 0, LEF_PUFF_DONT_SCALE, cgs.media.smokePuffShader );
+		}
+		le = CG_AllocLocalEntity();
+		le->leFlags = 0;
+		le->leType = LE_SPRITE_EXPLOSION;		// a growing fading puff with a dynamic light
+		le->startTime = cg.time;
+		le->endTime = cg.time + 400;
+		le->lifeRate = 1.0 / ( le->endTime - le->startTime );
+		le->light = 260;
+		VectorSet( le->lightColor, 0.4f, 0.6f, 1.0f );
+		le->color[0] = le->color[1] = le->color[2] = le->color[3] = 1.0;
+		re = &le->refEntity;
+		re->reType = RT_SPRITE;
+		re->radius = 40;
+		re->customShader = cgs.media.smokePuffShader;
+		re->shaderRGBA[0] = 140;
+		re->shaderRGBA[1] = 180;
+		re->shaderRGBA[2] = 255;
+		re->shaderRGBA[3] = 255;
+		VectorCopy( org, re->origin );
+		re->origin[2] += 20;
+		return;
+	}
 
 	le = CG_AllocLocalEntity();
 	le->leFlags = 0;

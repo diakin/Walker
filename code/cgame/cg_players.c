@@ -2951,6 +2951,66 @@ static void CG_ShieldBubble( centity_t *cent ) {
 
 /*
 ===============
+CG_SeaSink
+
+WALKER 05.12.2026: a robot drowning in the sea (STAT_SEA permille in entityState angles2[PITCH],
+game G_SeaSink): it is already under water; the model goes down by SEA_SINK_DEPTH more and lists,
+bubbles rise from it, and the water boils white over it.
+===============
+*/
+static void CG_SeaSink( centity_t *cent, refEntity_t *legs ) {
+	float	share, list;
+	vec3_t	point, end, velocity, axis1, axis2;
+	int		number, step;
+
+	share = cent->currentState.angles2[PITCH] / 1000.0f;
+	if ( share <= 0 ) {
+		return;
+	}
+	if ( share > 1 ) {
+		share = 1;
+	}
+	legs->origin[2] -= SEA_SINK_DEPTH * share * share;
+	list = DEG2RAD( 14.0f * share * share ) * ( ( cent->currentState.number & 1 ) ? 1 : -1 );
+	VectorScale( legs->axis[1], cos( list ), axis1 );
+	VectorMA( axis1, sin( list ), legs->axis[2], axis1 );
+	VectorScale( legs->axis[2], cos( list ), axis2 );
+	VectorMA( axis2, -sin( list ), legs->axis[1], axis2 );
+	VectorCopy( axis1, legs->axis[1] );
+	VectorCopy( axis2, legs->axis[2] );
+	if ( share >= 1 ) {
+		return;
+	}
+	if ( cg.time - cent->pe.lavaPuffTime < 110 - 60 * share ) {
+		return;
+	}
+	cent->pe.lavaPuffTime = cg.time;
+	// bubbles from the robot up to the surface
+	VectorCopy( cent->lerpOrigin, point );
+	point[0] += crandom() * 18;
+	point[1] += crandom() * 18;
+	VectorCopy( point, end );
+	for ( step = 0; step < 40; step++ ) {		// the surface: the first point above without water
+		end[2] += 8;
+		if ( !( trap_CM_PointContents( end, 0 ) & CONTENTS_WATER ) ) {
+			break;
+		}
+	}
+	CG_BubbleTrail( point, end, 16 );
+	// the water boils over the robot: white foam at the surface
+	for ( number = 0; number < 2; number++ ) {
+		VectorCopy( end, point );
+		point[0] += crandom() * 30;
+		point[1] += crandom() * 30;
+		point[2] -= 2;
+		VectorSet( velocity, crandom() * 14, crandom() * 14, 2 + random() * 4 );
+		CG_SmokePuff( point, velocity, 8 + random() * 8 + 6 * share, 0.85f, 0.92f, 1.0f, 0.45f,
+			500 + random() * 300, cg.time, 0, 0, cgs.media.smokePuffShader );
+	}
+}
+
+/*
+===============
 CG_LavaSink
 
 WALKER 05.12.2026: a robot in lava (STAT_LAVA permille in entityState angles2[ROLL], game
@@ -3097,6 +3157,7 @@ void CG_Player( centity_t *cent ) {
 
 	VectorCopy( cent->lerpOrigin, legs.origin );
 	CG_LavaSink( cent, &legs );			// WALKER 05.12.2026: sinking in lava
+	CG_SeaSink( cent, &legs );			// WALKER 05.12.2026: drowning in the sea
 
 	VectorCopy( cent->lerpOrigin, legs.lightingOrigin );
 	legs.shadowPlane = shadowPlane;

@@ -61,6 +61,9 @@ Creative Commons «С указанием авторства — С сохран�
 - `make_map_islands.py` — карта wk_islands: рельеф, постройки, текстуры, небо, шейдеры.
 - `make_map_inferno.py`, `make_inferno_textures.py`, `make_inferno_skeleton.py` — карта wk_inferno: текстуры
   и небо в духе шутеров 90-х, скелеты, звуки лавы; материалы Doom не использованы.
+- `make_map_harbor.py`, `make_harbor_textures.py` — карта wk_harbor: текстуры (дерево, солома, черепица, камень,
+  вода), корабли, деревья, звуки прибоя и врат; всё процедурное, материалы Ultima Online не использованы
+  (скриншоты пользователя служили только образцом стиля).
 - `make_botfiles.py` — файлы ботов (характеры, настройки оружия, фразы) и окраски робота desert и urban;
   заголовки `chars.h` и `inv.h` копируются из `code/game` (GPL v2).
 

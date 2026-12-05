@@ -331,6 +331,7 @@ struct gclient_s {
 
 	int			airOutTime;
 	int			lavaTime;		// WALKER 05.12.2026: level.time the robot fell into lava, 0 - not in lava
+	int			seaTime;		// WALKER 05.12.2026: level.time the water closed over the robot, 0 - not under
 
 	int			lastKillTime;		// for multiple kill rewards
 
@@ -399,6 +400,7 @@ typedef struct {
 	int			follow1, follow2;		// clientNums for auto-follow spectators
 
 	int			snd_fry;				// sound index for standing in lava
+	int			snd_bubbles;			// WALKER 05.12.2026: a robot drowning in the sea
 
 	int			warmupModificationCount;	// for detecting if g_warmup is changed
 

@@ -606,6 +606,10 @@ void SP_worldspawn( void ) {
 		sscanf( s, "%f %f", &level.fogInner, &level.fogOuter );
 	}
 
+	// WALKER 05.12.2026: a map with a sea - robots walk on the bottom and drown (G_SeaSink)
+	G_SpawnString( "sea", "0", &s );
+	bg_seaWalk = atoi( s );
+
 	G_SpawnString( "enableDust", "0", &s );
 	trap_Cvar_Set( "g_enableDust", s );
 

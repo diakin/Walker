@@ -783,6 +783,7 @@ static void CG_ParseBarrier( void ) {
 
 	barrierHalf = 0;
 	fogInner = fogOuter = 0;
+	bg_seaWalk = 0;
 	// WALKER 05.12.2026: the renderer keeps one read position for the entity text; it goes back
 	// to the start only after the end. Read to the end first, so worldspawn is the next entity
 	while ( trap_GetEntityToken( key, sizeof( key ) ) ) {
@@ -800,6 +801,9 @@ static void CG_ParseBarrier( void ) {
 			}
 			if ( !Q_stricmp( key, "haze" ) ) {
 				CG_ParseHaze( value );
+			}
+			if ( !Q_stricmp( key, "sea" ) ) {		// WALKER 05.12.2026: robots walk on the sea bottom
+				bg_seaWalk = atoi( value );
 			}
 		}
 	}
@@ -834,6 +838,18 @@ float CG_FogDepth( const vec3_t point ) {
 	return depth < 0 ? 0 : ( depth > 1 ? 1 : depth );
 }
 
+/*
+=================
+CG_ParseWorldspawn
+
+WALKER 05.12.2026: the worldspawn keys right after the map is loaded (CG_Init): "sea" changes the
+movement (pmove walks on the bottom), so the prediction needs it before the first frame
+=================
+*/
+void CG_ParseWorldspawn( void ) {
+	CG_ParseBarrier();
+}
+
 void CG_DrawFogWarning( void ) {
 	float	depth;
 	vec4_t	veil = { 0.45f, 0.12f, 0.75f, 0 };
@@ -841,6 +857,18 @@ void CG_DrawFogWarning( void ) {
 
 	if ( !cg.snap || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR || ( cg.snap->ps.pm_flags & PMF_FOLLOW )
 		|| cg.snap->ps.stats[STAT_HEALTH] <= 0 ) {
+		return;
+	}
+	// WALKER 05.12.2026: the robot is drowning in the sea (STAT_SEA, game G_SeaSink)
+	if ( cg.snap->ps.stats[STAT_SEA] > 0 && cg.snap->ps.stats[STAT_SEA] < 1000 ) {
+		vec4_t	water = { 0.05f, 0.18f, 0.4f, 0 };
+		vec4_t	text = { 0.75f, 0.9f, 1.0f, 1 };
+
+		water[3] = 0.2f + 0.45f * cg.snap->ps.stats[STAT_SEA] / 1000.0f;
+		CG_FillRect( 0, 0, 640, 480, water );
+		text[3] = ( cg.time / 300 ) & 1 ? 1.0f : 0.55f;
+		CG_DrawStringExt( 320 - 15 * 7, 140, "YOU ARE SINKING!", text, qtrue, qtrue, 15, 20, 0 );
+		CG_DrawStringExt( 320 - 13 * 7, 166, "GET OUT OF THE WATER", text, qtrue, qtrue, 13, 16, 0 );
 		return;
 	}
 	depth = CG_FogDepth( cg.snap->ps.origin );

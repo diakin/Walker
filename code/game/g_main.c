@@ -527,6 +527,9 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 
 	// parse the key/value pairs and spawn gentities
 	G_SpawnEntitiesFromString();
+	if ( bg_seaWalk ) {
+		level.snd_bubbles = G_SoundIndex( "sound/world/sea_sink.wav" );	// WALKER 05.12.2026: worldspawn "sea" is read just above
+	}
 
 	// general initialization
 	G_FindTeams();

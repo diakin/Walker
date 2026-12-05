@@ -28,6 +28,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #include "bg_local.h"
 
 pmove_t		*pm;
+int			bg_seaWalk;		// WALKER 05.12.2026: robots walk on the sea bottom (worldspawn "sea")
 pml_t		pml;
 
 // movement parameters
@@ -192,8 +193,8 @@ static void PM_Friction( void ) {
 
 	drop = 0;
 
-	// apply ground friction
-	if ( pm->waterlevel <= 1 ) {
+	// apply ground friction (WALKER: on the sea bottom too)
+	if ( pm->waterlevel <= 1 || bg_seaWalk ) {
 		if ( pml.walking && !(pml.groundTrace.surfaceFlags & SURF_SLICK) ) {
 			// if getting knocked back, no friction
 			if ( ! (pm->ps->pm_flags & PMF_TIME_KNOCKBACK) ) {
@@ -503,8 +504,8 @@ static qboolean	PM_CheckWaterJump( void ) {
 		return qfalse;
 	}
 
-	// check for water jump
-	if ( pm->waterlevel != 2 ) {
+	// check for water jump (WALKER: robots on the sea bottom do not climb out by a water jump)
+	if ( pm->waterlevel != 2 || bg_seaWalk ) {
 		return qfalse;
 	}
 
@@ -797,7 +798,7 @@ static void PM_WalkMove( void ) {
 	float		accelerate;
 	float		vel;
 
-	if ( pm->waterlevel > 2 && DotProduct( pml.forward, pml.groundTrace.plane.normal ) > 0 ) {
+	if ( pm->waterlevel > 2 && !bg_seaWalk && DotProduct( pml.forward, pml.groundTrace.plane.normal ) > 0 ) {
 		// begin swimming
 		PM_WaterMove();
 		return;
@@ -1438,7 +1439,7 @@ static void PM_Footsteps( void ) {
 			PM_ContinueLegsAnim( LEGS_IDLECR );
 		}
 		// airborne leaves position in cycle intact, but doesn't advance
-		if ( pm->waterlevel > 1 ) {
+		if ( pm->waterlevel > 1 && !bg_seaWalk ) {
 			PM_ContinueLegsAnim( LEGS_SWIM );
 		}
 		return;
@@ -2100,8 +2101,8 @@ void PmoveSingle (pmove_t *pmove) {
 		PM_AirMove();
 	} else if (pm->ps->pm_flags & PMF_TIME_WATERJUMP) {
 		PM_WaterJumpMove();
-	} else if ( pm->waterlevel > 1 ) {
-		// swimming
+	} else if ( pm->waterlevel > 1 && !bg_seaWalk ) {
+		// swimming (WALKER: not on a map with a sea - robots walk on the bottom)
 		PM_WaterMove();
 	} else if ( pml.walking ) {
 		// walking on ground

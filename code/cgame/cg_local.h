@@ -1473,6 +1473,7 @@ void	CG_BattleResultFrame( void );		// WALKER 04.12.2026: the results after the 
 qboolean CG_RobotChoiceWaiting( void );
 float	CG_FogDepth( const vec3_t point );
 void	CG_DrawFogWarning( void );
+void	CG_ParseWorldspawn( void );
 void	CG_DrawRobotStatus( void );		// WALKER: the own robot in the upper left corner
 void	CG_DrawHealthBars( void );
 void	CG_AddBarrier( void );

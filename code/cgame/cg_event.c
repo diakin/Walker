@@ -129,7 +129,7 @@ static void CG_Obituary( entityState_t *ent ) {
 		message = "was squished";
 		break;
 	case MOD_WATER:
-		message = "sank like a rock";
+		message = "sank in the sea";	// WALKER 05.12.2026
 		break;
 	case MOD_SLIME:
 		message = "melted";

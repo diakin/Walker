@@ -2012,6 +2012,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 	CG_LoadingString( "graphics" );
 
 	CG_RegisterGraphics();
+	CG_ParseWorldspawn();		// WALKER 05.12.2026: "sea" (pmove) - before the first prediction
 
 	CG_LoadingString( "clients" );
 

@@ -290,6 +290,26 @@ void trigger_teleporter_touch (gentity_t *self, gentity_t *other, trace_t *trace
 		return;
 	}
 
+	// WALKER 05.12.2026: a robot at the exit is not killed (G_KillBox in TeleportPlayer): the gate
+	// waits until the exit is free, the robot in it goes through then
+	if ( other->client->sess.sessionTeam != TEAM_SPECTATOR ) {
+		int			touch[MAX_GENTITIES], count, i;
+		vec3_t		mins, maxs;
+
+		VectorAdd( dest->s.origin, other->r.mins, mins );
+		VectorAdd( dest->s.origin, other->r.maxs, maxs );
+		mins[2] += 1;
+		maxs[2] += 1;
+		count = trap_EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
+		for ( i = 0 ; i < count ; i++ ) {
+			gentity_t	*hit = &g_entities[touch[i]];
+
+			if ( hit != other && hit->client && hit->health > 0 && hit->r.contents ) {
+				return;
+			}
+		}
+	}
+
 	TeleportPlayer( other, dest->s.origin, dest->s.angles );
 }
 

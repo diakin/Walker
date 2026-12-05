@@ -382,7 +382,7 @@ void CopyToBodyQue( gentity_t *ent ) {
 		return;
 	}
 	// WALKER 05.12.2026: the robot sank in lava - nothing is left
-	if ( ent->client && ent->client->ps.stats[STAT_LAVA] >= 1000 ) {
+	if ( ent->client && ( ent->client->ps.stats[STAT_LAVA] >= 1000 || ent->client->ps.stats[STAT_SEA] >= 1000 ) ) {
 		return;
 	}
 

@@ -211,6 +211,43 @@ static void G_LavaSink( gentity_t *ent ) {
 
 /*
 ===============
+G_SeaSink
+
+WALKER 05.12.2026: a map with a sea (wk_harbor, worldspawn "sea" "1", bg_seaWalk): robots walk on
+the bottom, the deeper the slower (pmove: water friction and the wading speed). When the water
+closes over the robot (waterlevel 3: over the eyes) it drowns for SEA_DROWN_TIME: its speed falls
+to SEA_SLOWEST, the clients lower the model and send up bubbles (STAT_SEA, permille), then the
+robot is gone without a wreck. Out from under the water the count starts again.
+===============
+*/
+static void G_SeaSink( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	int			elapsed, permille;
+
+	if ( !bg_seaWalk || client->ps.pm_type == PM_DEAD || ent->health <= 0 ) {
+		return;				// a robot that drowned stays down (STAT_SEA 1000) until respawn
+	}
+	if ( ent->waterlevel < 3 || !( ent->watertype & CONTENTS_WATER ) || client->sess.sessionTeam == TEAM_SPECTATOR ) {
+		client->seaTime = 0;
+		client->ps.stats[STAT_SEA] = 0;
+		return;
+	}
+	if ( !client->seaTime ) {
+		client->seaTime = level.time;
+	}
+	elapsed = level.time - client->seaTime;
+	permille = elapsed >= SEA_DROWN_TIME ? 1000 : elapsed * 1000 / SEA_DROWN_TIME;
+	client->ps.stats[STAT_SEA] = permille;
+	client->ps.speed = (int)( client->ps.speed * ( 1.0f - ( 1.0f - SEA_SLOWEST ) * permille / 1000.0f ) );
+	if ( permille >= 1000 ) {
+		ent->health = 0;
+		client->ps.stats[STAT_HEALTH] = 0;
+		player_die( ent, &g_entities[ENTITYNUM_WORLD], &g_entities[ENTITYNUM_WORLD], 100000, MOD_WATER );
+	}
+}
+
+/*
+===============
 G_SetClientSound
 ===============
 */
@@ -223,6 +260,8 @@ void G_SetClientSound( gentity_t *ent ) {
 #endif
 	if (ent->waterlevel && (ent->watertype&(CONTENTS_LAVA|CONTENTS_SLIME)) ) {
 		ent->client->ps.loopSound = level.snd_fry;
+	} else if ( ent->client->ps.stats[STAT_SEA] > 0 && ent->client->ps.stats[STAT_SEA] < 1000 ) {
+		ent->client->ps.loopSound = level.snd_bubbles;	// WALKER 05.12.2026: drowning in the sea
 	} else {
 		ent->client->ps.loopSound = 0;
 	}
@@ -897,6 +936,7 @@ void ClientThink_real( gentity_t *ent ) {
 		G_RobotThink( ent, msec );
 		G_FogThink( ent, msec );
 		G_LavaSink( ent );		// WALKER 05.12.2026
+		G_SeaSink( ent );		// WALKER 05.12.2026
 	} else {
 		client->ps.speed = g_speed.value;
 	}
