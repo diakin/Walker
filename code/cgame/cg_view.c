@@ -223,8 +223,9 @@ CG_OffsetThirdPersonView
 CG_SpaceFallView
 
 WALKER 06.12.2026: the own robot fell from the station (STAT_SPACE, game G_SpaceFall): the camera
-is on the far side of the robot from the middle of the station and goes further away, the line
-of sight goes through the robot to the station it is leaving
+is on the far side of the robot from the middle of the station at the distance of the game camera
+and flies with it: the robot stays the same size, the station goes away; the line of sight goes
+through the robot to the station
 ===============
 */
 static qboolean CG_SpaceFallView( void ) {
@@ -246,10 +247,9 @@ static qboolean CG_SpaceFallView( void ) {
 	center[2] += 40;
 	VectorSubtract( center, station, out );
 	VectorNormalize( out );
-	distance = 130 + 130 * share;
+	distance = cg_thirdPersonRange.value;			// as close as in the game: it flies with the robot
 	VectorMA( center, distance, out, cg.refdef.vieworg );
-	cg.refdef.vieworg[2] -= 20 + 40 * share;			// a little below: the station is up there
-	VectorSubtract( station, cg.refdef.vieworg, out );
+	VectorSubtract( center, cg.refdef.vieworg, out );	// at the robot; the station is right behind it
 	vectoangles( out, cg.refdefViewAngles );
 	VectorCopy( cg.refdef.vieworg, lastOrigin );
 	VectorCopy( cg.refdefViewAngles, lastAngles );

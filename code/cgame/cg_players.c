@@ -3057,7 +3057,7 @@ CG_SpaceFall
 
 WALKER 06.12.2026: a robot that fell from the station (STAT_SPACE permille in entityState
 origin2[0], game G_SpaceFall): it turns round all three axes (about the middle of the body,
-faster and faster), from SPACE_PLASMA it glows in the red plasma of the atmosphere with a trail
+at a constant speed), from SPACE_PLASMA it glows in the red plasma of the atmosphere with a trail
 behind; when it has burst it is not drawn. Returns qfalse then.
 ===============
 */
@@ -3077,7 +3077,7 @@ static qboolean CG_SpaceFall( centity_t *cent, refEntity_t *legs ) {
 	}
 	number = cent->currentState.clientNum;
 	seconds = share * SPACE_FALL_TIME / 1000.0f;
-	spin = seconds * ( 0.4f + 0.6f * ( seconds > 1.5f ? 1.0f : seconds / 1.5f ) );
+	spin = seconds;							// the same speed all the way
 	angles[PITCH] = spin * ( 70 + 25 * ( number % 3 ) );
 	angles[YAW] = spin * ( 45 + 20 * ( number % 2 ) );
 	angles[ROLL] = spin * ( 95 - 15 * ( number % 4 ) ) * ( ( number & 1 ) ? 1 : -1 );
@@ -3247,6 +3247,7 @@ void CG_Player( centity_t *cent ) {
 	int				clientNum;
 	int				renderfx;
 	qboolean		noShadowVolume;
+	vec3_t			lightOrigin;		// WALKER 06.12.2026
 	qboolean		shadow;
 	float			shadowPlane;
 #ifdef MISSIONPACK
@@ -3327,11 +3328,17 @@ void CG_Player( centity_t *cent ) {
 	VectorCopy( cent->lerpOrigin, legs.origin );
 	CG_LavaSink( cent, &legs );			// WALKER 05.12.2026: sinking in lava
 	CG_SeaSink( cent, &legs );			// WALKER 05.12.2026: drowning in the sea
+	// WALKER 06.12.2026: a robot falling into space takes its light from high above the station
+	// (the light grid there: the sun and little sky light); under the station it was in its shadow
+	VectorCopy( cent->lerpOrigin, lightOrigin );
+	if ( cent->currentState.origin2[0] > 0 ) {
+		lightOrigin[2] = SPACE_LIGHT_HEIGHT;
+	}
 	if ( !CG_SpaceFall( cent, &legs ) ) {	// WALKER 06.12.2026: fell from the station into space
 		return;					// burst in the atmosphere: nothing left
 	}
 
-	VectorCopy( cent->lerpOrigin, legs.lightingOrigin );
+	VectorCopy( lightOrigin, legs.lightingOrigin );
 	legs.shadowPlane = shadowPlane;
 	legs.renderfx = renderfx;
 	VectorCopy (legs.origin, legs.oldorigin);	// don't positionally lerp at all
@@ -3354,7 +3361,7 @@ void CG_Player( centity_t *cent ) {
 
 	torso.customSkin = ci->torsoSkin;
 
-	VectorCopy( cent->lerpOrigin, torso.lightingOrigin );
+	VectorCopy( lightOrigin, torso.lightingOrigin );
 
 	CG_PositionRotatedEntityOnTag( &torso, &legs, ci->legsModel, "tag_torso");
 
@@ -3600,7 +3607,7 @@ void CG_Player( centity_t *cent ) {
 	}
 	head.customSkin = ci->headSkin;
 
-	VectorCopy( cent->lerpOrigin, head.lightingOrigin );
+	VectorCopy( lightOrigin, head.lightingOrigin );
 
 	CG_PositionRotatedEntityOnTag( &head, &torso, ci->torsoModel, "tag_head");
 
