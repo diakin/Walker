@@ -2560,6 +2560,8 @@ void Com_Init( char *commandLine ) {
 
 	s = va("%s %s %s", Q3_VERSION, CPUSTRING, __DATE__ );
 	com_version = Cvar_Get ("version", s, CVAR_ROM | CVAR_SERVERINFO );
+	// WALKER 05.12.2026: version.build (date) for the main menu, under the title
+	Cvar_Get( "walker_version", WALKER_VERSION "." WALKER_BUILD " (" WALKER_DATE ")", CVAR_ROM );
 
 	Sys_Init();
 	Netchan_Init( Com_Milliseconds() & 0xffff );	// pick a port value that should be nice and random

@@ -228,6 +228,14 @@ static void Main_MenuDraw( void ) {
 
 	// WALKER: game title instead of the Quake III banner model
 	UI_DrawBannerString( 320, 40, "WALKER", UI_CENTER|UI_DROPSHADOW, color_orange );
+	{	// WALKER 05.12.2026: the version under the title (cvar walker_version of the engine)
+		char	versionText[64], versionLine[80];
+		trap_Cvar_VariableStringBuffer( "walker_version", versionText, sizeof( versionText ) );
+		if ( versionText[0] ) {
+			Com_sprintf( versionLine, sizeof( versionLine ), "ver %s", versionText );
+			UI_DrawString( 320, 84, versionLine, UI_CENTER|UI_SMALLFONT, color );
+		}
+	}
 
 	if (strlen(s_errorMessage.errorMessage))
 	{
