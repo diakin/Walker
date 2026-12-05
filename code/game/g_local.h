@@ -332,6 +332,7 @@ struct gclient_s {
 	int			airOutTime;
 	int			lavaTime;		// WALKER 05.12.2026: level.time the robot fell into lava, 0 - not in lava
 	int			seaTime;		// WALKER 05.12.2026: level.time the water closed over the robot, 0 - not under
+	int			spaceTime;		// WALKER 06.12.2026: level.time the robot fell from the station (G_SpaceFall)
 
 	int			lastKillTime;		// for multiple kill rewards
 

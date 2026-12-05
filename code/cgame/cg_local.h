@@ -172,6 +172,7 @@ typedef struct {
 	// speed: a slower robot takes the same steps less often (CG_PlayerAnimation)
 	int				abilityTime;	// WALKER 03.12.2026: cg.time of the last EV_ABILITY (the burst of the dash)
 	int				lavaPuffTime;	// WALKER 05.12.2026: cg.time of the last smoke puff over a robot sinking in lava
+	qboolean		spaceArmGone;	// WALKER 06.12.2026: the arm torn off in the atmosphere already flew away
 	int				nozzleHotTime;	// WALKER 03.12.2026: cg.time the dash was last seen on: the nozzles cool from it
 	int				shieldHitTime;	// WALKER 03.12.2026: cg.time of the last hit on the shield (CG_ShieldBubble)
 	vec3_t			shieldHitDir;	// towards the shooter
@@ -1524,6 +1525,7 @@ void CG_BigExplode( vec3_t playerOrigin );
 void CG_Bleed( vec3_t origin, int entityNum );
 void CG_RobotHitFlash( const vec3_t origin, int robotWeapon );
 
+void CG_SpaceBurst( vec3_t origin, int target );
 localEntity_t *CG_MakeExplosion( vec3_t origin, vec3_t dir,
 								qhandle_t hModel, qhandle_t shader, int msec,
 								qboolean isSprite );

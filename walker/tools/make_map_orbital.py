@@ -4,7 +4,8 @@ python3 walker/tools/make_map_orbital.py <данные игры> <папка к�
 
 Станция в открытом космосе в духе терран StarCraft: стальные палубы, тяжёлые постройки с
 жёлто-чёрными полосами, тёплые окна, ракетные башни. Внизу за краем станции — планета, вокруг
-звёзды. Поле не квадратное: край станции — многоугольник с ограждением. Две высоты: нижняя палуба
+звёзды. Поле не квадратное: край станции — многоугольник без ограждения (06.12.2026: упавший робот
+уходит в космос и сгорает в атмосфере, game G_SpaceFall). Две высоты: нижняя палуба
 и верхние палубы на 128 выше (пандусы наверх, спрыгнуть можно с любого края без ограждения).
 Расстановка и баланс — orbital_layout.py и orbital_balance.py; постройки и текстуры —
 make_orbital_props.py.
@@ -52,6 +53,7 @@ SHEEN = {op.STEEL: 0.35, op.STEEL_DARK: 0.3}
 GLINT = {op.STEEL: 0.3, op.STEEL_DARK: 0.25}
 DECK, DECK_HIGH, WALL, HULL = 'or_deck', 'or_deck_hi', 'or_wall', 'or_hull'
 LAMP_COLOR = (1.0, 0.78, 0.5)
+SPACE_FALL_DEPTH = 100         # робот ниже нижней палубы на столько - потерян в космосе
 
 isl.SKY_SHADER = 'orbital_sky'
 isl.EXTRA_DEFINED.update({'textures/walker/orbital_sky', f'textures/walker/{DECK}', f'textures/walker/{DECK_HIGH}'})
@@ -255,28 +257,22 @@ LIGHTS = []
 
 
 def outer_edge():
-    """край станции: ограждение, фонари, невидимая стена; ограждения верхних палуб."""
+    """край станции: ограждения нет (06.12.2026: робот может упасть в космос, G_SpaceFall), по
+    краю жёлто-чёрная полоса и фонари; ограждения верхних палуб (DECK_RAILS) остаются."""
     outline = ccw(lay.PLATFORM)
-    rails_done = 0
     for index, (first, second) in enumerate(edge_segments(outline)):
-        z = lay.HIGH_Z if lay.floor_at(*((first + second) / 2 + _inward(outline, first, second) * 40)) > lay.BASE_Z + 1 else lay.BASE_Z
-        mesh = props.Mesh()
-        direction = (second - first) / np.linalg.norm(second - first)
         inward = _inward(outline, first, second)
-        start, end = first + inward * 10, second + inward * 10
-        props.railing(mesh, [start, end], z, 40, 64, op.STEEL_DARK)
-        props.add_prop(f'rail_{rails_done}', mesh)
-        rails_done += 1
+        z = lay.HIGH_Z if lay.floor_at(*((first + second) / 2 + inward * 40)) > lay.BASE_Z + 1 else lay.BASE_Z
+        mesh = props.Mesh()
+        a, b = first + inward * 9, second + inward * 9
+        props.beam(mesh, op.HAZARD, (a[0], a[1], z + 1), (b[0], b[1], z + 1), 14, 2)
+        props.add_prop(f'edge_{index}', mesh)
         if index % 2 == 0:
-            lamp_spot = (first + second) / 2 + inward * 18
+            lamp_spot = (first + second) / 2 + inward * 26
             lamp, lights = props.lamp_post((lamp_spot[0], lamp_spot[1], z), z + 120, inward)
             props.add_prop(f'lamp_{index}', lamp)
             for light in lights:
                 LIGHTS.append((light[0], light[1], light[2] - 6, 220, LAMP_COLOR))
-        # невидимая стена снаружи
-        outward = -inward
-        quad = [first - direction * 20, second + direction * 20, second + direction * 20 + outward * 48, first - direction * 20 + outward * 48]
-        isl.add_prism(ccw([tuple(point) for point in quad]), lay.BASE_Z - 80, 1400, 'common/clip', 'common/clip', 'common/clip')
     for rail_index, rail in enumerate(lay.DECK_RAILS):
         mesh = props.Mesh()
         props.railing(mesh, rail, lay.HIGH_Z, 40, 64, op.STEEL_DARK)
@@ -295,14 +291,11 @@ def _inward(outline, first, second):
 
 
 def deck_kerbs():
-    """полосы предупреждения по краю верхних палуб (кроме сторон на краю станции)."""
-    platform = ccw(lay.PLATFORM)
+    """полосы предупреждения по краю верхних палуб."""
     count = 0
     for name in lay.DECKS:
         outline = ccw(lay.deck_polygon(name))
         for first, second in edge_segments(outline, 600):
-            if on_edge_of(platform, tuple(first), tuple(second), 30):
-                continue
             direction = (second - first) / np.linalg.norm(second - first)
             inward = np.array([-direction[1], direction[0]])
             mesh = props.Mesh()
@@ -638,7 +631,7 @@ def add_hull():
     """оболочка неба со всех сторон, в том числе снизу (под станцией космос)."""
     margin = 16
     half = lay.HALF
-    low, high = -1600, 1800
+    low, high = -2400, 1800
     sky = isl.SKY_SHADER
     for bx0, by0, bz0, bx1, by1, bz1 in [
             (-half - margin, -half - margin, low - margin, half + margin, half + margin, low),
@@ -705,7 +698,9 @@ def emissive(text):
 
 def write_map(pads):
     worldspawn = {'classname': 'worldspawn', 'message': mb.TITLE, 'ambient': str(mb.AMBIENT), '_color': WORLD_COLOR,
-                  'gridsize': '128 128 128', '_blocksize': '0 0 0', 'barrier': '0', 'sunshadow': f'{mb.SUN_SHADOW:g}'}
+                  'gridsize': '128 128 128', '_blocksize': '0 0 0', 'barrier': '0', 'sunshadow': f'{mb.SUN_SHADOW:g}',
+                  # 06.12.2026: упавший с края робот уходит в космос и сгорает (game G_SpaceFall)
+                  'spacefall': f'{lay.BASE_Z - SPACE_FALL_DEPTH} 0 0 {lay.BASE_Z}'}
     entities = []
     for letter, (x, y, z) in pads.items():
         entities.append({'classname': 'team_beacon', 'origin': f'{x} {y} {int(z)}', 'radius': str(lay.BEACON_RADIUS),

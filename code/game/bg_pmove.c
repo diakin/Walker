@@ -29,6 +29,8 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 
 pmove_t		*pm;
 int			bg_seaWalk;		// WALKER 05.12.2026: robots walk on the sea bottom (worldspawn "sea")
+int			bg_spaceFallOn;	// WALKER 06.12.2026: a station in space (worldspawn "spacefall")
+float		bg_spaceFall[4];	// z below which a robot is lost, the middle of the station x y, its floor
 pml_t		pml;
 
 // movement parameters
@@ -2088,6 +2090,15 @@ void PmoveSingle (pmove_t *pmove) {
 
 	if ( pm->ps->pm_type == PM_INTERMISSION || pm->ps->pm_type == PM_SPINTERMISSION) {
 		return;		// no movement at all
+	}
+
+	// WALKER 06.12.2026: fell from the station into space (STAT_SPACE, game G_SpaceFall): no
+	// control and no gravity - the robot drifts away with the velocity it got, nothing to hit
+	if ( pm->ps->stats[STAT_SPACE] > 0 && pm->ps->pm_type == PM_NORMAL ) {
+		VectorMA( pm->ps->origin, pml.frametime, pm->ps->velocity, pm->ps->origin );
+		pm->ps->groundEntityNum = ENTITYNUM_NONE;
+		PM_DropTimers();
+		return;
 	}
 
 	// set watertype, and waterlevel
