@@ -2407,6 +2407,48 @@ static float CG_RobotSpotRadius( const clientInfo_t *ci ) {
 	cachedRadius[slot] = half;
 	return half;
 }
+/*
+===============
+CG_NoteRobotTop
+
+WALKER 06.12.2026: the top of the drawn robot over its origin, for the health bar
+(cg_beacons.c CG_DrawHealthBars): the bounds of the torso and head models placed on
+their tags. The bounds are kept per client and model (model bounds calls cost in
+the interpreted cgame).
+===============
+*/
+float	cg_robotTop[MAX_GENTITIES];
+
+void CG_NoteRobotTop( centity_t *cent, const clientInfo_t *ci, const refEntity_t *torso, const refEntity_t *head ) {
+	static qhandle_t	cachedTorso[MAX_CLIENTS], cachedHead[MAX_CLIENTS];
+	static float		torsoTop[MAX_CLIENTS], headTop[MAX_CLIENTS];
+	int					slot = ( ci - cgs.clientinfo ) & ( MAX_CLIENTS - 1 );
+	vec3_t				mins, maxs;
+	float				top;
+
+	if ( cachedTorso[slot] != ci->torsoModel || cachedHead[slot] != ci->headModel ) {
+		cachedTorso[slot] = ci->torsoModel;
+		cachedHead[slot] = ci->headModel;
+		torsoTop[slot] = headTop[slot] = 0;
+		if ( ci->torsoModel ) {
+			trap_R_ModelBounds( ci->torsoModel, mins, maxs );
+			torsoTop[slot] = maxs[2];
+		}
+		if ( ci->headModel ) {
+			trap_R_ModelBounds( ci->headModel, mins, maxs );
+			headTop[slot] = maxs[2];
+		}
+	}
+	top = torso->origin[2] + torsoTop[slot] * torso->axis[2][2];
+	if ( head->hModel && headTop[slot] > 0 ) {
+		float	headLevel = head->origin[2] + headTop[slot] * head->axis[2][2];
+		if ( headLevel > top ) {
+			top = headLevel;
+		}
+	}
+	cg_robotTop[cent->currentState.number] = top - cent->lerpOrigin[2];
+}
+
 #define	SHADE_FADE_TIME		250
 #define	SHADE_TRACE_TIME	120		// msec between traces toward the sun (the fade hides it)
 #define	SHADE_TRACE_MOVE	24		// or after the robot moved this far
@@ -3533,6 +3575,7 @@ void CG_Player( centity_t *cent ) {
 	VectorCopy( cent->lerpOrigin, head.lightingOrigin );
 
 	CG_PositionRotatedEntityOnTag( &head, &torso, ci->torsoModel, "tag_head");
+	CG_NoteRobotTop( cent, ci, &torso, &head );
 
 	head.shadowPlane = shadowPlane;
 	head.renderfx = renderfx;

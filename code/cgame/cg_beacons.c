@@ -628,7 +628,8 @@ red over the others (in a game without teams all are others). The game sends
 health in percent in entityState generic1 (g_active.c, ClientEndFrame).
 =================
 */
-#define HEALTH_BAR_HEIGHT		108		// over the robot's origin
+#define HEALTH_BAR_HEIGHT		108		// over the robot's origin, while its top is unknown
+#define HEALTH_BAR_GAP			12		// WALKER 06.12.2026: over the top of the drawn robot
 #define HEALTH_BAR_DISTANCE		6000	// units, 1200 m
 #define HEALTH_BAR_WIDTH		40
 #define NAME_WIDTH				5.5f	// WALKER 04.12.2026: the name over the bars
@@ -663,7 +664,9 @@ void CG_DrawHealthBars( void ) {
 			continue;
 		}
 		VectorCopy( cent->lerpOrigin, point );
-		point[2] += HEALTH_BAR_HEIGHT;
+		// WALKER 06.12.2026: just over the drawn robot (cg_players.c CG_NoteRobotTop),
+		// not at one height for all robots: the bar hung high over the small ones
+		point[2] += cg_robotTop[state->number] > 8 ? cg_robotTop[state->number] + HEALTH_BAR_GAP : HEALTH_BAR_HEIGHT;
 		VectorSubtract( point, cg.refdef.vieworg, delta );
 		distance = VectorLength( delta );
 		forward = DotProduct( delta, cg.refdef.viewaxis[0] );
