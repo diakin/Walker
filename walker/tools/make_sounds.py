@@ -502,22 +502,29 @@ def ground_step(variant, kind, generator=ground_rng):
 
 
 def drop_landing(generator=None):
-    """Приземление робота после выброски: тяжёлый удар о землю, лязг опор, осыпающийся грунт,
-    затем сброс давления в гидравлике. Своя случайность (05.12.2026)."""
+    """Приземление робота после выброски - удар о землю (05.12.2026, вторая редакция: без лязга
+    опор и шипения гидравлики - «вопль»; без реверберации, как шаги). Две ступни почти разом
+    (второй удар через 35 мс, чуть тише), глухой низкий удар 44-72 Гц со спадом высоты, толчок
+    грунта ниже 220 Гц, короткий хруст и осыпание земли в первые 0.25 с. Своя случайность."""
     generator = generator or np.random.default_rng(1206)
-    seconds = 1.6
+    seconds = 0.9
     t = time(seconds)
-    raw = generator.normal(0, 1, len(t))
-    boom = np.sin(2 * np.pi * (44 + 30 * np.exp(-t * 9)) * t) * envelope(seconds, 0.008, 0.35)
-    impact = band(raw, 40, 260, 3) * envelope(seconds, 0.006, 0.18)
-    clank = resonator(seconds, [150, 330, 610, 1020, 1530], 0.16, [1, 0.8, 0.5, 0.3, 0.2], generator)
-    debris = band(grains(t, 140, 0.12, 0.003, 0.012, generator), 500, 2600)
-    hiss = band(generator.normal(0, 1, len(t)), 1500, 7000, 2) * np.exp(-((t - 0.55) / 0.22) ** 2)
-    body = band(mix(boom * 1.6, impact * 1.2), 35, 400, 3)
+
+    def foot(pitch, strength):
+        raw = generator.normal(0, 1, len(t))
+        boom = np.sin(2 * np.pi * (pitch + 28 * np.exp(-t * 14)) * t) * envelope(seconds, 0.006, 0.12)
+        push = band(raw, 35, 220, 3) * envelope(seconds, 0.004, 0.07)
+        return (boom * 1.4 + push) * strength
+
+    second = int(0.035 * RATE)
+    body = foot(44, 1.0)
+    body[second:] += foot(44, 0.8)[:len(t) - second]
+    body = band(body, 30, 320, 3)
     body = body / (np.max(np.abs(body)) or 1)
-    sound = mix(body, clank / (np.max(np.abs(clank)) or 1) * 0.3, debris / (np.max(np.abs(debris)) or 1) * 0.18,
-                hiss * 0.03)
-    return fade_out(band(reverb(sound, 0.4, 0.1, generator), 0, 7000), 0.3)
+    crunch = band(grains(t, 90, 0.07, 0.003, 0.010, generator), 450, 2200)
+    crunch = crunch / (np.max(np.abs(crunch)) or 1)
+    sound = mix(body, crunch * 0.22)
+    return fade_out(band(sound, 0, 3500), 0.3)
 
 
 def main():

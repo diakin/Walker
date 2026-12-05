@@ -526,7 +526,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			cg.landTime = cg.time;
 		}
 		break;
-	case EV_ROBOT_LANDED:		// WALKER 05.12.2026: the robot of a drop touched the ground
+	case EV_ROBOT_LANDED:		// WALKER 05.12.2026: the robot of a drop touched the ground (pmove)
 		DEBUGNAME("EV_ROBOT_LANDED");
 		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.dropLandSound );
 		if ( clientNum == cg.predictedPlayerState.clientNum ) {

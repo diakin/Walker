@@ -1261,6 +1261,10 @@ void ClientSpawn(gentity_t *ent) {
 
 	// the respawned flag will be cleared after the attack and jump keys come up
 	client->ps.pm_flags |= PMF_RESPAWNED;
+	// WALKER 05.12.2026: the robot of the drop has not touched the ground yet (bg_pmove.c PM_CrashLand)
+	if ( client->sess.sessionTeam != TEAM_SPECTATOR ) {
+		client->ps.pm_flags |= PMF_DROP_LANDING;
+	}
 
 	trap_GetUsercmd( client - level.clients, &ent->client->pers.cmd );
 	SetClientViewAngle( ent, spawn_angles );
@@ -1305,9 +1309,6 @@ void ClientSpawn(gentity_t *ent) {
 			}
 		}
 	}
-
-	// WALKER 05.12.2026: the landing sound when the robot of this drop touches the ground
-	client->dropLanding = ( client->sess.sessionTeam != TEAM_SPECTATOR );
 
 	// run a client frame to drop exactly to the floor,
 	// initialize animations and other things

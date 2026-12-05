@@ -1044,6 +1044,18 @@ static void PM_CrashLand( void ) {
 	delta = vel + t * acc;
 	delta = delta*delta * 0.0001;
 
+	// WALKER 05.12.2026: the robot of a drop touches the ground: the knees take the blow
+	// (LEGS_LAND whole: before, after TIMER_LAND the legs went to LEGS_IDLE from the deepest
+	// bend at once), the sound of the blow on the ground; a predicted event - the sound comes
+	// in the same frame as the touch, not with the next snapshot. No fall sounds after it
+	if ( pm->ps->pm_flags & PMF_DROP_LANDING ) {
+		pm->ps->pm_flags &= ~PMF_DROP_LANDING;
+		PM_ForceLegsAnim( LEGS_LAND );
+		pm->ps->legsTimer = TIMER_LAND_ANIM;
+		PM_AddEvent( EV_ROBOT_LANDED );
+		return;
+	}
+
 	// decide which landing animation to use
 	// WALKER: only after a real fall (the one with a fall sound, delta over 7): a robot
 	// walking over bumpy ground leaves it for a moment again and again, and every time the
@@ -1054,7 +1066,7 @@ static void PM_CrashLand( void ) {
 		} else {
 			PM_ForceLegsAnim( LEGS_LAND );
 		}
-		pm->ps->legsTimer = TIMER_LAND;
+		pm->ps->legsTimer = TIMER_LAND_ANIM;		// WALKER 05.12.2026: the bend whole (was TIMER_LAND)
 	}
 
 	// ducking while falling doubles damage

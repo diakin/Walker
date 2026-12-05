@@ -1044,13 +1044,6 @@ void ClientThink_real( gentity_t *ent ) {
 	if ( ent->client->ps.eventSequence != oldEventSequence ) {
 		ent->eventTime = level.time;
 	}
-	// WALKER 05.12.2026: the robot of a drop is on the ground - the landing sound (not in the
-	// spawn frame itself: its events are cleared before the first snapshot)
-	if ( client->dropLanding && client->ps.groundEntityNum != ENTITYNUM_NONE && ent->health > 0
-		&& level.time - client->respawnTime > 50 ) {
-		client->dropLanding = qfalse;
-		G_AddEvent( ent, EV_ROBOT_LANDED, 0 );
-	}
 	if (g_smoothClients.integer) {
 		BG_PlayerStateToEntityStateExtraPolate( &ent->client->ps, &ent->s, ent->client->ps.commandTime, qtrue );
 	}

@@ -172,6 +172,7 @@ typedef enum {
 #define PMF_FOLLOW			4096	// spectate following another player
 #define PMF_SCOREBOARD		8192	// spectate as a scoreboard
 #define PMF_INVULEXPAND		16384	// invulnerability sphere set to full size
+#define	PMF_DROP_LANDING	32768	// WALKER 05.12.2026: the robot of a drop has not touched the ground yet
 
 #define	PMF_ALL_TIMES	(PMF_TIME_WATERJUMP|PMF_TIME_LAND|PMF_TIME_KNOCKBACK)
 
@@ -501,7 +502,7 @@ typedef enum {
 	EV_ROBOT_HIT,			// WALKER 29.11.2026: a hit on robot eventParm, robot weapon generic1 - 1 (the flash)
 	EV_ABILITY,				// WALKER 02.12.2026: the robot used its ability eventParm (robotAbility_t): the sound
 	EV_SHIELD_HIT,			// WALKER 03.12.2026: the shield of robot otherEntityNum took a hit from direction eventParm (DirToByte of the shot)
-	EV_ROBOT_LANDED			// WALKER 05.12.2026: the robot of a drop touched the ground (the landing sound)
+	EV_ROBOT_LANDED			// WALKER 05.12.2026: the robot of a drop touched the ground (the landing sound; pmove, predicted)
 
 } entity_event_t;
 

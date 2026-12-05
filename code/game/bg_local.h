@@ -29,6 +29,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define	JUMP_VELOCITY	270
 
 #define	TIMER_LAND		130
+#define	TIMER_LAND_ANIM	400		// WALKER 05.12.2026: LEGS_LAND whole (6 frames at 15 fps): the knees bend and straighten
 #define	TIMER_GESTURE	(34*66+50)
 
 #define	OVERCLIP		1.001f
