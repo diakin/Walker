@@ -2592,6 +2592,7 @@ static void CG_Draw2D( void ) {
 	CG_DrawVote();
 	CG_DrawTeamVote();
 	CG_DrawHealthBars();	// WALKER: bars over the robots
+	CG_DrawFogWarning();	// WALKER 05.12.2026: the fog at the edge of the map
 	CG_TargetUpdate();		// WALKER: target frame and weapon labels (cg_target.c)
 	CG_DrawTarget();
 	CG_DrawWeaponLabels();

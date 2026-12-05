@@ -518,7 +518,9 @@ void FogDrawSurfs( void ) {
 				int		s;
 
 				s = ds->side - b->sides;
-				if ( s <= 6 ) {	// not one of the reversed inside faces
+				// WALKER 05.12.2026: the reversed inside faces are separate allocations, so the pointer
+				// difference can be any number, also negative; only real sides of the brush count
+				if ( s >= 0 && s < b->numsides && s <= 6 ) {	// not one of the reversed inside faces
 					// this is a visible fog plane
 					if ( fog->visibleSide != -1 ) {
 						_printf( "WARNING: fog brush %i has multiple visible sides\n", b->brushnum );

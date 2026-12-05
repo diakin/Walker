@@ -643,7 +643,8 @@ typedef enum {
 	MOD_KAMIKAZE,
 	MOD_JUICED,
 #endif
-	MOD_GRAPPLE
+	MOD_GRAPPLE,
+	MOD_FOG				// WALKER 05.12.2026: dissolved in the fog at the edge of the map (G_FogThink)
 } meansOfDeath_t;
 
 

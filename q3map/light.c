@@ -104,6 +104,9 @@ float		skyLightIntensity;
 int			numSkyDirs;
 vec3_t		skyDirs[MAX_SKY_DIRS];
 vec3_t		skyDirColor;
+// WALKER 05.12.2026: colour of the sky light (-skycolor R G B); pale blue by default,
+// purple on wk_spires
+vec3_t		skyTint = { 0.86, 0.94, 1.10 };
 
 
 
@@ -439,9 +442,9 @@ void FindSkyBrushes( void ) {
 		}
 		// a surface facing up under open sky gets skyLightIntensity in total
 		// (the mean cosine over the hemisphere is about 0.5); light of a pale blue sky
-		skyDirColor[0] = 0.86 * 2 * skyLightIntensity / numSkyDirs;
-		skyDirColor[1] = 0.94 * 2 * skyLightIntensity / numSkyDirs;
-		skyDirColor[2] = 1.10 * 2 * skyLightIntensity / numSkyDirs;
+		skyDirColor[0] = skyTint[0] * 2 * skyLightIntensity / numSkyDirs;
+		skyDirColor[1] = skyTint[1] * 2 * skyLightIntensity / numSkyDirs;
+		skyDirColor[2] = skyTint[2] * 2 * skyLightIntensity / numSkyDirs;
 		_printf( "sky light %.0f from %i directions\n", skyLightIntensity, numSkyDirs );
 	}
 
@@ -2139,6 +2142,11 @@ int LightMain (int argc, char **argv) {
 		} else if (!strcmp(argv[i],"-patchshadows")) {
 			patchshadows = qtrue;
 			_printf ("Patch shadow casting enabled\n");
+		} else if (!strcmp(argv[i],"-skycolor")) {
+			skyTint[0] = atof( argv[i+1] );
+			skyTint[1] = atof( argv[i+2] );
+			skyTint[2] = atof( argv[i+3] );
+			i += 3;
 		} else if (!strcmp(argv[i],"-skylight")) {
 			skyLightIntensity = atof( argv[i+1] );
 			numSkyDirs = atoi( argv[i+2] );
@@ -2191,6 +2199,7 @@ int LightMain (int argc, char **argv) {
 				"   notrace        = don't cast any shadows\n"
 				"   extra          = enable super sampling for anti-aliasing\n"
 				"   skylight I N   = light from the sky dome, intensity I, N directions\n"
+				"   skycolor R G B = colour of the sky light (default 0.86 0.94 1.10)\n"
 				"   extrawide      = same as extra but smoothen more\n"
 				"   nogrid         = don't calculate light grid for dynamic model lighting\n"
 				"   novertex       = don't calculate vertex lighting\n"

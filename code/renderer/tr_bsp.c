@@ -1994,7 +1994,11 @@ static	void R_LoadFogs( lump_t *l, lump_t *brushesLump, lump_t *sidesLump ) {
 		// set the gradient vector
 		sideNum = LittleLong( fogs->visibleSide );
 
-		if ( sideNum == -1 ) {
+		// WALKER 05.12.2026: older q3map could write a garbage side number here; such a fog gets no gradient instead of a crash
+		if ( sideNum < 0 || sideNum >= LittleLong( brush->numSides ) || (unsigned)( firstSide + sideNum ) >= sidesCount ) {
+			if ( sideNum != -1 ) {
+				ri.Printf( PRINT_WARNING, "WARNING: fog %i has a bad visible side %i\n", i, sideNum );
+			}
 			out->hasSurface = qfalse;
 		} else {
 			out->hasSurface = qtrue;

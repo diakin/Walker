@@ -895,6 +895,7 @@ void ClientThink_real( gentity_t *ent ) {
 	if ( client->sess.sessionTeam != TEAM_SPECTATOR ) {
 		client->ps.speed = G_RobotSpeed( client );
 		G_RobotThink( ent, msec );
+		G_FogThink( ent, msec );
 		G_LavaSink( ent );		// WALKER 05.12.2026
 	} else {
 		client->ps.speed = g_speed.value;

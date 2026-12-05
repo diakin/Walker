@@ -602,6 +602,53 @@ void G_RobotThink( gentity_t *ent, int msec ) {
 
 /*
 =================
+G_FogThink
+
+WALKER 05.12.2026: the purple fog at the edge of the map (wk_spires, worldspawn "fogzone"
+"<inner> <outer>": half sizes of squares around the centre). A robot in the fog loses its
+structure, faster the deeper it goes: 5 % of the maximum a second at the edge of the fog,
+50 % at the wall in its depth (a robot walking straight in dies about at the wall). The
+shield and the armour do not help. The hits come every FOG_TICK, not every frame.
+=================
+*/
+#define FOG_TICK	250
+
+void G_FogThink( gentity_t *ent, int msec ) {
+	gclient_t	*client = ent->client;
+	float		depth, share, rate;
+	int			damage;
+
+	if ( level.fogOuter <= level.fogInner || ent->health <= 0 || client->ps.pm_type != PM_NORMAL ) {
+		client->fogResidual = 0;
+		return;
+	}
+	depth = fabs( ent->r.currentOrigin[0] ) > fabs( ent->r.currentOrigin[1] ) ? fabs( ent->r.currentOrigin[0] ) : fabs( ent->r.currentOrigin[1] );
+	depth -= level.fogInner;
+	if ( depth <= 0 ) {
+		client->fogResidual = 0;
+		return;
+	}
+	share = depth / ( level.fogOuter - level.fogInner );
+	if ( share > 1 ) {
+		share = 1;
+	}
+	rate = 0.05f + 0.45f * share * share;		// share of the maximum structure a second
+	client->fogResidual += (int)( rate * client->ps.stats[STAT_MAX_HEALTH] * msec );
+	if ( level.time - client->fogTime < FOG_TICK ) {
+		return;
+	}
+	client->fogTime = level.time;
+	damage = client->fogResidual / 1000;
+	if ( damage <= 0 ) {
+		return;
+	}
+	client->fogResidual -= damage * 1000;
+	G_Damage( ent, NULL, NULL, NULL, NULL, damage, DAMAGE_NO_PROTECTION | DAMAGE_NO_KNOCKBACK, MOD_FOG );
+}
+
+
+/*
+=================
 G_BattleScore
 
 WALKER 04.12.2026: the score of a battle for the results (the place in the team), as the

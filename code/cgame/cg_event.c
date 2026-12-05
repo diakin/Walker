@@ -143,6 +143,9 @@ static void CG_Obituary( entityState_t *ent ) {
 	case MOD_TRIGGER_HURT:
 		message = "was in the wrong place";
 		break;
+	case MOD_FOG:		// WALKER 05.12.2026
+		message = "dissolved in the fog";
+		break;
 	default:
 		message = NULL;
 		break;

@@ -1471,6 +1471,8 @@ void	CG_DrawBeacons( void );
 void	CG_RobotChoiceFrame( void );		// WALKER: the choice of the robot before a drop (cg_beacons.c)
 void	CG_BattleResultFrame( void );		// WALKER 04.12.2026: the results after the battle (cg_beacons.c)
 qboolean CG_RobotChoiceWaiting( void );
+float	CG_FogDepth( const vec3_t point );
+void	CG_DrawFogWarning( void );
 void	CG_DrawRobotStatus( void );		// WALKER: the own robot in the upper left corner
 void	CG_DrawHealthBars( void );
 void	CG_AddBarrier( void );
