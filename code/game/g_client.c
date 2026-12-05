@@ -381,6 +381,10 @@ void CopyToBodyQue( gentity_t *ent ) {
 	if ( contents & CONTENTS_NODROP ) {
 		return;
 	}
+	// WALKER 05.12.2026: the robot sank in lava - nothing is left
+	if ( ent->client && ent->client->ps.stats[STAT_LAVA] >= 1000 ) {
+		return;
+	}
 
 	// grab a body que and cycle to the next one
 	body = level.bodyQue[ level.bodyQueIndex ];

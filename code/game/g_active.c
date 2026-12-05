@@ -160,10 +160,7 @@ void P_WorldEffects( gentity_t *ent ) {
 			if ( envirosuit ) {
 				G_AddEvent( ent, EV_POWERUP_BATTLESUIT, 0 );
 			} else {
-				if (ent->watertype & CONTENTS_LAVA) {
-					G_Damage (ent, NULL, NULL, NULL, NULL, 
-						30*waterlevel, 0, MOD_LAVA);
-				}
+				// WALKER 05.12.2026: no damage from lava - the robot sinks (G_LavaSink)
 
 				if (ent->watertype & CONTENTS_SLIME) {
 					G_Damage (ent, NULL, NULL, NULL, NULL, 
@@ -175,6 +172,42 @@ void P_WorldEffects( gentity_t *ent ) {
 }
 
 
+
+/*
+===============
+G_LavaSink
+
+WALKER 05.12.2026: a robot that fell into lava (map wk_inferno, the chasm on the east) sinks:
+for LAVA_SINK_TIME its speed falls to LAVA_SLOWEST, the clients lower the model (STAT_LAVA,
+permille), then the robot is gone without a wreck (CopyToBodyQue leaves no body). Out of the
+lava the count starts again (the chasm has no way out, but a pushed robot could get back).
+===============
+*/
+static void G_LavaSink( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	int			elapsed, permille;
+
+	if ( client->ps.pm_type == PM_DEAD || ent->health <= 0 ) {
+		return;				// a robot that sank stays down (STAT_LAVA 1000) until respawn
+	}
+	if ( !ent->waterlevel || !( ent->watertype & CONTENTS_LAVA ) || client->sess.sessionTeam == TEAM_SPECTATOR ) {
+		client->lavaTime = 0;
+		client->ps.stats[STAT_LAVA] = 0;
+		return;
+	}
+	if ( !client->lavaTime ) {
+		client->lavaTime = level.time;
+	}
+	elapsed = level.time - client->lavaTime;
+	permille = elapsed >= LAVA_SINK_TIME ? 1000 : elapsed * 1000 / LAVA_SINK_TIME;
+	client->ps.stats[STAT_LAVA] = permille;
+	client->ps.speed = (int)( client->ps.speed * ( 1.0f - ( 1.0f - LAVA_SLOWEST ) * permille / 1000.0f ) );
+	if ( permille >= 1000 ) {
+		ent->health = 0;
+		client->ps.stats[STAT_HEALTH] = 0;
+		player_die( ent, &g_entities[ENTITYNUM_WORLD], &g_entities[ENTITYNUM_WORLD], 100000, MOD_LAVA );
+	}
+}
 
 /*
 ===============
@@ -862,6 +895,7 @@ void ClientThink_real( gentity_t *ent ) {
 	if ( client->sess.sessionTeam != TEAM_SPECTATOR ) {
 		client->ps.speed = G_RobotSpeed( client );
 		G_RobotThink( ent, msec );
+		G_LavaSink( ent );		// WALKER 05.12.2026
 	} else {
 		client->ps.speed = g_speed.value;
 	}
