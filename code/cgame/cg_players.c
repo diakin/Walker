@@ -1363,6 +1363,105 @@ static qboolean CG_FrameCrossed( int previous, int current, int contact, int num
 	return ( offset > 0 && offset <= travelled );
 }
 
+/*
+WALKER 05.12.2026: the ground map of the relief, maps/<map>.steps (walker/tools/make_step_masks.py):
+"WSTP", int width, int height, float a, b, c, d (s = x * a + c, t = y * b + d), then a byte
+per cell: 0 - none, 1 - grass, 2 - dirt, 3 - stone.
+*/
+#define STEP_MASK_MAX	( 256 * 256 )
+static struct {
+	int		width, height;
+	float	scaleS, scaleT, shiftS, shiftT;
+	byte	cells[STEP_MASK_MAX];
+} stepMask;
+
+void CG_LoadStepMask( void ) {
+	char			path[MAX_QPATH];
+	fileHandle_t	file;
+	int				length;
+	byte			header[28];
+
+	stepMask.width = stepMask.height = 0;
+	COM_StripExtension( cgs.mapname, path );
+	Q_strcat( path, sizeof( path ), ".steps" );
+	length = trap_FS_FOpenFile( path, &file, FS_READ );
+	if ( !file ) {
+		return;
+	}
+	if ( length > (int)sizeof( header ) ) {
+		trap_FS_Read( header, sizeof( header ), file );
+		if ( header[0] == 'W' && header[1] == 'S' && header[2] == 'T' && header[3] == 'P' ) {
+			memcpy( &stepMask.width, header + 4, 4 );
+			memcpy( &stepMask.height, header + 8, 4 );
+			memcpy( &stepMask.scaleS, header + 12, 4 );
+			memcpy( &stepMask.scaleT, header + 16, 4 );
+			memcpy( &stepMask.shiftS, header + 20, 4 );
+			memcpy( &stepMask.shiftT, header + 24, 4 );
+			if ( stepMask.width <= 0 || stepMask.height <= 0 || stepMask.width * stepMask.height > STEP_MASK_MAX
+				|| length < (int)sizeof( header ) + stepMask.width * stepMask.height ) {
+				stepMask.width = stepMask.height = 0;
+			} else {
+				trap_FS_Read( stepMask.cells, stepMask.width * stepMask.height, file );
+			}
+		}
+	}
+	trap_FS_FCloseFile( file );
+}
+
+/* the ground of the relief at a point: FOOTSTEP_GRASS / DIRT / STONE; no map - dirt */
+static int CG_StepMaskKind( const vec3_t point ) {
+	int		column, row;
+
+	if ( !stepMask.width ) {
+		return FOOTSTEP_DIRT;
+	}
+	column = (int)( ( point[0] * stepMask.scaleS + stepMask.shiftS ) * stepMask.width );
+	row = (int)( ( point[1] * stepMask.scaleT + stepMask.shiftT ) * stepMask.height );
+	if ( column < 0 || row < 0 || column >= stepMask.width || row >= stepMask.height ) {
+		return FOOTSTEP_DIRT;
+	}
+	switch ( stepMask.cells[row * stepMask.width + column] ) {
+	case 1:		return FOOTSTEP_GRASS;
+	case 3:		return FOOTSTEP_STONE;
+	default:	return FOOTSTEP_DIRT;
+	}
+}
+
+/*
+WALKER 05.12.2026: the kind of ground under the foot - a short trace down; the engine marks the
+surfaces by shader name (SURF_STEP_*, SURF_METALSTEPS; cm_load.c, scripts/walker_steps.txt).
+Ground of no kind (wood, clip brushes) - the robot's own step (fallback).
+*/
+static int CG_GroundStep( centity_t *cent, const vec3_t feet, int fallback ) {
+	trace_t	trace;
+	vec3_t	start, end;
+
+	VectorCopy( feet, start );
+	start[2] += 8;
+	VectorCopy( feet, end );
+	end[2] -= 24;
+	CG_Trace( &trace, start, NULL, NULL, end, cent->currentState.number, MASK_SOLID );
+	if ( trace.fraction == 1.0f ) {
+		return fallback;
+	}
+	if ( trace.surfaceFlags & SURF_METALSTEPS ) {
+		return FOOTSTEP_PLATE;
+	}
+	if ( ( trace.surfaceFlags & ( SURF_STEP_GRASS | SURF_STEP_DIRT ) ) == ( SURF_STEP_GRASS | SURF_STEP_DIRT ) ) {
+		return CG_StepMaskKind( trace.endpos );		// the relief
+	}
+	if ( trace.surfaceFlags & SURF_STEP_STONE ) {
+		return FOOTSTEP_STONE;
+	}
+	if ( trace.surfaceFlags & SURF_STEP_GRASS ) {
+		return FOOTSTEP_GRASS;
+	}
+	if ( trace.surfaceFlags & SURF_STEP_DIRT ) {
+		return FOOTSTEP_DIRT;
+	}
+	return fallback;
+}
+
 static void CG_PlayerFootsteps( centity_t *cent, clientInfo_t *ci ) {
 	lerpFrame_t	*legs;
 	int			anim, numFrames, current, previous, foot, contact, type;
@@ -1399,7 +1498,10 @@ static void CG_PlayerFootsteps( centity_t *cent, clientInfo_t *ci ) {
 		if ( CG_PointContents( feet, cent->currentState.number ) & ( CONTENTS_WATER | CONTENTS_SLIME ) ) {
 			type = FOOTSTEP_SPLASH;
 		} else {
-			type = ci->footsteps;
+			type = CG_GroundStep( cent, feet, ci->footsteps );
+		}
+		if ( cg_debugEvents.integer ) {
+			CG_Printf( "step %i: kind %i\n", cent->currentState.number, type );
 		}
 		// own channel for every step: a running robot steps faster than a splash dies away
 		trap_S_StartSound( NULL, cent->currentState.number, CHAN_AUTO, cgs.media.footsteps[type][rand() & 3] );

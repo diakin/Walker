@@ -1,0 +1,33 @@
+# WALKER 05.12.2026: the kind of ground of a shader for the sound of a robot's step.
+# Goes to pak0.pk3 as scripts/walker_steps.txt; read by the engine when it loads a map
+# (code/qcommon/cm_load.c CM_StepFlags), the sound is chosen by cgame (CG_GroundStep).
+#
+# A line: <kind> <shader> <shader> ... ; a name ending with * - any ending.
+# The first match wins, so the special names go before the general ones.
+# Kinds: grass, dirt, stone, metal, terrain (the relief: the ground is taken from
+# maps/<map>.steps - walker/tools/make_step_masks.py; no file - dirt).
+# A shader of no kind (wood, clip) - the robot's own step.
+
+metal	textures/walker/sp_gold* textures/walker/v_sp_gold*
+metal	textures/walker/metal_* textures/walker/v_metal_* textures/walker/hazard textures/walker/v_hazard
+metal	textures/walker/inf_metal* textures/walker/v_inf_metal* textures/walker/inf_hazard
+metal	textures/walker/inf_rust textures/walker/v_inf_rust textures/walker/hb_iron textures/walker/v_hb_iron
+metal	textures/walker/v_container_* textures/walker/v_crane_* textures/walker/v_car_* textures/walker/v_pipe*
+metal	textures/walker/v_pole textures/walker/v_fence textures/walker/v_wire textures/walker/rocket_white
+
+grass	textures/walker/hb_hay textures/walker/hb_thatch
+
+dirt	textures/walker/embankment
+
+stone	textures/walker/terrain_spires
+terrain	textures/walker/terrain*
+
+stone	textures/walker/concrete* textures/walker/v_concrete* textures/walker/pavement textures/walker/asphalt
+stone	textures/walker/road_* textures/walker/helipad textures/walker/step* textures/walker/granite
+stone	textures/walker/rock* textures/walker/v_rock* textures/walker/beacon_* textures/walker/v_beacon_*
+stone	textures/walker/inf_stone* textures/walker/v_inf_stone* textures/walker/inf_trim textures/walker/v_inf_trim
+stone	textures/walker/inf_brick textures/walker/inf_rock* textures/walker/v_bone
+stone	textures/walker/sp_* textures/walker/v_sp_*
+stone	textures/walker/hb_stone textures/walker/hb_cobble textures/walker/hb_cliff textures/walker/hb_boulder
+stone	textures/walker/hb_cave textures/walker/hb_plaster textures/walker/hb_tile textures/walker/hb_shingle
+stone	textures/mechtest/*

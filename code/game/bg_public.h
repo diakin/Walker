@@ -127,6 +127,7 @@ typedef enum { GENDER_MALE, GENDER_FEMALE, GENDER_NEUTER } gender_t;
 // WALKER: beacon capture (game/g_beacons.c, cgame/cg_beacons.c)
 #define	BEACON_RADIUS			150
 #define	BEACON_CAPTURE_TIME		8000	// ms from free to taken (from enemy: twice)
+#define	BEACON_GROUP_RATE		1.8f	// WALKER 05.12.2026: two or more robots of a team capture 1.8 times faster
 #define	BEACON_RESPAWN_TIME		5000	// ms from the loss of a robot to the next one
 
 /*
@@ -499,7 +500,8 @@ typedef enum {
 	EV_ROBOT_FIRE,			// WALKER: otherEntity fired the weapon s.weapon of slot eventParm
 	EV_ROBOT_HIT,			// WALKER 29.11.2026: a hit on robot eventParm, robot weapon generic1 - 1 (the flash)
 	EV_ABILITY,				// WALKER 02.12.2026: the robot used its ability eventParm (robotAbility_t): the sound
-	EV_SHIELD_HIT			// WALKER 03.12.2026: the shield of robot otherEntityNum took a hit from direction eventParm (DirToByte of the shot)
+	EV_SHIELD_HIT,			// WALKER 03.12.2026: the shield of robot otherEntityNum took a hit from direction eventParm (DirToByte of the shot)
+	EV_ROBOT_LANDED			// WALKER 05.12.2026: the robot of a drop touched the ground (the landing sound)
 
 } entity_event_t;
 

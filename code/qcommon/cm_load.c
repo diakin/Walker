@@ -85,6 +85,66 @@ void	CM_FloodAreaConnections (void);
 
 /*
 =================
+CM_StepFlags
+
+WALKER 05.12.2026: the kind of ground of a shader for the footstep sound (cgame CG_GroundStep):
+scripts/walker_steps.txt, lines "<grass|dirt|stone|metal> <shader> <shader> ...", a name may end
+with * (any ending); the first match wins, # - comment. "terrain" - both GRASS and DIRT: cgame
+looks at the ground map maps/<map>.steps. q3map knows nothing of it: the maps
+need no recompiling, a new shader needs a line.
+=================
+*/
+static int CM_StepFlags( const char *shader ) {
+	static char	*rules;
+	static qboolean	loaded;
+	char		*text, *token;
+	int			flags, length;
+
+	if ( !loaded ) {
+		loaded = qtrue;
+		length = FS_ReadFile( "scripts/walker_steps.txt", (void **)&text );
+		if ( length > 0 ) {
+			rules = Z_Malloc( length + 1 );
+			Com_Memcpy( rules, text, length );
+			rules[length] = 0;
+			FS_FreeFile( text );
+		}
+	}
+	if ( !rules ) {
+		return 0;
+	}
+	text = rules;
+	flags = 0;
+	while ( 1 ) {
+		token = COM_ParseExt( &text, qtrue );
+		if ( !token[0] ) {
+			return 0;
+		}
+		if ( token[0] == '#' ) {
+			SkipRestOfLine( &text );
+			continue;
+		}
+		if ( !Q_stricmp( token, "grass" ) ) {
+			flags = SURF_STEP_GRASS;
+		} else if ( !Q_stricmp( token, "dirt" ) ) {
+			flags = SURF_STEP_DIRT;
+		} else if ( !Q_stricmp( token, "stone" ) ) {
+			flags = SURF_STEP_STONE;
+		} else if ( !Q_stricmp( token, "metal" ) ) {
+			flags = SURF_METALSTEPS;
+		} else if ( !Q_stricmp( token, "terrain" ) ) {
+			flags = SURF_STEP_GRASS | SURF_STEP_DIRT;		// the relief: the ground from maps/<map>.steps
+		} else {
+			length = strlen( token );
+			if ( token[length - 1] == '*' ? !Q_stricmpn( token, shader, length - 1 ) : !Q_stricmp( token, shader ) ) {
+				return flags;
+			}
+		}
+	}
+}
+
+/*
+=================
 CMod_LoadShaders
 =================
 */
@@ -110,6 +170,7 @@ void CMod_LoadShaders( lump_t *l ) {
 	for ( i=0 ; i<count ; i++, in++, out++ ) {
 		out->contentFlags = LittleLong( out->contentFlags );
 		out->surfaceFlags = LittleLong( out->surfaceFlags );
+		out->surfaceFlags |= CM_StepFlags( out->shader );	// WALKER 05.12.2026
 	}
 }
 

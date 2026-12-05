@@ -526,6 +526,14 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			cg.landTime = cg.time;
 		}
 		break;
+	case EV_ROBOT_LANDED:		// WALKER 05.12.2026: the robot of a drop touched the ground
+		DEBUGNAME("EV_ROBOT_LANDED");
+		trap_S_StartSound( NULL, es->number, CHAN_AUTO, cgs.media.dropLandSound );
+		if ( clientNum == cg.predictedPlayerState.clientNum ) {
+			cg.landChange = -14;
+			cg.landTime = cg.time;
+		}
+		break;
 	case EV_FALL_MEDIUM:
 		DEBUGNAME("EV_FALL_MEDIUM");
 		// use normal pain sound

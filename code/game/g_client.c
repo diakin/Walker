@@ -1306,6 +1306,9 @@ void ClientSpawn(gentity_t *ent) {
 		}
 	}
 
+	// WALKER 05.12.2026: the landing sound when the robot of this drop touches the ground
+	client->dropLanding = ( client->sess.sessionTeam != TEAM_SPECTATOR );
+
 	// run a client frame to drop exactly to the floor,
 	// initialize animations and other things
 	client->ps.commandTime = level.time - 100;

@@ -426,6 +426,92 @@ def dash_thrust(seed=707, seconds=1.0):
     return (pop + steady) * tail
 
 
+# ---------------------------------------------------------------- шаги по грунту (05.12.2026)
+ground_rng = np.random.default_rng(1205)    # свой генератор: прежние звуки не меняются
+
+
+def fade_out(samples, seconds):
+    """Плавное затухание конца: без щелчка там, где обрывается хвост реверберации."""
+    samples = np.array(samples)
+    length = min(int(seconds * RATE), len(samples))
+    samples[-length:] *= np.linspace(1, 0, length) ** 2
+    return samples
+
+
+def grains(t, count, spread, click_low, click_high, generator):
+    """Россыпь коротких щелчков в начале шага (хруст, мелкие камни)."""
+    result = np.zeros_like(t)
+    for _ in range(count):
+        start = int((0.005 + generator.exponential(spread)) * RATE)
+        if start >= len(t) - 400:
+            continue
+        click_length = int(generator.uniform(click_low, click_high) * RATE)
+        click = generator.normal(0, 1, click_length) * np.hanning(click_length)
+        result[start:start + click_length] += click * generator.uniform(0.2, 1.0) * np.exp(-start / RATE / 0.12)
+    return result
+
+
+def ground_step(variant, kind, generator=ground_rng):
+    """Шаг робота по грунту: kind - 'dirt' (глухо, похрустывает), 'grass' (глухо, шуршит),
+    'stone' (с ударом в начале), 'metal' (удар по стальному листу). cgame CG_GroundStep."""
+    seconds = 0.9
+    t = time(seconds)
+    raw = generator.normal(0, 1, len(t))
+    pitch = 55 + variant * 3
+    thud = np.sin(2 * np.pi * (pitch + 10 * np.exp(-t * 12)) * t) * envelope(seconds, 0.03, 0.14)
+    impact = band(raw, 40, 200, 3) * envelope(seconds, 0.025, 0.09)
+    if kind == 'dirt':
+        body = band(mix(thud * 1.5, impact), 40, 260, 3)
+        crunch = band(grains(t, 60 + variant * 6, 0.06, 0.004, 0.010, generator), 500, 1900)
+        sound = mix(body, crunch * 0.16)
+        return fade_out(band(reverb(sound, 0.2, 0.05, generator), 0, 2200), 0.25)
+    if kind == 'grass':
+        body = band(mix(thud * 1.3, impact * 0.8), 40, 240, 3)
+        rustle_noise = band(generator.normal(0, 1, len(t)), 1800, 6500, 2)
+        flutter = band(np.abs(generator.normal(0, 1, len(t))), 0, 60, 2)
+        rustle = rustle_noise * flutter * np.exp(-((t - 0.12) / 0.11) ** 2)
+        rustle = rustle / (np.max(np.abs(rustle)) or 1)
+        sound = mix(body / (np.max(np.abs(body)) or 1), rustle * 0.13)
+        return fade_out(band(reverb(sound, 0.2, 0.05, generator), 0, 7000), 0.25)
+    if kind == 'stone':
+        knock_length = int(0.012 * RATE)
+        knock = generator.normal(0, 1, knock_length) * np.exp(-np.arange(knock_length) / (0.0025 * RATE))
+        knock = band(pad(knock, seconds), 600, 4500, 2)
+        crack = np.sin(2 * np.pi * (pitch * 2.6) * t) * envelope(seconds, 0.002, 0.035)
+        body = band(mix(thud * 1.4, impact, crack * 0.5), 40, 600, 3)
+        gravel = band(grains(t, 18 + variant * 3, 0.04, 0.002, 0.005, generator), 1200, 4000)
+        sound = mix(body / (np.max(np.abs(body)) or 1), knock / (np.max(np.abs(knock)) or 1) * 0.55, gravel * 0.08)
+        return fade_out(band(reverb(sound, 0.3, 0.12, generator), 0, 5000), 0.25)
+    # metal: удар по стальному листу - негармонические моды пластины, звенят ~0.3 с
+    plate = resonator(seconds, [180 + variant * 9, 415 + variant * 14, 770, 1240 + variant * 25, 1960, 2870],
+                      0.11, [0.9, 1.0, 0.7, 0.55, 0.35, 0.2], generator)
+    hit_length = int(0.008 * RATE)
+    hit = band(pad(generator.normal(0, 1, hit_length) * np.hanning(hit_length), seconds), 800, 6000)
+    body = band(mix(thud * 1.3, impact), 40, 300, 3)
+    sound = mix(body / (np.max(np.abs(body)) or 1), plate / (np.max(np.abs(plate)) or 1) * 0.45,
+                hit / (np.max(np.abs(hit)) or 1) * 0.4)
+    return fade_out(band(reverb(sound, 0.35, 0.15, generator), 0, 6000), 0.25)
+
+
+def drop_landing(generator=None):
+    """Приземление робота после выброски: тяжёлый удар о землю, лязг опор, осыпающийся грунт,
+    затем сброс давления в гидравлике. Своя случайность (05.12.2026)."""
+    generator = generator or np.random.default_rng(1206)
+    seconds = 1.6
+    t = time(seconds)
+    raw = generator.normal(0, 1, len(t))
+    boom = np.sin(2 * np.pi * (44 + 30 * np.exp(-t * 9)) * t) * envelope(seconds, 0.008, 0.35)
+    impact = band(raw, 40, 260, 3) * envelope(seconds, 0.006, 0.18)
+    clank = resonator(seconds, [150, 330, 610, 1020, 1530], 0.16, [1, 0.8, 0.5, 0.3, 0.2], generator)
+    debris = band(grains(t, 140, 0.12, 0.003, 0.012, generator), 500, 2600)
+    hiss = band(generator.normal(0, 1, len(t)), 1500, 7000, 2) * np.exp(-((t - 0.55) / 0.22) ** 2)
+    body = band(mix(boom * 1.6, impact * 1.2), 35, 400, 3)
+    body = body / (np.max(np.abs(body)) or 1)
+    sound = mix(body, clank / (np.max(np.abs(clank)) or 1) * 0.3, debris / (np.max(np.abs(debris)) or 1) * 0.18,
+                hiss * 0.03)
+    return fade_out(band(reverb(sound, 0.4, 0.1, generator), 0, 7000), 0.3)
+
+
 def main():
     for index in range(1, 5):
         shot = cannon_shot(index)
@@ -527,6 +613,11 @@ def main():
     save('weapons/robot/osa_pair.wav', pair(osa_shot, cannon_shot(1)), 0.95)
     save('weapons/robot/shmel_pair.wav', rocket_pod_pair(), 0.9)
     save('abilities/dash.wav', dash_thrust(), 0.85)     # 02.12.2026: свой генератор, остальные не меняются
+    # 05.12.2026: шаги по грунту (cgame CG_GroundStep) и приземление после выброски - свои генераторы
+    for index in range(1, 5):
+        for kind in ('dirt', 'grass', 'stone', 'metal'):
+            save(f'player/footsteps/r_{kind}{index}.wav', ground_step(index, kind), STEP_GAIN)
+    save('player/drop_land.wav', drop_landing(), 0.95)
     count = sum(len(files) for _, _, files in os.walk(os.path.join(OUT, 'sound')))
     print('sounds:', count)
 

@@ -173,6 +173,21 @@ static void G_BeaconAnnounce( gentity_t *beacon, int team ) {
 
 /*
 =================
+G_BeaconsSound
+
+05.12.2026: a sound for everybody (the count before the start), as heard at one's own robot.
+=================
+*/
+static void G_BeaconsSound( const char *path ) {
+	gentity_t	*event;
+
+	event = G_TempEntity( vec3_origin, EV_GLOBAL_SOUND );
+	event->s.eventParm = G_SoundIndex( (char *)path );
+	event->r.svFlags |= SVF_BROADCAST;
+}
+
+/*
+=================
 G_BeaconCount
 
 Robots of each team standing on the beacon.
@@ -253,6 +268,14 @@ static void G_BeaconsCountdown( void ) {
 		if ( left > 0 ) {
 			trap_SendServerCommand( -1, va( "cp \"BATTLE STARTS IN %i\"", left ) );
 		}
+		// 05.12.2026: the last three seconds - a signal each second (the start - G_BeaconsFrame)
+		if ( left == 3 ) {
+			G_BeaconsSound( "sound/feedback/three.wav" );
+		} else if ( left == 2 ) {
+			G_BeaconsSound( "sound/feedback/two.wav" );
+		} else if ( left == 1 ) {
+			G_BeaconsSound( "sound/feedback/one.wav" );
+		}
 	}
 }
 
@@ -282,6 +305,7 @@ void G_BeaconsFrame( void ) {
 		level.startTime = level.time;
 		trap_SetConfigstring( CS_LEVEL_START_TIME, va( "%i", level.startTime ) );
 		trap_SendServerCommand( -1, "cp \"GO!\"" );
+		G_BeaconsSound( "sound/feedback/fight.wav" );		// 05.12.2026: the start signal
 		drainTime = 0;
 	}
 
@@ -292,10 +316,11 @@ void G_BeaconsFrame( void ) {
 		control = beacon->s.angles2[0];
 		owner = beacon->s.modelindex;
 
+		// 05.12.2026: two robots of a team on the beacon capture it 1.8 times faster (more - the same)
 		if ( red && !blue ) {
-			control -= (float)elapsed / BEACON_CAPTURE_TIME;
+			control -= (float)elapsed / BEACON_CAPTURE_TIME * ( red >= 2 ? BEACON_GROUP_RATE : 1.0f );
 		} else if ( blue && !red ) {
-			control += (float)elapsed / BEACON_CAPTURE_TIME;
+			control += (float)elapsed / BEACON_CAPTURE_TIME * ( blue >= 2 ? BEACON_GROUP_RATE : 1.0f );
 		} else if ( !red && !blue ) {
 			target = owner == TEAM_BLUE ? 1 : ( owner == TEAM_RED ? -1 : 0 );
 			step = (float)elapsed / BEACON_DECAY_TIME;

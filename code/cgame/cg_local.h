@@ -104,6 +104,10 @@ typedef enum {
 	FOOTSTEP_ENERGY,
 	FOOTSTEP_METAL,
 	FOOTSTEP_SPLASH,
+	FOOTSTEP_GRASS,		// WALKER 05.12.2026: the ground under the foot (SURF_STEP_*, SURF_METALSTEPS)
+	FOOTSTEP_DIRT,
+	FOOTSTEP_STONE,
+	FOOTSTEP_PLATE,		// steel plate (FOOTSTEP_METAL is the old clank of Q3)
 
 	FOOTSTEP_TOTAL
 } footstep_t;
@@ -920,6 +924,7 @@ typedef struct {
 	sfxHandle_t	respawnSound;
 	sfxHandle_t talkSound;
 	sfxHandle_t landSound;
+	sfxHandle_t dropLandSound;		// WALKER 05.12.2026: the robot of a drop touches the ground
 	sfxHandle_t fallSound;
 	sfxHandle_t jumpPadSound;
 
@@ -1367,6 +1372,7 @@ qhandle_t CG_StatusHandle(int task);
 //
 void CG_Player( centity_t *cent );
 void CG_ResetPlayerEntity( centity_t *cent );
+void CG_LoadStepMask( void );
 void CG_AddRefEntityWithPowerups( refEntity_t *ent, entityState_t *state, int team );
 void CG_NewClientInfo( int clientNum );
 qboolean CG_IsRobotModel( const char *modelName );

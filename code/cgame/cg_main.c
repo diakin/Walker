@@ -720,7 +720,18 @@ static void CG_RegisterSounds( void ) {
 
 		Com_sprintf (name, sizeof(name), "sound/player/footsteps/clank%i.wav", i+1);
 		cgs.media.footsteps[FOOTSTEP_METAL][i] = trap_S_RegisterSound (name, qfalse);
+
+		// WALKER 05.12.2026: steps of a robot by the ground under the foot (make_sounds.py)
+		Com_sprintf (name, sizeof(name), "sound/player/footsteps/r_grass%i.wav", i+1);
+		cgs.media.footsteps[FOOTSTEP_GRASS][i] = trap_S_RegisterSound (name, qfalse);
+		Com_sprintf (name, sizeof(name), "sound/player/footsteps/r_dirt%i.wav", i+1);
+		cgs.media.footsteps[FOOTSTEP_DIRT][i] = trap_S_RegisterSound (name, qfalse);
+		Com_sprintf (name, sizeof(name), "sound/player/footsteps/r_stone%i.wav", i+1);
+		cgs.media.footsteps[FOOTSTEP_STONE][i] = trap_S_RegisterSound (name, qfalse);
+		Com_sprintf (name, sizeof(name), "sound/player/footsteps/r_metal%i.wav", i+1);
+		cgs.media.footsteps[FOOTSTEP_PLATE][i] = trap_S_RegisterSound (name, qfalse);
 	}
+	cgs.media.dropLandSound = trap_S_RegisterSound( "sound/player/drop_land.wav", qfalse );
 
 	// only register the items that the server says we need
 	strcpy( items, CG_ConfigString( CS_ITEMS ) );
@@ -1998,6 +2009,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum ) {
 	CG_LoadingString( "collision map" );
 
 	trap_CM_LoadMap( cgs.mapname );
+	CG_LoadStepMask();		// WALKER 05.12.2026: the ground of the relief for the steps
 
 #ifdef MISSIONPACK
 	String_Init();

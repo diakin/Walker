@@ -78,3 +78,10 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 #define	SURF_ALPHASHADOW		0x10000	// do per-pixel light shadow casting in q3map
 #define	SURF_NODLIGHT			0x20000	// don't dlight even if solid (solid lava, skies)
 #define SURF_DUST				0x40000 // leave a dust trail when walking on this surface
+// WALKER 05.12.2026: the ground under a robot's foot for the footstep sound; not set by q3map:
+// the engine gives them by shader name when it loads a map (cm_load.c, scripts/walker_steps.txt);
+// metal - SURF_METALSTEPS
+#define SURF_STEP_GRASS			0x100000
+#define SURF_STEP_DIRT			0x200000
+#define SURF_STEP_STONE			0x400000
+// GRASS | DIRT - the relief: cgame takes the ground from maps/<map>.steps (CG_GroundStep)
