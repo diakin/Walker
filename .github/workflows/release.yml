@@ -1,0 +1,86 @@
+# WALKER 05.12.2026: the release Walker-win32.zip on GitHub without the chat.
+#
+# Runs by hand (Actions -> release -> Run workflow) or on a push to dev whose last commit
+# message has [release]. Builds Walker.exe and the DLLs with 32-bit MinGW (as on the
+# developer's machine; the QVMs are in pak0), takes pak*.pk3 and wk_*.pk3 from the repository,
+# packs Walker/... into Walker-win32.zip and publishes the release build-<number> (number -
+# commits, as in the window title), marked latest:
+# https://github.com/diakin/Walker/releases/latest/download/Walker-win32.zip
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout (full history for the build number, blobs only of this commit)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: MinGW 32-bit
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-mingw-w64-i686 binutils-mingw-w64-i686 zip
+
+      - name: Build number
+        id: version
+        run: |
+          number=$(git rev-list --count HEAD)
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "version=$(sed -n 's/^#define[[:space:]]*WALKER_VERSION[[:space:]]*"\(.*\)".*/\1/p' code/game/q_shared.h | head -1)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git log -1 --format=%cd --date=format:%d.%m.%Y)" >> "$GITHUB_OUTPUT"
+          if gh release view "build-$number" >/dev/null 2>&1; then
+            echo "exists=yes" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Build engine and DLLs
+        if: steps.version.outputs.exists != 'yes'
+        working-directory: code
+        run: |
+          make -f Makefile.mingw CC=i686-w64-mingw32-gcc WINDRES=i686-w64-mingw32-windres engine dll -j"$(nproc)"
+          cat walker_build.inc
+
+      - name: Pack Walker-win32.zip
+        if: steps.version.outputs.exists != 'yes'
+        run: |
+          dist=walker/dist
+          stage=stage/Walker
+          mkdir -p "$stage/basewalker"
+          cp "$dist/Walker.exe" "$stage/Walker.exe"
+          cp "$dist/Walker.exe" "$stage/WalkerBench.exe"
+          cp "$dist/README-walker.txt" "$stage/"
+          cp "$dist"/basewalker/pak*.pk3 "$dist"/basewalker/wk_*.pk3 \
+             "$dist"/basewalker/qagamex86.dll "$dist"/basewalker/cgamex86.dll "$stage/basewalker/"
+          (cd stage && zip -q -r ../Walker-win32.zip Walker)
+          unzip -l Walker-win32.zip
+          unzip -tq Walker-win32.zip
+
+      - name: Publish the release
+        if: steps.version.outputs.exists != 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.version.outputs.number }}
+          BUILD_DATE: ${{ steps.version.outputs.date }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git log -1 --format='%s%n%n%b' | grep -v -e '^Co-Authored-By:' -e '^Claude-Session:' > notes.txt
+          printf '\nСборка %s (%s), Windows 32 бит. Распаковать Walker-win32.zip и запустить Walker.exe.\n' \
+            "$NUMBER" "$BUILD_DATE" >> notes.txt
+          gh release create "build-$NUMBER" Walker-win32.zip \
+            --target "$GITHUB_SHA" --title "Walker $VERSION.$NUMBER" --notes-file notes.txt --latest

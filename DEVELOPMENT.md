@@ -4441,3 +4441,29 @@ cgame `CG_PlayerFootsteps` → `CG_GroundStep`: трасса вниз от но�
 `code/cgame/cg_local.h`, `cg_main.c`, `cg_players.c`, `cg_event.c`, `walker/tools/make_sounds.py`,
 `make_step_masks.py`, `walker_steps.txt`. В pak0 добавлены только новые файлы: 16 шагов,
 `drop_land.wav`, `scripts/walker_steps.txt`, 7 файлов `maps/*.steps`.
+
+## 28. Релизы на GitHub без чата (05.12.2026)
+
+Архив сборки (Walker-win32.zip, около 167 МБ) раньше шёл через чат: сессия Claude отправляла его
+файлом, пользователь скачивал и сам прикреплял к релизу. Создавать релизы и отправлять теги из
+сессии GitHub не даёт (403: «Creating, editing, or deleting releases is not permitted for this
+session type»). Пользователь разрешил выпускать релизы самостоятельно; релиз теперь собирает
+GitHub Actions в самом репозитории, сессии достаточно обычного `git push` в `dev`.
+
+**`.github/workflows/release.yml`.** Запуск: вручную (Actions → release → Run workflow) или push
+в `dev`, когда в сообщении последнего коммита есть `[release]`. Шаги: checkout с полной историей
+без старых файлов (`fetch-depth: 0`, `filter: blob:none` — история нужна для номера сборки),
+32-битный MinGW из пакетов Ubuntu 24.04 (`gcc-mingw-w64-i686`, тот же GCC 13, что у разработчика),
+`make -f Makefile.mingw ... engine dll`, упаковка `Walker/` (Walker.exe, копия WalkerBench.exe,
+README, `basewalker/pak*.pk3`, `wk_*.pk3`, обе DLL; QVM уже в pak0), `unzip -t`, затем
+`gh release create build-<N>` с отметкой latest. N — число коммитов (как в заголовке окна),
+заголовок — `Walker <WALKER_VERSION>.<N>`, описание — сообщение коммита без строк авторства.
+Если релиз `build-<N>` уже есть, сборка не идёт.
+
+Постоянная ссылка: https://github.com/diakin/Walker/releases/latest/download/Walker-win32.zip
+
+Сборка из чистой копии проверена локально (git worktree того же коммита): номер 365, Walker.exe
+1 435 136 байт — как у локальной сборки.
+
+В прежних архивах из чата (до 05.12.2026) не было pak1–pak3: список файлов для упаковки включал
+только pak0. В workflow берутся все `pak*.pk3`.

@@ -54,6 +54,14 @@ WALKER - игра про шагающих роботов на движке Quake
    Файлы из папки basewalker имеют приоритет над теми же файлами внутри pk3, поэтому
    собранные QVM заменяют старые копии из pak0.pk3.
 
+   Готовая сборка (05.12.2026): релизы на GitHub, последняя всегда по ссылке
+   https://github.com/diakin/Walker/releases/latest/download/Walker-win32.zip
+   В архиве папка Walker: Walker.exe, WalkerBench.exe, README, basewalker/pak0-pak3.pk3,
+   wk_*.pk3 и DLL. Релиз собирает GitHub Actions (.github/workflows/release.yml): по кнопке
+   Run workflow на вкладке Actions или при push в dev, если в сообщении последнего коммита
+   есть [release]. Номер сборки и тег build-<число коммитов>; если такой релиз уже есть,
+   повторно не выпускается.
+
 3. Запуск (рабочая папка - walker/dist, движок ищет basewalker в текущей папке):
      Walker.exe +set bot_minplayers 6 +map wk_islands   (6 участников: вы и боты)
    Или из меню: SINGLE PLAYER (бой с ботами) или MULTIPLAYER -> START SERVER -> Islands.
