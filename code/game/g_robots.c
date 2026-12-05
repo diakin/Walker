@@ -717,7 +717,12 @@ void G_RobotRewards( void ) {
 		}
 		damage = client->pers.damageDealt;
 		points = 40 + client->pers.kills * 25 + damage / 2000 + client->pers.captures * 20 + ( won ? 60 : 0 );
-		currency = 100 + client->pers.kills * 15 + client->pers.captures * 10 + ( won ? 150 : 0 );
+		// WALKER 05.12.2026: credits also for the damage and the assists; whoever did nothing
+		// (no damage, kills, beacons or assists) gets only the base 100, without the victory
+		currency = 100 + client->pers.kills * 15 + client->pers.captures * 10 + damage / 2000 + client->pers.assists * 5;
+		if ( won && ( damage > 0 || client->pers.kills || client->pers.captures || client->pers.assists ) ) {
+			currency += 150;
+		}
 		xp = 50 + client->pers.kills * 20 + damage / 1500 + client->pers.captures * 15 + ( won ? 100 : 0 );
 		// client team score damage assists kills beacons points credits experience
 		Q_strcat( stats, sizeof( stats ), va( " %i %i %i %i %i %i %i %i %i %i", index, team, G_BattleScore( client ), damage,
