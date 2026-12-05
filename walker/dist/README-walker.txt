@@ -442,6 +442,10 @@ dedicated 2) и страница статистики - время работы,
 после обновления сохраняется.
 План сервера боя под Linux (сборка из code/unix, systemd/Docker; не начато):
 walker/docs/account_server_plan.md, раздел 14.
+Защита сервера боя (05.12.2026): ответы на getstatus/getinfo/getchallenge/connect/rcon
+ограничены по частоте с одного адреса и в сумме (против отражения и потока запросов);
+аргументы голосования не могут содержать перевод строки (команда в консоль сервера).
+Подробно - DEVELOPMENT.md, раздел 23.
 Компенсация пинга (антилаг) для OSA, TOPOR, KOPYO: разбор мода Unlagged и план переноса -
 DEVELOPMENT.md, раздел 17 (не реализовано).
 
@@ -1207,6 +1211,8 @@ DEVELOPMENT.md, раздел 17 (не реализовано).
                          выключает тени построек
   q3_ui/ui_effects.c     меню SETUP -> EFFECTS: FPS, отражения, дымка, рябь на воде, тени, динамический свет,
                          следы, сглаживание, фильтрация, качество текстур; FAST / QUALITY / APPLY
+  server/sv_main.c       пределы ответов без соединения на адрес и общие (SV_OOBAllowed)
+  game/g_cmds.c          в аргументах callvote/callteamvote нельзя ; \n \r "
   server/sv_client.c     сервер без свободных мест: человек занимает место бота, бот уходит
                          (SV_BotToMakeRoom; раньше так было только для loopback)
   q3_ui/ui_selectbots.c, ui_startserver.c: после ручного выбора ботов bot_minplayers 0, чтобы

@@ -1296,6 +1296,18 @@ static qboolean SV_ClientCommand( client_t *cl, msg_t *msg ) {
 	seq = MSG_ReadLong( msg );
 	s = MSG_ReadString( msg );
 
+	// WALKER 05.12.2026: a command of a client is one line. A line break inside quotes
+	// would survive the tokenizer and, in a text the game sends to the server console
+	// (a vote), start a second console command; a real client never sends one
+	{
+		char	*scan;
+		for ( scan = (char *)s; *scan; scan++ ) {
+			if ( *scan == '\n' || *scan == '\r' ) {
+				*scan = ' ';
+			}
+		}
+	}
+
 	// see if we have already executed it
 	if ( cl->lastClientCommand >= seq ) {
 		return qtrue;

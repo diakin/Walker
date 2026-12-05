@@ -296,6 +296,161 @@ CONNECTIONLESS COMMANDS
 */
 
 /*
+==============================================================================
+
+WALKER 05.12.2026: limits for packets without a connection (out-of-band)
+
+Quake III 1.32b answered every getstatus, getinfo and getchallenge at once.
+getstatus is a few bytes, the answer is the whole server info and the list of
+players: with a spoofed sender address the server sends that much more to a
+victim (reflection). getchallenge from spoofed addresses also pushes the real
+challenges out of svs.challenges. rcon had one limit for everybody (one packet
+in 500 ms), so a flood of bad rcon packets blocked the administrator.
+
+Now every kind of request has a bucket per address (a short burst, then a
+steady rate) and a common bucket for all addresses (against many spoofed
+addresses). Addresses 127.x are not limited by the common buckets: the panel
+and the account server on the same machine poll from there.
+==============================================================================
+*/
+
+typedef struct {
+	byte	ip[4];
+	int		kind;
+	int		lastTime;		// Sys_Milliseconds of the last refill
+	int		tokens;			// requests used in the current burst
+} oobBucket_t;
+
+#define OOB_BUCKETS			1024
+#define OOB_KINDS			4
+
+typedef enum {
+	OOB_INFO,				// getstatus, getinfo
+	OOB_CHALLENGE,			// getchallenge
+	OOB_CONNECT,			// connect
+	OOB_RCON				// rcon
+} oobKind_t;
+
+typedef struct {
+	int		burst;			// requests allowed at once
+	int		period;			// then one more request per period (ms)
+	int		globalBurst;
+	int		globalPeriod;
+} oobLimit_t;
+
+static const oobLimit_t oobLimits[OOB_KINDS] = {
+	{ 4, 500, 40, 25 },		// info: 2 per second per address, 40 per second in all
+	{ 4, 500, 40, 25 },		// challenge
+	{ 4, 1000, 20, 50 },	// connect: 1 per second per address
+	{ 3, 1000, 10, 100 }	// rcon: 1 per second per address, 10 per second in all
+};
+
+static oobBucket_t	oobBuckets[OOB_BUCKETS];
+static oobBucket_t	oobGlobal[OOB_KINDS];
+static int			oobDropped[OOB_KINDS];
+static int			oobReportTime;
+
+/*
+================
+SV_BucketTake
+
+Leaky bucket: qtrue - the request may be answered.
+================
+*/
+static qboolean SV_BucketTake( oobBucket_t *bucket, int burst, int period, int now ) {
+	int		interval, refilled;
+
+	interval = now - bucket->lastTime;
+	if ( interval < 0 || bucket->lastTime == 0 ) {
+		bucket->tokens = 0;
+		bucket->lastTime = now;
+	} else {
+		refilled = interval / period;
+		if ( refilled > 0 ) {
+			bucket->tokens -= refilled;
+			bucket->lastTime += refilled * period;
+			if ( bucket->tokens <= 0 ) {
+				bucket->tokens = 0;
+				bucket->lastTime = now;
+			}
+		}
+	}
+	if ( bucket->tokens >= burst ) {
+		return qfalse;
+	}
+	bucket->tokens++;
+	return qtrue;
+}
+
+/*
+================
+SV_OOBAllowed
+
+qtrue - answer the request of this kind from this address.
+================
+*/
+static qboolean SV_OOBAllowed( netadr_t from, oobKind_t kind ) {
+	const oobLimit_t	*limit;
+	oobBucket_t			*bucket;
+	unsigned			hash;
+	int					now;
+
+	if ( from.type == NA_LOOPBACK || from.type == NA_BOT ) {
+		return qtrue;
+	}
+	now = Sys_Milliseconds();
+	if ( now == 0 ) {
+		now = 1;		// 0 marks an empty bucket
+	}
+	limit = &oobLimits[kind];
+
+	// the bucket of the address (an old bucket of another address is taken over)
+	hash = ( from.ip[0] * 131u + from.ip[1] * 31u + from.ip[2] * 7u + from.ip[3] + kind * 257u ) % OOB_BUCKETS;
+	bucket = &oobBuckets[hash];
+	if ( bucket->kind != kind || memcmp( bucket->ip, from.ip, 4 ) ) {
+		// another address had this place: the newcomer takes it over (the common bucket
+		// below still limits addresses that keep pushing each other out)
+		Com_Memset( bucket, 0, sizeof( *bucket ) );
+		memcpy( bucket->ip, from.ip, 4 );
+		bucket->kind = kind;
+	}
+	if ( !SV_BucketTake( bucket, limit->burst, limit->period, now ) ) {
+		oobDropped[kind]++;
+		return qfalse;
+	}
+
+	// all addresses together, except the own machine
+	if ( from.ip[0] != 127 &&
+		!SV_BucketTake( &oobGlobal[kind], limit->globalBurst, limit->globalPeriod, now ) ) {
+		oobDropped[kind]++;
+		return qfalse;
+	}
+	return qtrue;
+}
+
+/*
+================
+SV_OOBReport
+
+Once a minute at most: how many requests were left without an answer.
+================
+*/
+static void SV_OOBReport( void ) {
+	int		now;
+
+	now = Sys_Milliseconds();
+	if ( now - oobReportTime < 60000 ) {
+		return;
+	}
+	if ( oobDropped[OOB_INFO] || oobDropped[OOB_CHALLENGE] || oobDropped[OOB_CONNECT] || oobDropped[OOB_RCON] ) {
+		Com_Printf( "Requests over the limit (not answered): status/info %i, challenge %i, connect %i, rcon %i\n",
+			oobDropped[OOB_INFO], oobDropped[OOB_CHALLENGE], oobDropped[OOB_CONNECT], oobDropped[OOB_RCON] );
+		Com_Memset( oobDropped, 0, sizeof( oobDropped ) );
+	}
+	oobReportTime = now;
+}
+
+/*
 ================
 SVC_Status
 
@@ -453,21 +608,16 @@ Redirect all printfs
 */
 void SVC_RemoteCommand( netadr_t from, msg_t *msg ) {
 	qboolean	valid;
-	unsigned int time;
 	char		remaining[1024];
 	// TTimo - scaled down to accumulate, but not overflow anything network wise, print wise etc.
 	// (OOB messages are the bottleneck here)
 #define SV_OUTPUTBUF_LENGTH (1024 - 16)
 	char		sv_outputbuf[SV_OUTPUTBUF_LENGTH];
-	static unsigned int lasttime = 0;
 	char *cmd_aux;
 
 	// TTimo - https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=534
-	time = Com_Milliseconds();
-	if (time<(lasttime+500)) {
-		return;
-	}
-	lasttime = time;
+	// WALKER 05.12.2026: the limit is per address now (SV_OOBAllowed); the common
+	// limit of 500 ms let a flood of bad rcon packets lock out the administrator
 
 	if ( !strlen( sv_rconPassword->string ) ||
 		strcmp (Cmd_Argv(1), sv_rconPassword->string) ) {
@@ -538,18 +688,30 @@ void SV_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 	c = Cmd_Argv(0);
 	Com_DPrintf ("SV packet %s : %s\n", NET_AdrToString(from), c);
 
+	SV_OOBReport();
+
 	if (!Q_stricmp(c, "getstatus")) {
-		SVC_Status( from  );
-  } else if (!Q_stricmp(c, "getinfo")) {
-		SVC_Info( from );
+		if ( SV_OOBAllowed( from, OOB_INFO ) ) {
+			SVC_Status( from );
+		}
+	} else if (!Q_stricmp(c, "getinfo")) {
+		if ( SV_OOBAllowed( from, OOB_INFO ) ) {
+			SVC_Info( from );
+		}
 	} else if (!Q_stricmp(c, "getchallenge")) {
-		SV_GetChallenge( from );
+		if ( SV_OOBAllowed( from, OOB_CHALLENGE ) ) {
+			SV_GetChallenge( from );
+		}
 	} else if (!Q_stricmp(c, "connect")) {
-		SV_DirectConnect( from );
+		if ( SV_OOBAllowed( from, OOB_CONNECT ) ) {
+			SV_DirectConnect( from );
+		}
 	} else if (!Q_stricmp(c, "ipAuthorize")) {
-		SV_AuthorizeIpPacket( from );
+		// WALKER: no authorize server (SV_GetChallenge answers at once); ignored
 	} else if (!Q_stricmp(c, "rcon")) {
-		SVC_RemoteCommand( from, msg );
+		if ( SV_OOBAllowed( from, OOB_RCON ) ) {
+			SVC_RemoteCommand( from, msg );
+		}
 	} else if (!Q_stricmp(c, "disconnect")) {
 		// if a client starts up a local server, we may see some spurious
 		// server disconnect messages when their new server sees our final

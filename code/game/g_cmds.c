@@ -1214,6 +1214,18 @@ static const char *gameNames[] = {
 
 /*
 ==================
+G_VoteArgsSafe
+
+WALKER: qfalse - the text can break out of the vote command in the server
+console (a command separator, a line break, a quote).
+==================
+*/
+static qboolean G_VoteArgsSafe( const char *text ) {
+	return !strchr( text, ';' ) && !strchr( text, '\n' ) && !strchr( text, '\r' ) && !strchr( text, '"' );
+}
+
+/*
+==================
 Cmd_CallVote_f
 ==================
 */
@@ -1244,7 +1256,9 @@ void Cmd_CallVote_f( gentity_t *ent ) {
 	trap_Argv( 1, arg1, sizeof( arg1 ) );
 	trap_Argv( 2, arg2, sizeof( arg2 ) );
 
-	if( strchr( arg1, ';' ) || strchr( arg2, ';' ) ) {
+	// WALKER 05.12.2026: also line breaks - the vote string goes to the server console when
+	// the vote passes, and the console splits commands at \n and \r even inside quotes
+	if( !G_VoteArgsSafe( arg1 ) || !G_VoteArgsSafe( arg2 ) ) {
 		trap_SendServerCommand( ent-g_entities, "print \"Invalid vote string.\n\"" );
 		return;
 	}
@@ -1409,7 +1423,9 @@ void Cmd_CallTeamVote_f( gentity_t *ent ) {
 		trap_Argv( i, &arg2[strlen(arg2)], sizeof( arg2 ) - strlen(arg2) );
 	}
 
-	if( strchr( arg1, ';' ) || strchr( arg2, ';' ) ) {
+	// WALKER 05.12.2026: also line breaks - the vote string goes to the server console when
+	// the vote passes, and the console splits commands at \n and \r even inside quotes
+	if( !G_VoteArgsSafe( arg1 ) || !G_VoteArgsSafe( arg2 ) ) {
 		trap_SendServerCommand( ent-g_entities, "print \"Invalid vote string.\n\"" );
 		return;
 	}
