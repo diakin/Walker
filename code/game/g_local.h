@@ -330,6 +330,7 @@ struct gclient_s {
 	int			rewardTime;			// clear the EF_AWARD_IMPRESSIVE, etc when time > this
 
 	int			airOutTime;
+	int			lavaTime;		// WALKER 05.12.2026: level.time the robot fell into lava, 0 - not in lava
 
 	int			lastKillTime;		// for multiple kill rewards
 

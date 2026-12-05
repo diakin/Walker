@@ -2949,6 +2949,67 @@ static void CG_ShieldBubble( centity_t *cent ) {
 	trap_R_AddPolysToScene( cgs.media.shieldBubbleShader, 4, verts, count / 4 );
 }
 
+/*
+===============
+CG_LavaSink
+
+WALKER 05.12.2026: a robot in lava (STAT_LAVA permille in entityState angles2[ROLL], game
+G_LavaSink): the model goes down by LAVA_SINK_DEPTH (slowly at first) and lists a little;
+smoke and embers rise round it, the lava glows on it. All the parts follow the legs (tags).
+===============
+*/
+static void CG_LavaSink( centity_t *cent, refEntity_t *legs ) {
+	float	share, depth, list;
+	vec3_t	point, velocity, axis1, axis2;
+	int		number;
+
+	share = cent->currentState.angles2[ROLL] / 1000.0f;
+	if ( share <= 0 ) {
+		return;
+	}
+	if ( share > 1 ) {
+		share = 1;
+	}
+	depth = LAVA_SINK_DEPTH * ( 0.15f * share + 0.85f * share * share );
+	legs->origin[2] -= depth;
+	// the list grows to 9 degrees: the axes turn round the long axis
+	list = DEG2RAD( 9.0f * share * share ) * ( ( cent->currentState.number & 1 ) ? 1 : -1 );
+	VectorScale( legs->axis[1], cos( list ), axis1 );
+	VectorMA( axis1, sin( list ), legs->axis[2], axis1 );
+	VectorScale( legs->axis[2], cos( list ), axis2 );
+	VectorMA( axis2, -sin( list ), legs->axis[1], axis2 );
+	VectorCopy( axis1, legs->axis[1] );
+	VectorCopy( axis2, legs->axis[2] );
+	if ( share >= 1 ) {
+		return;			// sank: no smoke over an empty place
+	}
+	// the glow of the lava on the robot
+	VectorCopy( cent->lerpOrigin, point );
+	point[2] += 16;
+	trap_R_AddLightToScene( point, 140 + 40 * sin( cg.time * 0.013f ), 1.0f, 0.45f, 0.12f );
+	// smoke and embers: every 90 ms, every 40 ms at the end
+	if ( cg.time - cent->pe.lavaPuffTime < 90 - 50 * share ) {
+		return;
+	}
+	cent->pe.lavaPuffTime = cg.time;
+	for ( number = 0; number < 2; number++ ) {
+		VectorCopy( cent->lerpOrigin, point );
+		point[0] += crandom() * 26;
+		point[1] += crandom() * 26;
+		point[2] += 2 + random() * 10;
+		VectorSet( velocity, crandom() * 6, crandom() * 6, 26 + random() * 24 );
+		CG_SmokePuff( point, velocity, 18 + random() * 14 + 16 * share, 0.22f, 0.19f, 0.17f, 0.55f,
+			1600 + random() * 900, cg.time, 120, 0, cgs.media.smokePuffShader );
+	}
+	VectorCopy( cent->lerpOrigin, point );
+	point[0] += crandom() * 20;
+	point[1] += crandom() * 20;
+	point[2] += 4;
+	VectorSet( velocity, crandom() * 30, crandom() * 30, 60 + random() * 60 );
+	CG_SmokePuff( point, velocity, 3 + random() * 3, 1.0f, 0.55f, 0.15f, 1.0f, 500 + random() * 300, cg.time, 0,
+		LEF_PUFF_DONT_SCALE, cgs.media.smokePuffShader );
+}
+
 void CG_Player( centity_t *cent ) {
 	clientInfo_t	*ci;
 	refEntity_t		legs;
@@ -3035,6 +3096,7 @@ void CG_Player( centity_t *cent ) {
 	legs.customSkin = ci->legsSkin;
 
 	VectorCopy( cent->lerpOrigin, legs.origin );
+	CG_LavaSink( cent, &legs );			// WALKER 05.12.2026: sinking in lava
 
 	VectorCopy( cent->lerpOrigin, legs.lightingOrigin );
 	legs.shadowPlane = shadowPlane;

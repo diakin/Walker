@@ -233,8 +233,15 @@ typedef enum {
 	STAT_SHIELD,					// WALKER: shield of the robot, real value / ROBOT_HEALTH_SCALE
 	STAT_MAX_SHIELD,
 	STAT_FIRE_INTERVAL,				// WALKER: msec between shots of the robot weapon (bg_robots.c)
-	STAT_ROBOT_CHOICE				// WALKER: the choice of the robot before a drop (bg_robots.h ROBOT_CHOICE_*)
+	STAT_ROBOT_CHOICE,				// WALKER: the choice of the robot before a drop (bg_robots.h ROBOT_CHOICE_*)
+	STAT_LAVA						// WALKER 05.12.2026: sinking in lava, permille of LAVA_SINK_TIME (entityState angles2[ROLL])
 } statIndex_t;
+
+// WALKER 05.12.2026: a robot in lava (map wk_inferno) sinks for LAVA_SINK_TIME: slower and slower
+// (to LAVA_SLOWEST of its speed), the model goes down by LAVA_SINK_DEPTH, then the robot is gone
+#define	LAVA_SINK_TIME		9000
+#define	LAVA_SLOWEST		0.1f
+#define	LAVA_SINK_DEPTH		100
 
 
 // player_state->persistant[] indexes

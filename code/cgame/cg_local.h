@@ -167,6 +167,7 @@ typedef struct {
 	// WALKER: the leg animation runs on its own clock, faster or slower with the robot
 	// speed: a slower robot takes the same steps less often (CG_PlayerAnimation)
 	int				abilityTime;	// WALKER 03.12.2026: cg.time of the last EV_ABILITY (the burst of the dash)
+	int				lavaPuffTime;	// WALKER 05.12.2026: cg.time of the last smoke puff over a robot sinking in lava
 	int				nozzleHotTime;	// WALKER 03.12.2026: cg.time the dash was last seen on: the nozzles cool from it
 	int				shieldHitTime;	// WALKER 03.12.2026: cg.time of the last hit on the shield (CG_ShieldBubble)
 	vec3_t			shieldHitDir;	// towards the shooter
