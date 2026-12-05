@@ -986,6 +986,10 @@ static qboolean ParseStage( shaderStage_t *stage, char **text )
 			{
 				stage->bundle[0].tcGen = TCGEN_ENVIRONMENT_MAPPED;
 			}
+			else if ( !Q_stricmp( token, "environmentUp" ) )
+			{
+				stage->bundle[0].tcGen = TCGEN_ENVIRONMENT_UP;	// WALKER: suns and sky reflected by the world models
+			}
 			else if ( !Q_stricmp( token, "lightmap" ) )
 			{
 				stage->bundle[0].tcGen = TCGEN_LIGHTMAP;

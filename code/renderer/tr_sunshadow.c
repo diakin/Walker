@@ -45,6 +45,12 @@ are drawn again (depth equal) and clear the stencil where they are in front.
 
 r_sunShadows: 0 off, 1 simple (fewer, coarser shapes), 2 full.
 
+WALKER 05.12.2026: a map may have a second, weaker sun (worldspawn "sun2"
+"dx dy dz r g b", wk_spires). Its volumes are a second set, drawn after the
+first shadows are darkened: the stencil is cleared, the second volumes are
+counted, the triangles facing away from the second sun clear it again, and
+the shadow multiplies by the colour of the key (a weak violet shadow).
+
 */
 
 #include "tr_local.h"
@@ -64,9 +70,9 @@ typedef struct {
 	int		level;
 	int		firstVert, numVerts;
 	int		firstTri, numTris;
-	// the volume, filled by R_BuildSunVolumes
-	int		firstVolumeIndex, numVolumeIndexes;
-	vec3_t	volumeBounds[2];
+	// the volumes for each sun, filled by R_BuildSunVolumes
+	int		firstVolumeIndex[2], numVolumeIndexes[2];
+	vec3_t	volumeBounds[2][2];
 } sunCaster_t;
 
 static int			numCasters;
@@ -84,10 +90,10 @@ static glIndex_t	*frameIndexes;
 static int			maxAwayVerts;
 static vec3_t		*awayVerts;			// world triangles facing away from the sun, this view
 
-static vec3_t		builtSunDirection;
+static vec3_t		builtSunDirection[2];
 
 // WALKER: the volumes in video memory (tr_vbo.c); the visible casters as ranges of it
-static unsigned int	volumeBuffer;
+static unsigned int	volumeBuffer[2];
 static GLint		*volumeFirsts;
 static GLsizei		*volumeCounts;
 // the away-facing world triangles of this view as ranges of the map's second index buffer
@@ -107,7 +113,7 @@ static int			numShiftRanges;
 static GLsizei		groupRangeCounts[MAX_SHIFT_RANGES];
 static const void	*groupRangeOffsets[MAX_SHIFT_RANGES];
 static qboolean		shiftRangeDrawn[MAX_SHIFT_RANGES];
-static int			builtLevel = -1;
+static int			builtLevel[2] = { -1, -1 };
 static qboolean		stencilWrap;
 
 /*
@@ -157,7 +163,7 @@ void R_LoadSunCasters( const char *bspName ) {
 	vec3_t		edge1, edge2;
 
 	numCasters = 0;
-	builtLevel = -1;
+	builtLevel[0] = builtLevel[1] = -1;
 	COM_StripExtension( bspName, name );
 	Q_strcat( name, sizeof( name ), ".casters" );
 	if ( ri.FS_ReadFile( name, (void **)&buffer ) <= 0 ) {
@@ -265,6 +271,19 @@ void R_LoadSunCasters( const char *bspName ) {
 
 /*
 ===============
+R_SunDirection, R_SecondSunActive
+===============
+*/
+const float *R_SunDirection( int sun ) {
+	return sun && tr.world ? tr.world->sun2Direction : tr.sunDirection;
+}
+
+qboolean R_SecondSunActive( void ) {
+	return tr.world && VectorLength( tr.world->sun2Shadow ) > 0 && VectorLength( tr.world->sun2Direction ) > 0.5f;
+}
+
+/*
+===============
 R_SweepLength
 
 How far the caster can be swept along the direction before a vertex leaves
@@ -301,7 +320,7 @@ static float R_SweepLength( sunCaster_t *caster, const vec3_t sweep ) {
 R_BuildSunVolumes
 ===============
 */
-static void R_BuildSunVolumes( int level ) {
+static void R_BuildSunVolumes( int level, int sun ) {
 	int			index, tri, edge, corner, numVerts;
 	sunCaster_t	*caster;
 	vec3_t		sweep, nearOffset, farOffset;
@@ -309,15 +328,17 @@ static void R_BuildSunVolumes( int level ) {
 	int			*corners;
 	vec3_t		quad[4];
 
-	VectorCopy( tr.sunDirection, builtSunDirection );
-	builtLevel = level;
-	VectorScale( tr.sunDirection, -1, sweep );
+	const float	*sunDirection = R_SunDirection( sun );
+
+	VectorCopy( sunDirection, builtSunDirection[sun] );
+	builtLevel[sun] = level;
+	VectorScale( sunDirection, -1, sweep );
 	VectorScale( sweep, SELF_SHADOW_GAP, nearOffset );
 
 	numVerts = 0;
 	for ( index = 0 ; index < numCasters ; index++ ) {
 		caster = &casters[index];
-		caster->numVolumeIndexes = 0;
+		caster->numVolumeIndexes[sun] = 0;
 		if ( caster->level == ( level == 1 ? CASTER_FULL : CASTER_SIMPLE ) ) {
 			continue;
 		}
@@ -326,17 +347,17 @@ static void R_BuildSunVolumes( int level ) {
 			continue;
 		}
 		VectorScale( sweep, length, farOffset );
-		caster->firstVolumeIndex = numVerts;
-		ClearBounds( caster->volumeBounds[0], caster->volumeBounds[1] );
+		caster->firstVolumeIndex[sun] = numVerts;
+		ClearBounds( caster->volumeBounds[sun][0], caster->volumeBounds[sun][1] );
 
 #define	EMIT( point ) \
 		VectorCopy( point, volumeVerts[numVerts] ); \
-		AddPointToBounds( point, caster->volumeBounds[0], caster->volumeBounds[1] ); \
+		AddPointToBounds( point, caster->volumeBounds[sun][0], caster->volumeBounds[sun][1] ); \
 		volumeIndexes[numVerts] = numVerts; \
 		numVerts++;
 
 		for ( tri = 0 ; tri < caster->numTris ; tri++ ) {
-			if ( DotProduct( casterNormals[caster->firstTri + tri], tr.sunDirection ) > 0 ) {
+			if ( DotProduct( casterNormals[caster->firstTri + tri], sunDirection ) > 0 ) {
 				continue;		// lit side
 			}
 			corners = casterTris[caster->firstTri + tri];
@@ -355,7 +376,7 @@ static void R_BuildSunVolumes( int level ) {
 			for ( edge = 0 ; edge < 3 ; edge++ ) {
 				int neighbour = casterNeighbours[caster->firstTri + tri][edge];
 				if ( neighbour >= 0
-					&& DotProduct( casterNormals[caster->firstTri + neighbour], tr.sunDirection ) <= 0 ) {
+					&& DotProduct( casterNormals[caster->firstTri + neighbour], sunDirection ) <= 0 ) {
 					continue;
 				}
 				a = casterVerts[caster->firstVert + corners[edge]];
@@ -373,15 +394,15 @@ static void R_BuildSunVolumes( int level ) {
 			}
 		}
 #undef EMIT
-		caster->numVolumeIndexes = numVerts - caster->firstVolumeIndex;
+		caster->numVolumeIndexes[sun] = numVerts - caster->firstVolumeIndex[sun];
 	}
 	if ( numVerts > maxVolumeVerts ) {
 		ri.Error( ERR_DROP, "R_BuildSunVolumes: overflow" );
 	}
 
 	// WALKER: into video memory; every frame only the ranges of the visible casters
-	R_VBODeleteBuffer( &volumeBuffer );
-	volumeBuffer = R_VBOCreateBuffer( qfalse, numVerts * sizeof( vec3_t ), volumeVerts );
+	R_VBODeleteBuffer( &volumeBuffer[sun] );
+	volumeBuffer[sun] = R_VBOCreateBuffer( qfalse, numVerts * sizeof( vec3_t ), volumeVerts );
 }
 
 /*
@@ -392,8 +413,9 @@ before OpenGL goes: the buffer goes with it, the volumes are built again
 ===============
 */
 void R_SunShadowShutdownGL( void ) {
-	R_VBODeleteBuffer( &volumeBuffer );
-	builtLevel = -1;
+	R_VBODeleteBuffer( &volumeBuffer[0] );
+	R_VBODeleteBuffer( &volumeBuffer[1] );
+	builtLevel[0] = builtLevel[1] = -1;
 }
 
 /*
@@ -420,7 +442,7 @@ RB_CollectAwayTriangles
 The opaque world triangles of this view that face away from the sun.
 ===============
 */
-static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
+static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs, int sun ) {
 	int				index, tri, corner, entityNum, fogNum, dlighted, numVerts;
 	shader_t		*shader;
 	surfaceType_t	*surface;
@@ -429,7 +451,8 @@ static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	int				*indexes;
 	float			*a, *b, *c;
 	vec3_t			edge1, edge2, normal;
-	qboolean		useBuffers = R_VBOWorldAwayActive();
+	qboolean		useBuffers = R_VBOWorldAwayActive( sun );
+	const float		*sunDirection = R_SunDirection( sun );
 
 	numVerts = 0;
 	numAwayRanges = 0;
@@ -451,9 +474,9 @@ static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 			if ( *surface == SF_TRIANGLES && ( (srfTriangles_t *)surface )->vboNumIndexes && shader->numDeforms == 1
 				&& shader->deforms[0].deformation == DEFORM_LODSHIFT && GLSL_LodShiftAvailable() ) {
 				srfTriangles_t	*tri = (srfTriangles_t *)surface;
-				if ( tri->vboAwayCount && numShiftRanges < MAX_SHIFT_RANGES ) {
-					shiftRangeOffsets[numShiftRanges] = (const void *)( (size_t)tri->vboAwayFirst * sizeof( glIndex_t ) );
-					shiftRangeCounts[numShiftRanges] = tri->vboAwayCount;
+				if ( tri->vboAwayCount[sun] && numShiftRanges < MAX_SHIFT_RANGES ) {
+					shiftRangeOffsets[numShiftRanges] = (const void *)( (size_t)tri->vboAwayFirst[sun] * sizeof( glIndex_t ) );
+					shiftRangeCounts[numShiftRanges] = tri->vboAwayCount[sun];
 					shiftRangeDeforms[numShiftRanges] = &shader->deforms[0];
 					shiftRangeDepths[numShiftRanges] = R_LodShiftDepth( &shader->deforms[0] );
 					numShiftRanges++;
@@ -461,13 +484,13 @@ static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 				continue;
 			}
 			if ( *surface == SF_FACE && ( (srfSurfaceFace_t *)surface )->vboNumIndexes ) {
-				first = ( (srfSurfaceFace_t *)surface )->vboAwayFirst;
-				count = ( (srfSurfaceFace_t *)surface )->vboAwayCount;
+				first = ( (srfSurfaceFace_t *)surface )->vboAwayFirst[sun];
+				count = ( (srfSurfaceFace_t *)surface )->vboAwayCount[sun];
 			} else if ( *surface == SF_TRIANGLES && ( (srfTriangles_t *)surface )->vboNumIndexes
 				&& !( shader->numDeforms && ( shader->deforms[0].deformation != DEFORM_LODSHIFT
 					|| !R_LodShiftStill( &shader->deforms[0], ( (srfTriangles_t *)surface )->bounds ) ) ) ) {
-				first = ( (srfTriangles_t *)surface )->vboAwayFirst;
-				count = ( (srfTriangles_t *)surface )->vboAwayCount;
+				first = ( (srfTriangles_t *)surface )->vboAwayFirst[sun];
+				count = ( (srfTriangles_t *)surface )->vboAwayCount[sun];
 			}
 			if ( first >= 0 ) {
 				const void	*offset = (const void *)( (size_t)first * sizeof( glIndex_t ) );
@@ -490,7 +513,7 @@ static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 		if ( *surface == SF_FACE ) {
 			face = (srfSurfaceFace_t *)surface;
-			if ( DotProduct( face->plane.normal, tr.sunDirection ) > 0
+			if ( DotProduct( face->plane.normal, sunDirection ) > 0
 				|| numVerts + face->numIndices > maxAwayVerts ) {
 				continue;
 			}
@@ -502,11 +525,11 @@ static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		} else if ( *surface == SF_TRIANGLES ) {
 			triangles = (srfTriangles_t *)surface;
 			// the away-facing triangles are found once and kept until the sun moves
-			if ( !triangles->awayIndexes || !VectorCompare( triangles->awaySunDirection, tr.sunDirection ) ) {
-				if ( !triangles->awayIndexes ) {
-					triangles->awayIndexes = ri.Hunk_Alloc( triangles->numIndexes * sizeof( int ), h_low );
+			if ( !triangles->awayIndexes[sun] || !VectorCompare( triangles->awaySunDirection[sun], sunDirection ) ) {
+				if ( !triangles->awayIndexes[sun] ) {
+					triangles->awayIndexes[sun] = ri.Hunk_Alloc( triangles->numIndexes * sizeof( int ), h_low );
 				}
-				triangles->numAwayIndexes = 0;
+				triangles->numAwayIndexes[sun] = 0;
 				for ( tri = 0 ; tri < triangles->numIndexes ; tri += 3 ) {
 					a = triangles->verts[triangles->indexes[tri]].xyz;
 					b = triangles->verts[triangles->indexes[tri + 1]].xyz;
@@ -515,30 +538,30 @@ static int RB_CollectAwayTriangles( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 					VectorSubtract( c, a, edge2 );
 					CrossProduct( edge1, edge2, normal );
 					// Quake winding is clockwise: this normal points into the model
-					if ( DotProduct( normal, tr.sunDirection ) < 0 ) {
+					if ( DotProduct( normal, sunDirection ) < 0 ) {
 						continue;
 					}
-					triangles->awayIndexes[triangles->numAwayIndexes++] = triangles->indexes[tri];
-					triangles->awayIndexes[triangles->numAwayIndexes++] = triangles->indexes[tri + 1];
-					triangles->awayIndexes[triangles->numAwayIndexes++] = triangles->indexes[tri + 2];
+					triangles->awayIndexes[sun][triangles->numAwayIndexes[sun]++] = triangles->indexes[tri];
+					triangles->awayIndexes[sun][triangles->numAwayIndexes[sun]++] = triangles->indexes[tri + 1];
+					triangles->awayIndexes[sun][triangles->numAwayIndexes[sun]++] = triangles->indexes[tri + 2];
 				}
-				VectorCopy( tr.sunDirection, triangles->awaySunDirection );
+				VectorCopy( sunDirection, triangles->awaySunDirection[sun] );
 			}
-			if ( numVerts + triangles->numAwayIndexes > maxAwayVerts ) {
+			if ( numVerts + triangles->numAwayIndexes[sun] > maxAwayVerts ) {
 				continue;
 			}
 			// models in two detail levels are drawn moved (deformVertexes lodshift): the
 			// same move here, or the depth test of this pass misses them
 			if ( shader->numDeforms && shader->deforms[0].deformation == DEFORM_LODSHIFT ) {
-				for ( tri = 0 ; tri < triangles->numAwayIndexes ; tri++ ) {
+				for ( tri = 0 ; tri < triangles->numAwayIndexes[sun] ; tri++ ) {
 					R_LodShiftPoint( &shader->deforms[0], backEnd.viewParms.or.origin,
-						triangles->verts[triangles->awayIndexes[tri]].xyz, awayVerts[numVerts] );
+						triangles->verts[triangles->awayIndexes[sun][tri]].xyz, awayVerts[numVerts] );
 					numVerts++;
 				}
 				continue;
 			}
-			for ( tri = 0 ; tri < triangles->numAwayIndexes ; tri++ ) {
-				VectorCopy( triangles->verts[triangles->awayIndexes[tri]].xyz, awayVerts[numVerts] );
+			for ( tri = 0 ; tri < triangles->numAwayIndexes[sun] ; tri++ ) {
+				VectorCopy( triangles->verts[triangles->awayIndexes[sun][tri]].xyz, awayVerts[numVerts] );
 				numVerts++;
 			}
 		}
@@ -588,7 +611,7 @@ static void RB_DrawShiftRanges( void ) {
 	}
 }
 
-qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
+qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs, int sun ) {
 	int			index, level, count, numIndexes, numAway, numRanges;
 	sunCaster_t	*caster;
 	int			plane;
@@ -597,9 +620,17 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		|| ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) ) {
 		return qfalse;
 	}
+	// the second sun only with its volumes in video memory (the first set keeps the
+	// processor's copy for the old way)
+	if ( sun && ( !R_SecondSunActive() || !volumeBuffer[0] ) ) {
+		return qfalse;
+	}
 	level = r_sunShadows->integer >= 2 ? 2 : 1;
-	if ( level != builtLevel || !VectorCompare( builtSunDirection, tr.sunDirection ) ) {
-		R_BuildSunVolumes( level );
+	if ( level != builtLevel[sun] || !VectorCompare( builtSunDirection[sun], R_SunDirection( sun ) ) ) {
+		R_BuildSunVolumes( level, sun );
+	}
+	if ( sun && !volumeBuffer[1] ) {
+		return qfalse;
 	}
 
 	// volumes inside the view frustum
@@ -607,11 +638,11 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	numRanges = 0;
 	for ( index = 0 ; index < numCasters ; index++ ) {
 		caster = &casters[index];
-		if ( !caster->numVolumeIndexes ) {
+		if ( !caster->numVolumeIndexes[sun] ) {
 			continue;
 		}
 		for ( plane = 0 ; plane < 4 ; plane++ ) {
-			if ( BoxOnPlaneSide( caster->volumeBounds[0], caster->volumeBounds[1],
+			if ( BoxOnPlaneSide( caster->volumeBounds[sun][0], caster->volumeBounds[sun][1],
 				&backEnd.viewParms.frustum[plane] ) == 2 ) {
 				break;		// entirely behind this frustum plane
 			}
@@ -619,20 +650,20 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 		if ( plane < 4 ) {
 			continue;
 		}
-		count = caster->numVolumeIndexes;
-		if ( volumeBuffer ) {
+		count = caster->numVolumeIndexes[sun];
+		if ( volumeBuffer[sun] ) {
 			// WALKER: a range of the buffer, joined to the previous one when it goes on
-			if ( numRanges && volumeFirsts[numRanges - 1] + volumeCounts[numRanges - 1] == caster->firstVolumeIndex ) {
+			if ( numRanges && volumeFirsts[numRanges - 1] + volumeCounts[numRanges - 1] == caster->firstVolumeIndex[sun] ) {
 				volumeCounts[numRanges - 1] += count;
 			} else {
-				volumeFirsts[numRanges] = caster->firstVolumeIndex;
+				volumeFirsts[numRanges] = caster->firstVolumeIndex[sun];
 				volumeCounts[numRanges] = count;
 				numRanges++;
 			}
 			numIndexes += count;
 			continue;
 		}
-		Com_Memcpy( frameIndexes + numIndexes, volumeIndexes + caster->firstVolumeIndex, count * sizeof( glIndex_t ) );
+		Com_Memcpy( frameIndexes + numIndexes, volumeIndexes + caster->firstVolumeIndex[sun], count * sizeof( glIndex_t ) );
 		numIndexes += count;
 	}
 	if ( !numIndexes ) {
@@ -662,8 +693,8 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 	// depth fail: the back faces behind the scene count up, then the front faces
 	// behind it count down (all increments first: no underflow without wrapping)
-	if ( volumeBuffer ) {
-		R_VBOBindBuffers( volumeBuffer, 0 );
+	if ( volumeBuffer[sun] ) {
+		R_VBOBindBuffers( volumeBuffer[sun], 0 );
 		qglVertexPointer( 3, GL_FLOAT, 0, NULL );
 		qglCullFace( GL_FRONT );
 		qglStencilOp( GL_KEEP, stencilWrap ? GL_INCR_WRAP_EXT : GL_INCR, GL_KEEP );
@@ -684,7 +715,7 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	}
 
 	// no shadow on what faces away from the sun (it has no direct sunlight anyway)
-	numAway = RB_CollectAwayTriangles( drawSurfs, numDrawSurfs );
+	numAway = RB_CollectAwayTriangles( drawSurfs, numDrawSurfs, sun );
 	if ( numAway || numAwayRanges || numShiftRanges ) {
 		GL_State( GLS_SRCBLEND_ONE | GLS_DSTBLEND_ZERO | GLS_DEPTHFUNC_EQUAL );
 		qglColorMask( GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE );
@@ -693,13 +724,13 @@ qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 	}
 	if ( numAwayRanges ) {
 		// WALKER: from the map's buffers (the same vertexes as drawn: depth equal holds)
-		R_VBOBindWorldAway();
+		R_VBOBindWorldAway( sun );
 		qglVertexPointer( 3, GL_FLOAT, sizeof( vboVertex_t ), NULL );
 		R_VBODrawRanges( numAwayRanges, awayRangeCounts, awayRangeOffsets );
 		R_VBOBindBuffers( 0, 0 );
 	}
 	if ( numShiftRanges ) {
-		R_VBOBindWorldAway();
+		R_VBOBindWorldAway( sun );
 		qglVertexPointer( 3, GL_FLOAT, sizeof( vboVertex_t ), NULL );
 		RB_DrawShiftRanges();
 		GLSL_LodShiftEnd();

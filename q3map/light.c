@@ -95,6 +95,8 @@ int			entitySurface[ MAX_MAP_DRAW_SURFS ];
 // these are usually overrided by shader values
 vec3_t		sunDirection = { 0.45, 0.3, 0.9 };
 vec3_t		sunLight = { 100, 100, 50 };
+vec3_t		sun2Direction;		// WALKER 05.12.2026: q3map_sun2 of the sky shader, zero light: none
+vec3_t		sun2Light;
 
 // WALKER: light from the whole sky dome (-skylight <intensity> <samples>):
 // extra "suns" spread over the upper hemisphere, so open ground is lit by the
@@ -454,6 +456,11 @@ void FindSkyBrushes( void ) {
 		if ( si->surfaceFlags & SURF_SKY ) {
 			VectorCopy( si->sunLight, sunLight );
 			VectorCopy( si->sunDirection, sunDirection );
+			VectorCopy( si->sun2Light, sun2Light );
+			VectorCopy( si->sun2Direction, sun2Direction );
+			if ( VectorLength( sun2Light ) > 0 ) {
+				_printf( "second sun %.0f %.0f %.0f\n", sun2Light[0], sun2Light[1], sun2Light[2] );
+			}
 			break;
 		}
 	}
@@ -891,6 +898,15 @@ void SunToPlane( const vec3_t origin, const vec3_t normal, vec3_t color, traceWo
 	angle = DotProduct( normal, sunDirection );
 	if ( angle > 0 && !tw->noSunLight ) {
 		SunToPoint( origin, tw, sunColor );
+		VectorMA( color, angle, sunColor, color );
+	}
+	// WALKER 05.12.2026: the second sun, traced the same way (the buildings with
+	// q3map_nosunshadow let it through: the game draws their shadows of both suns)
+	angle = DotProduct( normal, sun2Direction );
+	if ( angle > 0 && !tw->noSunLight && VectorLength( sun2Light ) > 0 ) {
+		tw->sunTrace = qtrue;
+		SkyToPoint( origin, tw, sun2Direction, sun2Light, sunColor );
+		tw->sunTrace = qfalse;
 		VectorMA( color, angle, sunColor, color );
 	}
 
@@ -1779,6 +1795,19 @@ void TraceGrid( int num ) {
 		VectorCopy( sunDirection, contributions[numCon].dir );
 		VectorMA( summedDir, addSize, sunDirection, summedDir );
 		numCon++;
+	}
+	// WALKER 05.12.2026: the second sun for the light grid (the robots)
+	if ( VectorLength( sun2Light ) > 0 && numCon < MAX_CONTRIBUTIONS ) {
+		tw.sunTrace = qtrue;
+		SkyToPoint( origin, &tw, sun2Direction, sun2Light, color );
+		tw.sunTrace = qfalse;
+		addSize = VectorLength( color );
+		if ( addSize > 0 ) {
+			VectorCopy( color, contributions[numCon].color );
+			VectorCopy( sun2Direction, contributions[numCon].dir );
+			VectorMA( summedDir, addSize, sun2Direction, summedDir );
+			numCon++;
+		}
 	}
 
 

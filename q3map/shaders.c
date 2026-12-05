@@ -517,6 +517,28 @@ static void ParseShaderFile( const char *filename ) {
 			// color will be normalized, so it doesn't matter what range you use
 			// intensity falls off with angle but not distance 100 is a fairly bright sun
 			// degree of 0 = from the east, 90 = north, etc.  altitude of 0 = sunrise/set, 90 = noon
+			// WALKER 05.12.2026: q3map_sun2, the same numbers for a second sun (wk_spires)
+			if ( !Q_stricmp( token, "q3map_sun2" ) ) {
+				float	a, b;
+				int		axis;
+
+				for ( axis = 0 ; axis < 3 ; axis++ ) {
+					GetToken( qfalse );
+					si->sun2Light[axis] = atof( token );
+				}
+				VectorNormalize( si->sun2Light, si->sun2Light );
+				GetToken( qfalse );
+				VectorScale( si->sun2Light, atof( token ), si->sun2Light );
+				GetToken( qfalse );
+				a = atof( token ) / 180 * Q_PI;
+				GetToken( qfalse );
+				b = atof( token ) / 180 * Q_PI;
+				si->sun2Direction[0] = cos( a ) * cos( b );
+				si->sun2Direction[1] = sin( a ) * cos( b );
+				si->sun2Direction[2] = sin( b );
+				continue;
+			}
+
 			if ( !Q_stricmp( token, "q3map_sun" ) ) {
 				float	a, b;
 

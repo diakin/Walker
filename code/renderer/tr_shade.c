@@ -1820,6 +1820,9 @@ static void ComputeTexCoords( shaderStage_t *pStage ) {
 		case TCGEN_ENVIRONMENT_MAPPED:
 			RB_CalcEnvironmentTexCoords( ( float * ) tess.svars.texcoords[b] );
 			break;
+		case TCGEN_ENVIRONMENT_UP:
+			RB_CalcEnvironmentUpTexCoords( ( float * ) tess.svars.texcoords[b] );
+			break;
 		case TCGEN_BAD:
 			return;
 		}

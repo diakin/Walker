@@ -66,6 +66,8 @@ typedef struct shaderInfo_s {
 
 	vec3_t		sunLight;
 	vec3_t		sunDirection;
+	vec3_t		sun2Light;		// WALKER 05.12.2026: q3map_sun2, a second, weaker sun
+	vec3_t		sun2Direction;
 } shaderInfo_t;
 
 void LoadShaderInfo( void );

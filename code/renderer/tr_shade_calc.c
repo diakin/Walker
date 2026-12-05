@@ -965,6 +965,48 @@ void RB_CalcEnvironmentTexCoords( float *st )
 }
 
 /*
+** RB_CalcEnvironmentUpTexCoords
+**
+** WALKER 05.12.2026: tcGen environmentUp. The reflected direction in world axes goes
+** into a paraboloid map of the upper hemisphere: the zenith in the middle, the horizon on
+** the circle of radius 0.38, below it the reflected ground up to the edge (clampmap).
+** Unlike tcGen environment it keeps all three axes, so a sun drawn in the map shines
+** on the side of a model that mirrors it (the gold of wk_spires).
+*/
+void RB_CalcEnvironmentUpTexCoords( float *st )
+{
+	int			i;
+	float		*v, *normal;
+	vec3_t		viewer, reflected;
+	float		d, scale;
+
+	v = tess.xyz[0];
+	normal = tess.normal[0];
+
+	for ( i = 0 ; i < tess.numVertexes ; i++, v += 4, normal += 4, st += 2 )
+	{
+		VectorSubtract( backEnd.or.viewOrigin, v, viewer );
+		VectorNormalizeFast( viewer );
+		d = DotProduct( normal, viewer );
+		reflected[0] = normal[0]*2*d - viewer[0];
+		reflected[1] = normal[1]*2*d - viewer[1];
+		reflected[2] = normal[2]*2*d - viewer[2];
+		// the model axes (an entity) into world axes
+		if ( backEnd.currentEntity != &tr.worldEntity ) {
+			vec3_t	world;
+			world[0] = reflected[0] * backEnd.or.axis[0][0] + reflected[1] * backEnd.or.axis[1][0] + reflected[2] * backEnd.or.axis[2][0];
+			world[1] = reflected[0] * backEnd.or.axis[0][1] + reflected[1] * backEnd.or.axis[1][1] + reflected[2] * backEnd.or.axis[2][1];
+			world[2] = reflected[0] * backEnd.or.axis[0][2] + reflected[1] * backEnd.or.axis[1][2] + reflected[2] * backEnd.or.axis[2][2];
+			VectorCopy( world, reflected );
+		}
+		scale = 1.0f + reflected[2];
+		scale = scale > 0.1f ? 0.38f / scale : 3.8f;
+		st[0] = 0.5f + reflected[0] * scale;
+		st[1] = 0.5f - reflected[1] * scale;
+	}
+}
+
+/*
 ** RB_CalcTurbulentTexCoords
 */
 void RB_CalcTurbulentTexCoords( const waveForm_t *wf, float *st )

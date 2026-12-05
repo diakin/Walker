@@ -23,7 +23,7 @@ cd "$STAGE/quake3/basewalker/maps"
 "$Q3MAP" wk_spires.map > "$STAGE/q3map_bsp.log" 2>&1
 "$Q3MAP" -vis wk_spires.map > "$STAGE/q3map_vis.log" 2>&1
 # purple sun, purple sky light (-skycolor, WALKER patch in q3map/light.c) and the lamps
-"$Q3MAP" -light -skylight 24 48 -skycolor 0.80 0.56 1.06 wk_spires.map > "$STAGE/q3map_light.log" 2>&1
+"$Q3MAP" -light -skylight 18 48 -skycolor 0.80 0.56 1.06 wk_spires.map > "$STAGE/q3map_light.log" 2>&1
 rm -rf "$STAGE/nav" && mkdir -p "$STAGE/nav/data" "$STAGE/nav/quake3/basewalker"
 WALKER_NAV=1 python3 "$TOOLS/make_map_spires.py" "$STAGE/nav/data" "$STAGE/nav/quake3/basewalker" > "$STAGE/nav.log"
 (cd "$STAGE/nav/quake3/basewalker/maps" && "$Q3MAP" wk_spires.map > "$STAGE/q3map_nav.log" 2>&1)

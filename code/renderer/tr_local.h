@@ -215,6 +215,7 @@ typedef enum {
 	TCGEN_LIGHTMAP,
 	TCGEN_TEXTURE,
 	TCGEN_ENVIRONMENT_MAPPED,
+	TCGEN_ENVIRONMENT_UP,		// WALKER 05.12.2026: reflection in a paraboloid map of the upper hemisphere
 	TCGEN_FOG,
 	TCGEN_VECTOR			// S and T from world coordinates
 } texCoordGen_t;
@@ -641,8 +642,8 @@ typedef struct {
 	// WALKER: the indexes in the map's index buffer (tr_vbo.c), 0: not there
 	int			vboFirstIndex;
 	int			vboNumIndexes;
-	int			vboAwayFirst;		// its triangles facing away from the sun, in the second index buffer
-	int			vboAwayCount;
+	int			vboAwayFirst[2];	// its triangles facing away from the sun (WALKER: and the second sun),
+	int			vboAwayCount[2];	// in the away index buffers
 
 	// triangle definitions (no normals at points)
 	int			numPoints;
@@ -677,13 +678,13 @@ typedef struct {
 	// WALKER: the indexes in the map's index buffer (tr_vbo.c), 0: not there
 	int				vboFirstIndex;
 	int				vboNumIndexes;
-	int				vboAwayFirst;	// its triangles facing away from the sun, in the second index buffer
-	int				vboAwayCount;
+	int				vboAwayFirst[2];	// its triangles facing away from the sun (and the second sun),
+	int				vboAwayCount[2];	// in the away index buffers
 
 	// WALKER: triangles facing away from the sun (tr_sunshadow.c), kept until the sun moves
-	int				*awayIndexes;
-	int				numAwayIndexes;
-	vec3_t			awaySunDirection;
+	int				*awayIndexes[2];
+	int				numAwayIndexes[2];
+	vec3_t			awaySunDirection[2];
 } srfTriangles_t;
 
 
@@ -782,6 +783,8 @@ typedef struct {
 	vec3_t		lightGridOrigin;
 	vec3_t		lightGridSize;
 	float		sunShadowFactor;	// WALKER: worldspawn "sunshadow", how much the shadow volumes darken
+	vec3_t		sun2Direction;		// WALKER 05.12.2026: worldspawn "sun2" "dx dy dz r g b": a second, weaker sun;
+	vec3_t		sun2Shadow;			// its shadow volumes multiply by this colour; length 0: no second sun
 	vec3_t		lightGridInverseSize;
 	int			lightGridBounds[3];
 	byte		*lightGridData;
@@ -1495,8 +1498,8 @@ unsigned int	R_VBOCreateBuffer( qboolean elements, int size, const void *data );
 void		R_VBODeleteBuffer( unsigned int *buffer );
 void		R_VBOBindBuffers( unsigned int vertexBuffer, unsigned int indexBuffer );
 void		R_VBODrawArrayRanges( int count, const GLint *firsts, const GLsizei *counts );
-qboolean	R_VBOWorldAwayActive( void );
-void		R_VBOBindWorldAway( void );
+qboolean	R_VBOWorldAwayActive( int sun );
+void		R_VBOBindWorldAway( int sun );
 void		R_SunShadowShutdownGL( void );
 qboolean	R_VBOFunctionsAvailable( void );
 void		R_VBOBuildMesh( md3Header_t *header );
@@ -1585,12 +1588,15 @@ void R_ShadowShutdownMeshes( void );
 qboolean RB_MeshShadow( md3Surface_t *surface );
 void RB_FlushShadowQuads( void );
 void RB_ShadowFinish( qboolean sunShadows );
+void RB_ShadowFinishColor( const vec3_t color );
 void RB_ClearShadowReceivers( drawSurf_t *drawSurfs, int numDrawSurfs, qboolean sunShadows );
 
 // WALKER: sun shadows of the buildings (tr_sunshadow.c)
 void R_LoadSunCasters( const char *bspName );
 qboolean R_SunShadowsActive( void );
-qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs );
+qboolean RB_SunShadowVolumes( drawSurf_t *drawSurfs, int numDrawSurfs, int sun );
+qboolean R_SecondSunActive( void );
+const float *R_SunDirection( int sun );
 void R_WorldSurfaceBounds( surfaceType_t *data, vec3_t mins, vec3_t maxs );
 void R_LodShiftPoint( const deformStage_t *ds, const vec3_t eye, const float *in, float *out );
 void RB_ProjectionShadowDeform( void );
@@ -1677,6 +1683,7 @@ void	R_TransformClipToWindow( const vec4_t clip, const viewParms_t *view, vec4_t
 void	RB_DeformTessGeometry( void );
 
 void	RB_CalcEnvironmentTexCoords( float *dstTexCoords );
+void	RB_CalcEnvironmentUpTexCoords( float *dstTexCoords );
 void	RB_CalcFogTexCoords( float *dstTexCoords );
 void	RB_CalcScrollTexCoords( const float scroll[2], float *dstTexCoords );
 void	RB_CalcRotateTexCoords( float rotSpeed, float *dstTexCoords );

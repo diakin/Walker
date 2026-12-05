@@ -32,15 +32,17 @@ class Mesh:
 
     def __init__(self):
         self.parts = {}         # материал -> [positions (n,3), normals (n,3), faces (m,3)]
+        self.uvs = {}           # 05.12.2026: материал -> по куску add: свои UV (n,2) или None (проекция)
 
     def _part(self, material):
         if material not in self.parts:
             self.parts[material] = [[], [], [], 0]
         return self.parts[material]
 
-    def add(self, material, positions, normals, faces):
+    def add(self, material, positions, normals, faces, uvs=None):
         part = self._part(material)
         positions = np.asarray(positions, dtype=float)
+        self.uvs.setdefault(material, []).append(None if uvs is None else np.asarray(uvs, dtype=float))
         part[0].append(positions)
         part[1].append(np.asarray(normals, dtype=float))
         part[2].append(np.asarray(faces, dtype=np.int64) + part[3])
@@ -48,8 +50,10 @@ class Mesh:
 
     def extend(self, other):
         for material, (positions, normals, faces, _) in other.parts.items():
-            if positions:
-                self.add(material, np.concatenate(positions), np.concatenate(normals), np.concatenate(faces) - 0)
+            for index, piece in enumerate(positions):
+                pieces = other.uvs.get(material, [])
+                start = sum(len(item) for item in positions[:index])
+                self.add(material, piece, normals[index], faces[index] - start, pieces[index] if index < len(pieces) else None)
         return self
 
     def arrays(self, material):
@@ -1033,7 +1037,7 @@ def project_uv(positions, normals, tile, origin):
     return np.stack([s / tile, t / tile], axis=1)
 
 
-def split_surfaces(positions, normals, faces):
+def split_surfaces(positions, normals, faces, uvs=None):
     """режет поверхность на куски не больше SURFACE_VERTS вершин (по порядку граней)."""
     chunks = []
     current, mapping = [], {}
@@ -1052,7 +1056,7 @@ def split_surfaces(positions, normals, faces):
         order = np.empty(len(chunk_mapping), dtype=np.int64)
         for old, new in chunk_mapping.items():
             order[new] = old
-        result.append((positions[order], normals[order], np.array(chunk_faces)))
+        result.append((positions[order], normals[order], np.array(chunk_faces), None if uvs is None else uvs[order]))
     return result
 
 
@@ -1063,8 +1067,21 @@ def write_md3(path, mesh, origin, shader_prefix):
             continue
         positions, normals, faces = mesh.arrays(material)
         tile = TILE.get(base_material(material), 128)
-        for chunk_positions, chunk_normals, chunk_faces in split_surfaces(positions, normals, faces):
-            uv = project_uv(chunk_positions, chunk_normals, tile, origin)
+        # 05.12.2026: куски со своими UV (протяжки по кривым) — как есть, остальные — проекцией
+        pieces = getattr(mesh, 'uvs', {}).get(material, [])
+        uvs = None
+        if any(piece is not None for piece in pieces):
+            uvs, start = [], 0
+            for index, piece_positions in enumerate(mesh.parts[material][0]):
+                count = len(piece_positions)
+                given = pieces[index] if index < len(pieces) else None
+                if given is None:
+                    given = project_uv(positions[start:start + count], normals[start:start + count], tile, origin)
+                uvs.append(given)
+                start += count
+            uvs = np.concatenate(uvs)
+        for chunk_positions, chunk_normals, chunk_faces, chunk_uv in split_surfaces(positions, normals, faces, uvs):
+            uv = chunk_uv if chunk_uv is not None else project_uv(chunk_positions, chunk_normals, tile, origin)
             surfaces.append((material, chunk_positions, chunk_normals, uv, chunk_faces))
     mins, maxs = mesh.bounds()
     assert np.all(np.abs(np.concatenate([mins, maxs])) < 511), f'{path}: model too large ({mins}, {maxs})'
@@ -1152,6 +1169,7 @@ def add_lod_prop(name, near, far):
     LOD_GROUPS.append(name)
     for mesh, is_far in ((near, False), (far, True)):
         mesh.parts = {lod_material(material, group, is_far): part for material, part in mesh.parts.items()}
+        mesh.uvs = {lod_material(material, group, is_far): part for material, part in getattr(mesh, 'uvs', {}).items()}
     add_prop(name, near)
     add_prop(name + '_far', far)
 

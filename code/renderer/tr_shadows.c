@@ -821,6 +821,41 @@ void RB_ShadowFinish( qboolean sunShadows ) {
 	qglDisable( GL_STENCIL_TEST );
 }
 
+/*
+=================
+RB_ShadowFinishColor
+
+WALKER 05.12.2026: the shadow of the second sun: multiplies by a colour where the
+stencil is set (tr_sunshadow.c filled it with the second set of volumes)
+=================
+*/
+void RB_ShadowFinishColor( const vec3_t color ) {
+	qglEnable( GL_STENCIL_TEST );
+	qglStencilFunc( GL_NOTEQUAL, 0, 255 );
+	qglDisable( GL_CLIP_PLANE0 );
+	qglDisable( GL_CULL_FACE );
+	if ( qglActiveTextureARB ) {
+		GL_SelectTexture( 1 );
+		qglDisable( GL_TEXTURE_2D );
+		GL_SelectTexture( 0 );
+	}
+	qglDisable( GL_FOG );
+	GL_Bind( tr.whiteImage );
+	GL_TexEnv( GL_MODULATE );
+	qglLoadIdentity();
+	qglColor3f( color[0], color[1], color[2] );
+	GL_State( GLS_DEPTHMASK_TRUE | GLS_SRCBLEND_DST_COLOR | GLS_DSTBLEND_ZERO );
+	backEnd.pc.c_drawCalls++;
+	qglBegin( GL_QUADS );
+	qglVertex3f( -100, 100, -10 );
+	qglVertex3f( 100, 100, -10 );
+	qglVertex3f( 100, -100, -10 );
+	qglVertex3f( -100, -100, -10 );
+	qglEnd();
+	qglColor4f( 1, 1, 1, 1 );
+	qglDisable( GL_STENCIL_TEST );
+}
+
 
 /*
 =================

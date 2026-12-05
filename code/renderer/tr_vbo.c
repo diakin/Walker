@@ -47,8 +47,8 @@ static qboolean	vboFunctions;		// the OpenGL functions were found
 qboolean		R_VBOFunctionsAvailable( void ) { return vboFunctions; }
 static GLuint	worldVertexBuffer;
 static GLuint	worldIndexBuffer;
-static GLuint	worldAwayBuffer;		// the triangles facing away from the sun (tr_sunshadow.c)
-static vec3_t	worldAwaySun;
+static GLuint	worldAwayBuffer[2];		// the triangles facing away from the sun and the second sun (tr_sunshadow.c)
+static vec3_t	worldAwaySun[2];
 static int		worldVBOVertexes, worldVBOIndexes;
 
 
@@ -85,7 +85,7 @@ void R_VBOInit( void ) {
 
 	r_vbo = ri.Cvar_Get( "r_vbo", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	vboFunctions = qfalse;
-	worldVertexBuffer = worldIndexBuffer = worldAwayBuffer = 0;
+	worldVertexBuffer = worldIndexBuffer = worldAwayBuffer[0] = worldAwayBuffer[1] = 0;
 	worldVBOVertexes = worldVBOIndexes = 0;
 	R_VBOResetMeshTables();
 
@@ -128,10 +128,13 @@ void R_VBOShutdown( void ) {
 	if ( worldIndexBuffer ) {
 		qglDeleteBuffersARB( 1, &worldIndexBuffer );
 	}
-	if ( worldAwayBuffer ) {
-		qglDeleteBuffersARB( 1, &worldAwayBuffer );
+	if ( worldAwayBuffer[0] ) {
+		qglDeleteBuffersARB( 1, &worldAwayBuffer[0] );
 	}
-	worldVertexBuffer = worldIndexBuffer = worldAwayBuffer = 0;
+	if ( worldAwayBuffer[1] ) {
+		qglDeleteBuffersARB( 1, &worldAwayBuffer[1] );
+	}
+	worldVertexBuffer = worldIndexBuffer = worldAwayBuffer[0] = worldAwayBuffer[1] = 0;
 	worldVBOVertexes = worldVBOIndexes = 0;
 }
 
@@ -215,13 +218,13 @@ void R_VBODrawArrayRanges( int count, const GLint *firsts, const GLsizei *counts
 	backEnd.pc.c_drawCalls += count;
 }
 
-qboolean R_VBOWorldAwayActive( void ) {
-	return worldAwayBuffer && R_VBOWorldActive() && VectorCompare( worldAwaySun, tr.sunDirection );
+qboolean R_VBOWorldAwayActive( int sun ) {
+	return worldAwayBuffer[sun] && R_VBOWorldActive() && VectorCompare( worldAwaySun[sun], R_SunDirection( sun ) );
 }
 
-void R_VBOBindWorldAway( void ) {
+void R_VBOBindWorldAway( int sun ) {
 	qglBindBufferARB( GL_ARRAY_BUFFER_ARB, worldVertexBuffer );
-	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, worldAwayBuffer );
+	qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, worldAwayBuffer[sun] );
 }
 
 
@@ -258,7 +261,7 @@ void R_VBOBuildWorld( void ) {
 	vboVertex_t	*vertexes, *vertex;
 	glIndex_t	*indexes;
 	byte		*used;
-	int			numVertexes, numIndexes, surfaceNum, index;
+	int			numVertexes, numIndexes, surfaceNum, index, sun;
 	int			vertexBase, indexBase;
 	msurface_t	*surf;
 
@@ -287,12 +290,12 @@ void R_VBOBuildWorld( void ) {
 	for ( surfaceNum = 0, surf = tr.world->surfaces; surfaceNum < tr.world->numsurfaces; surfaceNum++, surf++ ) {
 		if ( *surf->data == SF_FACE ) {
 			( (srfSurfaceFace_t *)surf->data )->vboNumIndexes = 0;
-			( (srfSurfaceFace_t *)surf->data )->vboAwayFirst = 0;
-			( (srfSurfaceFace_t *)surf->data )->vboAwayCount = 0;
+			( (srfSurfaceFace_t *)surf->data )->vboAwayFirst[0] = ( (srfSurfaceFace_t *)surf->data )->vboAwayFirst[1] = 0;
+			( (srfSurfaceFace_t *)surf->data )->vboAwayCount[0] = ( (srfSurfaceFace_t *)surf->data )->vboAwayCount[1] = 0;
 		} else if ( *surf->data == SF_TRIANGLES ) {
 			( (srfTriangles_t *)surf->data )->vboNumIndexes = 0;
-			( (srfTriangles_t *)surf->data )->vboAwayFirst = 0;
-			( (srfTriangles_t *)surf->data )->vboAwayCount = 0;
+			( (srfTriangles_t *)surf->data )->vboAwayFirst[0] = ( (srfTriangles_t *)surf->data )->vboAwayFirst[1] = 0;
+			( (srfTriangles_t *)surf->data )->vboAwayCount[0] = ( (srfTriangles_t *)surf->data )->vboAwayCount[1] = 0;
 		}
 	}
 	for ( surfaceNum = 0, surf = tr.world->surfaces; surfaceNum < tr.world->numsurfaces; surfaceNum++, surf++ ) {
@@ -375,32 +378,39 @@ void R_VBOBuildWorld( void ) {
 
 	// the triangles facing away from the sun, for the sun shadows (tr_sunshadow.c,
 	// RB_CollectAwayTriangles drew them from the processor's memory every frame)
-	{
-		glIndex_t	*away = ri.Hunk_AllocateTempMemory( indexBase * sizeof( glIndex_t ) );
+	// WALKER 05.12.2026: a list for each sun (the second only on a map with "sun2")
+	for ( sun = 0; sun < 2; sun++ ) {
+		glIndex_t	*away;
 		int			numAway = 0;
+		const float	*sunDirection = R_SunDirection( sun );
+
+		if ( sun == 1 && !R_SecondSunActive() ) {
+			break;
+		}
+		away = ri.Hunk_AllocateTempMemory( indexBase * sizeof( glIndex_t ) );
 
 		for ( surfaceNum = 0, surf = tr.world->surfaces; surfaceNum < tr.world->numsurfaces; surfaceNum++, surf++ ) {
 			if ( *surf->data == SF_FACE ) {
 				srfSurfaceFace_t	*face = (srfSurfaceFace_t *)surf->data;
-				if ( !face->vboNumIndexes || face->vboAwayFirst < 0 || face->vboAwayCount ) {
+				if ( !face->vboNumIndexes || face->vboAwayFirst[sun] < 0 || face->vboAwayCount[sun] ) {
 					continue;
 				}
-				face->vboAwayFirst = numAway;
-				face->vboAwayCount = 0;
-				if ( DotProduct( face->plane.normal, tr.sunDirection ) > 0 ) {
-					face->vboAwayFirst = -1;	// done (a surface met twice)
+				face->vboAwayFirst[sun] = numAway;
+				face->vboAwayCount[sun] = 0;
+				if ( DotProduct( face->plane.normal, sunDirection ) > 0 ) {
+					face->vboAwayFirst[sun] = -1;	// done (a surface met twice)
 					continue;
 				}
 				Com_Memcpy( away + numAway, indexes + face->vboFirstIndex, face->vboNumIndexes * sizeof( glIndex_t ) );
 				numAway += face->vboNumIndexes;
-				face->vboAwayCount = face->vboNumIndexes;
+				face->vboAwayCount[sun] = face->vboNumIndexes;
 			} else if ( *surf->data == SF_TRIANGLES ) {
 				srfTriangles_t		*tri = (srfTriangles_t *)surf->data;
 				int					corner;
-				if ( !tri->vboNumIndexes || tri->vboAwayFirst < 0 || tri->vboAwayCount ) {
+				if ( !tri->vboNumIndexes || tri->vboAwayFirst[sun] < 0 || tri->vboAwayCount[sun] ) {
 					continue;
 				}
-				tri->vboAwayFirst = numAway;
+				tri->vboAwayFirst[sun] = numAway;
 				for ( corner = 0; corner < tri->vboNumIndexes; corner += 3 ) {
 					glIndex_t	*triangle = indexes + tri->vboFirstIndex + corner;
 					vec3_t		edge1, edge2, normal;
@@ -408,35 +418,35 @@ void R_VBOBuildWorld( void ) {
 					VectorSubtract( vertexes[triangle[2]].xyz, vertexes[triangle[0]].xyz, edge2 );
 					CrossProduct( edge1, edge2, normal );
 					// Quake winding is clockwise: this normal points into the model
-					if ( DotProduct( normal, tr.sunDirection ) < 0 ) {
+					if ( DotProduct( normal, sunDirection ) < 0 ) {
 						continue;
 					}
 					away[numAway++] = triangle[0];
 					away[numAway++] = triangle[1];
 					away[numAway++] = triangle[2];
 				}
-				tri->vboAwayCount = numAway - tri->vboAwayFirst;
-				if ( !tri->vboAwayCount ) {
-					tri->vboAwayFirst = -1;
+				tri->vboAwayCount[sun] = numAway - tri->vboAwayFirst[sun];
+				if ( !tri->vboAwayCount[sun] ) {
+					tri->vboAwayFirst[sun] = -1;
 				}
 			}
 		}
 		// faces left at -1 had nothing facing away: mark them empty again
 		for ( surfaceNum = 0, surf = tr.world->surfaces; surfaceNum < tr.world->numsurfaces; surfaceNum++, surf++ ) {
-			if ( *surf->data == SF_FACE && ( (srfSurfaceFace_t *)surf->data )->vboAwayFirst < 0 ) {
-				( (srfSurfaceFace_t *)surf->data )->vboAwayFirst = 0;
-				( (srfSurfaceFace_t *)surf->data )->vboAwayCount = 0;
-			} else if ( *surf->data == SF_TRIANGLES && ( (srfTriangles_t *)surf->data )->vboAwayFirst < 0 ) {
-				( (srfTriangles_t *)surf->data )->vboAwayFirst = 0;
-				( (srfTriangles_t *)surf->data )->vboAwayCount = 0;
+			if ( *surf->data == SF_FACE && ( (srfSurfaceFace_t *)surf->data )->vboAwayFirst[sun] < 0 ) {
+				( (srfSurfaceFace_t *)surf->data )->vboAwayFirst[sun] = 0;
+				( (srfSurfaceFace_t *)surf->data )->vboAwayCount[sun] = 0;
+			} else if ( *surf->data == SF_TRIANGLES && ( (srfTriangles_t *)surf->data )->vboAwayFirst[sun] < 0 ) {
+				( (srfTriangles_t *)surf->data )->vboAwayFirst[sun] = 0;
+				( (srfTriangles_t *)surf->data )->vboAwayCount[sun] = 0;
 			}
 		}
 		if ( numAway ) {
-			qglGenBuffersARB( 1, &worldAwayBuffer );
-			qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, worldAwayBuffer );
+			qglGenBuffersARB( 1, &worldAwayBuffer[sun] );
+			qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, worldAwayBuffer[sun] );
 			qglBufferDataARB( GL_ELEMENT_ARRAY_BUFFER_ARB, numAway * sizeof( glIndex_t ), away, GL_STATIC_DRAW_ARB );
 			qglBindBufferARB( GL_ELEMENT_ARRAY_BUFFER_ARB, 0 );
-			VectorCopy( tr.sunDirection, worldAwaySun );
+			VectorCopy( sunDirection, worldAwaySun[sun] );
 		}
 		ri.Hunk_FreeTempMemory( away );
 	}

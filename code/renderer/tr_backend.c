@@ -701,9 +701,20 @@ void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs ) {
 
 	// darken down any stencil shadows (the robots' and the buildings' sun shadows)
 	{
-		qboolean	sunShadows = RB_SunShadowVolumes( drawSurfs, numDrawSurfs );
+		qboolean	sunShadows = RB_SunShadowVolumes( drawSurfs, numDrawSurfs, 0 );
 		RB_ClearShadowReceivers( drawSurfs, numDrawSurfs, sunShadows );
 		RB_ShadowFinish( sunShadows );
+
+		// WALKER 05.12.2026: the weaker shadow of the second sun, in a stencil of its own
+		if ( sunShadows && R_SecondSunActive() ) {
+			qglStencilMask( 255 );
+			qglClearStencil( 0 );
+			qglClear( GL_STENCIL_BUFFER_BIT );
+			if ( RB_SunShadowVolumes( drawSurfs, numDrawSurfs, 1 ) ) {
+				RB_ClearShadowReceivers( drawSurfs, numDrawSurfs, qtrue );
+				RB_ShadowFinishColor( tr.world->sun2Shadow );
+			}
+		}
 	}
 
 	// add light flares on lights that aren't obscured

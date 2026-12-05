@@ -745,6 +745,39 @@ brighter as he comes closer.
 static float	barrierHalf = -1;
 static float	fogInner, fogOuter;		// WALKER 05.12.2026: worldspawn "fogzone" (game G_FogThink)
 
+// WALKER 05.12.2026: soft blue haze around the crystals of wk_spires: worldspawn
+// "haze" "x y z radius x y z radius ..." (the map generator writes it), drawn as
+// camera-facing sprites with an additive shader of the map
+#define	MAX_HAZE		96
+static vec4_t		hazes[MAX_HAZE];
+static int			numHazes;
+static qhandle_t	hazeShader;
+
+static void CG_ParseHaze( const char *value ) {
+	char		buffer[MAX_TOKEN_CHARS];
+	char		*cursor = buffer, *token;
+	int			axis;
+
+	Q_strncpyz( buffer, value, sizeof( buffer ) );
+	numHazes = 0;
+	while ( numHazes < MAX_HAZE ) {
+		for ( axis = 0 ; axis < 4 ; axis++ ) {
+			token = COM_Parse( &cursor );
+			if ( !token[0] ) {
+				break;
+			}
+			hazes[numHazes][axis] = atof( token );
+		}
+		if ( axis < 4 ) {
+			break;
+		}
+		numHazes++;
+	}
+	if ( numHazes ) {
+		hazeShader = trap_R_RegisterShader( "textures/walker/sp_haze" );
+	}
+}
+
 static void CG_ParseBarrier( void ) {
 	char	key[MAX_TOKEN_CHARS], value[MAX_TOKEN_CHARS];
 
@@ -764,6 +797,9 @@ static void CG_ParseBarrier( void ) {
 			}
 			if ( !Q_stricmp( key, "fogzone" ) ) {
 				sscanf( value, "%f %f", &fogInner, &fogOuter );
+			}
+			if ( !Q_stricmp( key, "haze" ) ) {
+				CG_ParseHaze( value );
 			}
 		}
 	}
@@ -819,6 +855,41 @@ void CG_DrawFogWarning( void ) {
 }
 
 
+/*
+================
+CG_AddHaze
+
+two sprites a crystal: a wide faint one and a smaller brighter one, breathing slowly
+================
+*/
+static void CG_AddHaze( void ) {
+	int			index, layer;
+	refEntity_t	sprite;
+	float		pulse;
+
+	if ( !numHazes || !hazeShader ) {
+		return;
+	}
+	for ( index = 0 ; index < numHazes ; index++ ) {
+		if ( Distance( cg.refdef.vieworg, hazes[index] ) > 3200 ) {
+			continue;
+		}
+		pulse = 0.85f + 0.15f * sin( cg.time * 0.0011f + index * 1.7f );
+		for ( layer = 0 ; layer < 2 ; layer++ ) {
+			memset( &sprite, 0, sizeof( sprite ) );
+			sprite.reType = RT_SPRITE;
+			VectorCopy( hazes[index], sprite.origin );
+			VectorCopy( hazes[index], sprite.oldorigin );
+			sprite.radius = hazes[index][3] * ( layer ? 0.55f : 1.0f ) * ( 0.95f + 0.05f * pulse );
+			sprite.rotation = ( index * 37 + layer * 90 ) % 360 + cg.time * ( layer ? 0.004f : -0.002f );
+			sprite.customShader = hazeShader;
+			sprite.shaderRGBA[0] = sprite.shaderRGBA[1] = sprite.shaderRGBA[2] = (byte)( 255 * pulse * ( layer ? 0.8f : 0.55f ) );
+			sprite.shaderRGBA[3] = 255;
+			trap_R_AddRefEntityToScene( &sprite );
+		}
+	}
+}
+
 void CG_AddBarrier( void ) {
 	int			side, column, row, index;
 	float		distance, closeness, along, height;
@@ -828,6 +899,7 @@ void CG_AddBarrier( void ) {
 	if ( barrierHalf < 0 ) {
 		CG_ParseBarrier();
 	}
+	CG_AddHaze();
 	if ( barrierHalf <= 0 || !cg.snap ) {
 		return;
 	}

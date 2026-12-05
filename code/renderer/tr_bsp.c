@@ -2146,6 +2146,20 @@ void R_LoadEntities( lump_t *l ) {
 			}
 			continue;
 		}
+		// WALKER 05.12.2026: a second, weaker sun: direction toward it and the colour its
+		// shadow volumes multiply by (tr_sunshadow.c); its light is baked by q3map (q3map_sun2)
+		if (!Q_stricmp(keyname, "sun2")) {
+			vec3_t	direction, color;
+			if ( sscanf( value, "%f %f %f %f %f %f", &direction[0], &direction[1], &direction[2],
+				&color[0], &color[1], &color[2] ) == 6 && VectorNormalize( direction ) > 0 ) {
+				VectorCopy( direction, w->sun2Direction );
+				color[0] = Com_Clamp( 0.05f, 1, color[0] );
+				color[1] = Com_Clamp( 0.05f, 1, color[1] );
+				color[2] = Com_Clamp( 0.05f, 1, color[2] );
+				VectorCopy( color, w->sun2Shadow );
+			}
+			continue;
+		}
 	}
 }
 

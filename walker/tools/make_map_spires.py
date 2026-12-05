@@ -50,9 +50,9 @@ mb.SPAWN_XS = lay.SPAWN_XS
 mb.INTERMISSION = ('-1500 -1750 620', '20 50 0')
 mb.SPEAKERS = [(0, 0), (-1200, 1200), (1200, -1200), (-1200, -1200), (1200, 1200)]
 mb.BARRIER = 0                  # светящейся сетки нет: край поля показывает туман
-mb.AMBIENT = 12
-mb.SUN_SHADOW = 0.45
-mb.TERRAIN_SAMPLE = 16
+mb.AMBIENT = 9                  # 05.12.2026: было 12 — стороны в тени были почти как на солнце
+mb.SUN_SHADOW = 0.6             # тени роботов как запечённые тени первой звезды
+mb.TERRAIN_SAMPLE = 8           # 05.12.2026: тени построек запечены — шаг карты освещения мельче
 
 isl.MAP_NAME = mb.MAP
 isl.TERRAIN_SHADER = mb.TERRAIN
@@ -63,15 +63,30 @@ isl.CELL = 128 if NAV else 64
 
 FOG_COLOR = (0.62, 0.30, 0.95)
 FOG_OPAQUE = 300                # единиц тумана до полной непрозрачности
-SUN = (0.92, 0.72, 1.0, 230, 135, 36)   # цвет, яркость, азимут, высота (q3map_sun)
+# 05.12.2026: две звезды. Карта освещения умножается на 4 и упирается в 255: если одна звезда
+# сама даёт полную яркость, тень другой заполняется её светом и пропадает. Поэтому яркость
+# подобрана так, что освещённое едва доходит до предела:
+#   первая (фиолетово-розовая, главная) — 100; в её тени остаются небо, рассеянный свет и вторая;
+#   вторая (тёплая, слабая) — 42; в её тени остаются фиолетовые небо и первая звезда, поэтому
+#   вторая тень слабее и фиолетовая (теряется тёплый свет).
+SUN = (0.92, 0.72, 1.0, 100, 135, 36)   # цвет, яркость, азимут, высота (q3map_sun)
+SUN2 = (1.0, 0.86, 0.62, 42, 345, 52)   # q3map_sun2
 WORLD_COLOR = '0.78 0.58 1.0'   # рассеянный свет q3map
 SKY_COLOR = '0.80 0.56 1.06'    # свет неба: build_spires.sh -skycolor
+SHEEN = {sp.GOLD: 1.0, sp.GOLD_DARK: 0.7, sp.ENAMEL: 0.55}    # сила отблеска по карте окружения
+GLINT = {sp.GOLD: 0.75, sp.GOLD_DARK: 0.5, sp.ENAMEL: 0.35}    # яркий блик солнц (сложение, по свету вершин)
 BOUNDARY_LIGHT = (0.75, 0.35, 1.0)
 CRYSTAL_LIGHT = (0.45, 0.85, 1.0)
+GEM_LIGHT = (0.30, 0.55, 1.0)       # голубее: голубой на жёлтом золоте давал зелёные пятна
 
 isl.SKY_SHADER = 'spires_sky'
 isl.EXTRA_DEFINED.update({'textures/walker/spires_sky', 'textures/walker/spires_fog', 'textures/walker/spires_fog_hidden'})
-isl.SHADOW_CASTER_SHADERS |= {'sp_wall'}
+# 05.12.2026: тени построек от обеих звёзд запекает q3map (модели — по вершинам, плитка — в карты
+# освещения). Игровые теневые объёмы давали на изогнутых лапах угловатые пятна: выпуклые формы
+# грубее модели, и постройка затеняла сама себя. Формы теней карта не пишет (только для затенения).
+isl.BAKED_SUN_SHADOW |= {sp.GOLD, sp.GOLD_DARK, sp.IVORY, sp.ENAMEL}
+isl.BEVEL_SHADERS |= {'sp_wall'}            # 05.12.2026: скруглённые кромки террас и пандусов
+isl.BEVEL_RADIUS = 5.0
 isl.LIGHTMAP_SAMPLE_SIZE.update({'sp_tiles': 8, 'sp_wall': 8})
 TILE_UNITS = 256                # повтор плитки на полу и террасах
 _original_scale = isl.texture_scale
@@ -106,10 +121,20 @@ def tex_pad(letter, seed):
     return pil
 
 
+def sun_vector(sun):
+    azimuth, elevation = math.radians(sun[4]), math.radians(sun[5])
+    return np.array([math.cos(elevation) * math.cos(azimuth), math.cos(elevation) * math.sin(azimuth), math.sin(elevation)])
+
+
 def make_textures():
+    if NAV:                     # копии для навигации картинки не нужны
+        return
+    env = sp.tex_env([(sun_vector(SUN), (1.0, 0.86, 0.80), 0.95, 0.22), (sun_vector(SUN2), (1.0, 0.85, 0.50), 0.6, 0.24)])
+    glint = sp.tex_env([(sun_vector(SUN), (1.0, 0.82, 0.62), 1.0, 0.13), (sun_vector(SUN2), (1.0, 0.86, 0.45), 0.8, 0.14)], dark=True)
     for name, image in (('sp_tiles', sp.tex_tiles()), (sp.GOLD, sp.tex_gold(511)), (sp.GOLD_DARK, sp.tex_gold(512, (172, 142, 52))),
                         (sp.IVORY, sp.tex_ivory(521)), ('sp_wall', sp.tex_wall()), (sp.GLOW, sp.tex_glow()),
-                        (sp.CRYSTAL, sp.tex_crystal())):
+                        (sp.CRYSTAL, sp.tex_crystal()), (sp.ENAMEL, sp.tex_enamel()), (sp.GEM, sp.tex_gem()),
+                        ('sp_env', env), ('sp_glint', glint), ('sp_haze', sp.tex_haze())):
         isl.save_texture(f'textures/walker/{name}', image)
     for index, letter in enumerate('ABCDE'):
         isl.save_texture(f'textures/walker/sp_beacon_{letter.lower()}', tex_pad(letter, 560 + index))
@@ -133,7 +158,75 @@ def spires_colormap():
     edge = np.maximum(np.abs(world_x), np.abs(world_y))
     glow = np.clip(1 - np.abs(edge - lay.PLAY) / 260, 0, 1) ** 1.5
     base = base * (1 - glow[..., None] * 0.25) + np.array([210, 150, 255]) * glow[..., None] * 0.25
+    base *= ground_occlusion(world_x, world_y)[..., None]
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+
+
+def simple_hulls():
+    """выпуклые формы теней для затенения, упрощённые до 110 вершин: у колец массивных
+    зданий по тысяче точек, и плоскостей у оболочки сотни (память и время)."""
+    from scipy.spatial import ConvexHull
+    hulls = []
+    for _, points in props.CASTERS:
+        try:
+            hull = ConvexHull(points)
+            vertices = points[hull.vertices]
+            if len(vertices) > 110:
+                vertices = vertices[np.linspace(0, len(vertices) - 1, 110).astype(int)]
+                hull = ConvexHull(vertices)
+        except Exception:
+            continue
+        hulls.append((vertices.min(axis=0), vertices.max(axis=0), hull.equations))
+    return hulls
+
+
+isl._ao_hulls = simple_hulls
+isl.AO_RAYS = 40
+
+
+GROUND_AO_RADIUS = 260          # тень у основания: препятствия ближе этого
+GROUND_AO_RAYS = 40
+GROUND_AO_STRENGTH = 0.62
+
+
+def ground_occlusion(world_x, world_y):
+    """05.12.2026: затенение плитки у основания построек (доля закрытого неба над точкой по
+    формам теней), чтобы под постройкой тень была всегда, с любой стороны солнца."""
+    if NAV:
+        return np.ones(world_x.shape)
+    hulls = isl._ao_hulls()
+    directions = isl._sky_directions(GROUND_AO_RAYS)
+    blocked = np.zeros(world_x.shape + (GROUND_AO_RAYS,), dtype=bool)
+    inside = np.maximum(np.abs(world_x), np.abs(world_y)) < lay.PLAY + 40
+    for mins, maxs, planes in hulls:
+        if mins[2] > lay.BASE_Z + 120:      # высоко над землёй (кристаллы)
+            continue
+        near = inside & (world_x > mins[0] - GROUND_AO_RADIUS) & (world_x < maxs[0] + GROUND_AO_RADIUS) & \
+            (world_y > mins[1] - GROUND_AO_RADIUS) & (world_y < maxs[1] + GROUND_AO_RADIUS)
+        all_rows, all_cols = np.nonzero(near)
+        normals, offsets = planes[:, :3], planes[:, 3]
+        facing = directions @ normals.T
+        entering = facing < -1e-9
+        leaving = facing > 1e-9
+        chunk = max(200, int(4e6 / (GROUND_AO_RAYS * len(planes))))
+        for first in range(0, len(all_rows), chunk):
+            rows, cols = all_rows[first:first + chunk], all_cols[first:first + chunk]
+            origins = np.stack([world_x[rows, cols], world_y[rows, cols], np.full(len(rows), lay.BASE_Z + 2.0)], axis=1)
+            start = -(origins @ normals.T + offsets)
+            with np.errstate(divide='ignore', invalid='ignore'):
+                limit = start[:, None, :] / facing[None, :, :]
+            t_enter = np.where(entering[None], limit, -np.inf).max(axis=2)
+            t_exit = np.where(leaving[None], limit, np.inf).min(axis=2)
+            parallel_out = ((~entering & ~leaving)[None] & (start[:, None, :] < 0)).any(axis=2)
+            hit = (t_enter < t_exit) & (t_exit > 0.5) & (t_enter < GROUND_AO_RADIUS) & ~parallel_out
+            blocked[rows, cols] |= hit
+    visible = 1 - blocked.mean(axis=2)
+    factor = 1 - GROUND_AO_STRENGTH * (1 - visible)
+    # мягкий край: чуть размыть (колормап 5 единиц на точку)
+    from scipy.ndimage import gaussian_filter
+    factor = gaussian_filter(factor, 1.2)
+    print(f'ground occlusion: min {factor.min():.2f}')
+    return np.clip(factor, 0.4, 1)
 
 
 isl.make_colormap = spires_colormap
@@ -182,14 +275,19 @@ def sky_color(direction):
         halo = np.clip(1 - (angle - size) / 0.05, 0, 1) * (angle > size)
         color = color * (1 - disc[..., None]) + planet * disc[..., None] + halo[..., None] * np.array(rim) * 0.25
     # свечение вокруг солнца
-    sun = np.array([math.cos(math.radians(SUN[5])) * math.cos(math.radians(SUN[4])),
-                    math.cos(math.radians(SUN[5])) * math.sin(math.radians(SUN[4])), math.sin(math.radians(SUN[5]))])
-    closeness = np.clip(direction @ sun, 0, 1)
+    closeness = np.clip(direction @ sun_vector(SUN), 0, 1)
     color = color + np.array([255, 210, 255]) * (closeness ** 30 * 0.45 + closeness ** 500 * 1.4)[..., None]
+    # вторая звезда: меньше, тёплая, со своим ореолом
+    closeness = np.clip(direction @ sun_vector(SUN2), 0, 1)
+    disc = np.clip((closeness - 0.99965) / 0.00008, 0, 1)
+    color = color * (1 - disc[..., None]) + np.array([255, 244, 214]) * disc[..., None]
+    color = color + np.array([255, 210, 150]) * (closeness ** 60 * 0.30 + closeness ** 900 * 0.9)[..., None]
     return np.clip(color, 0, 255)
 
 
 def make_sky():
+    if NAV:
+        return
     size = 512
     axis_map = [(3, -1, 2), (-3, 1, 2), (1, 3, 2), (-1, -3, 2), (-2, -1, 3), (2, -1, -3)]
     texorder = [0, 2, 1, 3, 4, 5]
@@ -348,7 +446,18 @@ def buildings():
         kind = item[0]
         counts[kind] = counts.get(kind, 0) + 1
         name = f'sp_{kind}{counts[kind]}'
-        if kind == 'spire':
+        if kind == 'nexus':
+            _, x, y, radius, height, claws, turn, style = item
+            base = floor_at(x, y)
+            def build(detail, x=x, y=y, base=base, radius=radius, height=height, claws=claws, turn=turn, style=style):
+                return sp.nexus(x, y, base, radius, height, claws, turn, style, detail)
+            collision, top = lod_prop(name, build)
+            outline = sp.rounded_ngon(claws, radius * 1.08, 0.34, 2, math.radians(turn))
+            isl.add_prism(ccw([(x + px, y + py) for px, py in outline]), base - 8, base + height * 0.36, 'clip_solid', 'clip_solid', 'clip_solid')
+            core = sp.rounded_ngon(claws, radius * sp.NEXUS_STYLES[style]['tiers'][0][1] * 1.03, 0.34, 2, math.radians(turn))
+            isl.add_prism(ccw([(x + px, y + py) for px, py in core]), base + height * 0.36 - 2, top, 'clip_solid', 'clip_solid', 'clip_solid')
+            LIGHTS.append((x, y, top + height * 0.2, 420, CRYSTAL_LIGHT))
+        elif kind == 'spire':
             _, x, y, height, radius, variant = item
             base = floor_at(x, y)
             def build(detail, x=x, y=y, base=base, height=height, radius=radius, variant=variant):
@@ -396,11 +505,17 @@ def buildings():
             lod_prop(name, build)
             LIGHTS.append((x, y, TERRACE_TOP + z, 900, CRYSTAL_LIGHT))
             LIGHTS.append((x, y, TERRACE_TOP + 90, 260, CRYSTAL_LIGHT))
-    print('buildings:', counts)
+    # голубые овалы светят на золото вокруг
+    for x, y, z in sp.GEM_LIGHTS:
+        LIGHTS.append((x, y, z, 26, GEM_LIGHT))
+    print('buildings:', counts, 'gem lights:', len(sp.GEM_LIGHTS), 'hazes:', len(sp.HAZE))
 
 
 def layout():
     terraces()
+    if not NAV:
+        for name in lay.TERRACES:
+            isl.ao_decal(f'sp_{name}', ccw(lay.terrace_polygon(name)), TERRACE_TOP)
     pads = {}
     for letter, (x, y) in lay.BEACONS.items():
         pads[letter] = (x, y, beacon_pad(letter, x, y))
@@ -466,11 +581,50 @@ def extra_shaders():
 	surfaceparm nolightmap
 	surfaceparm nomarks
 	q3map_sun {r} {g} {b} {intensity} {azimuth} {elevation}
+	q3map_sun2 {SUN2[0]} {SUN2[1]} {SUN2[2]} {SUN2[3]} {SUN2[4]} {SUN2[5]}
 	q3map_surfacelight 0
 	skyparms env/spires_sky - -
 }}
 """
+    text += """textures/walker/sp_haze
+{
+	qer_editorimage textures/walker/sp_haze.tga
+	nopicmip
+	cull none
+	surfaceparm nolightmap
+	surfaceparm trans
+	surfaceparm nonsolid
+	surfaceparm nomarks
+	{
+		clampmap textures/walker/sp_haze.jpg
+		blendFunc GL_ONE GL_ONE
+		rgbGen vertex
+	}
+}
+"""
     return text
+
+
+def sheen(text):
+    """05.12.2026: отблеск золота и эмали — вторая ступень по карте окружения
+    (tcGen environmentUp: два солнца и небо), сложение с цветом поверхности."""
+    blocks = text.split('\ntextures/')
+    out = []
+    for block in blocks:
+        head = block.split('\n', 1)[0].strip()
+        for material, strength in SHEEN.items():
+            if head.startswith(f'walker/v_{material}_lod') or head == f'walker/v_{material}':
+                glint = GLINT[material]
+                stage = (f"\t{{\n\t\tclampmap textures/walker/sp_env.jpg\n\t\tblendFunc GL_DST_COLOR GL_ONE\n"
+                         f"\t\ttcGen environmentUp\n\t\trgbGen const ( {strength} {strength} {strength} )\n\t}}\n"
+                         f"\t{{\n\t\tclampmap textures/walker/sp_glint.jpg\n\t\tblendFunc GL_SRC_ALPHA GL_ONE\n"
+                         f"\t\ttcGen environmentUp\n\t\trgbGen exactVertex\n\t\talphaGen const {glint}\n\t}}\n")
+                marker = '\t\trgbGen exactVertex\n\t}\n'
+                if marker in block:
+                    block = block.replace(marker, marker + stage, 1)
+                break
+        out.append(block)
+    return '\ntextures/'.join(out)
 
 
 def emissive(text):
@@ -479,7 +633,7 @@ def emissive(text):
     out = []
     for block in blocks:
         head = block.split('\n', 1)[0].strip()
-        if head.startswith('walker/v_sp_glow') or head.startswith('walker/v_sp_crystal'):
+        if head.startswith('walker/v_sp_glow') or head.startswith('walker/v_sp_crystal') or head.startswith('walker/v_sp_gem'):
             block = block.replace('rgbGen exactVertex', 'rgbGen identity')
             block = block.replace('{\n', '{\n\tsurfaceparm nolightmap\n\treceiveNoShadows\n', 1)
         out.append(block)
@@ -493,7 +647,9 @@ def patch_map(path):
     with open(path, encoding='ascii') as file:
         text = file.read()
     text = text.replace('"_color" "0.75 0.82 0.9"', f'"_color" "{WORLD_COLOR}"', 1)
-    text = text.replace('"barrier" "0"', f'"barrier" "0"\n"fogzone" "{lay.PLAY} {lay.CLIP}"', 1)
+    hazes = sorted(sp.HAZE, key=lambda item: -item[3])[:40]
+    haze = ' '.join(f'{round(x)} {round(y)} {round(z)} {round(radius)}' for x, y, z, radius in hazes)
+    text = text.replace('"barrier" "0"', f'"barrier" "0"\n"fogzone" "{lay.PLAY} {lay.CLIP}"\n"haze" "{haze}"', 1)
     lines = [text.rstrip('\n')]
     for x, y, z, intensity, color in LIGHTS:
         lines.append('{')
@@ -543,10 +699,10 @@ def main():
     sample = f'\tq3map_lightmapsamplesize {mb.TERRAIN_SAMPLE}\n' if mb.TERRAIN_SAMPLE else ''
     text += TERRAIN_SHADER_TEXT.format(terrain=mb.TERRAIN, colormap=mb.COLORMAP, sx=1.0 / (2 * mb.HALF), sy=-1.0 / (2 * mb.HALF),
                                        tile=1.0 / TILE_UNITS, neg_tile=-1.0 / TILE_UNITS, sample=sample)
-    text += isl.lightmapped_shaders() + emissive(isl.vertex_lit_shaders()) + extra_shaders()
+    text += isl.make_ao_decals()
+    text += isl.lightmapped_shaders() + sheen(emissive(isl.vertex_lit_shaders())) + extra_shaders()
     text = isl.mark_no_sun_shadow(text)
-    counts = props.write_casters(os.path.join(isl.DATA, 'maps', mb.MAP + '.casters'))
-    print('shadow casters (both, simple only, full only):', counts)
+    print('shadow shapes for the occlusion (not written: shadows are baked):', len(props.CASTERS))
     mb.write_shaders(text)
     mb.write_map(pads)
     patch_map(os.path.join(isl.COMPILE, 'maps', mb.MAP + '.map'))
