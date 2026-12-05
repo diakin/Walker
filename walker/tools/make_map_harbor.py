@@ -88,9 +88,12 @@ isl.SHADOW_CASTER_SHADERS.update(CASTER_TEXTURES)
 isl.LIGHTMAP_SAMPLE_SIZE.update({name: 8 for name in CASTER_TEXTURES})
 isl.LIGHTMAP_SAMPLE_SIZE.update({'hb_cliff': 12, 'hb_boulder': 10, 'hb_cobble': 8, 'hb_cave': 12})
 # деревья и корабли: тени запекает q3map (как деревья «Стройки»)
-# (паруса - нет: двусторонний парус затенял сам себя, по вершинам выходили тёмные квадраты)
-isl.BAKED_SUN_SHADOW.update({'hb_needles', 'hb_leaves', 'hb_bark', 'hb_hull', 'hb_deck', 'hb_rope',
-                             'hb_plank_dark', 'hb_iron', 'hb_crate', 'hb_barrel'})
+# (паруса, мачты, реи и снасти - нет: паруса освещаются по вершинам сетки 8 x 8, и тень тонкой
+# мачты или каната затемняла целые клетки паруса - выходили тёмные квадраты)
+# паруса: нижний предел освещённости (тёмная сторона - не чёрная, ткань просвечивает)
+isl.MODEL_LIGHT_FLOOR['hb_sail'] = 0.3
+isl.BAKED_SUN_SHADOW.update({'hb_needles', 'hb_leaves', 'hb_bark', 'hb_hull', 'hb_deck', 'hb_iron', 'hb_crate',
+                             'hb_barrel'})
 for name, units in TILE_UNITS.items():
     props.TILE[name] = units
 
@@ -1422,22 +1425,27 @@ def hull_mesh(mesh, length, beam, deck_z, keel_z, sheer, bow_rise, stern_rise, p
 
 
 def sail_mesh(mesh, center, width, height, bulge, facing_x=True):
-    """парус: выпуклая сетка, двусторонняя."""
+    """парус: выпуклая сетка с общими вершинами и сглаженными нормалями (иначе каждая клетка
+    освещалась по своей плоской нормали, и парус выходил клетчатым), двусторонняя."""
     cx, cy, cz = center
-    columns, rows = 8, 8
+    columns, rows = 10, 10
     points = []
     for j in range(rows + 1):
-        row = []
         for i in range(columns + 1):
             u, v = i / columns - 0.5, j / rows
             billow = bulge * (1 - (2 * u) ** 2) * math.sin(math.pi * min(1.0, v * 1.1))
-            row.append(np.array([cx + billow, cy + u * width, cz - v * height]))
-        points.append(row)
+            points.append((cx + billow, cy + u * width, cz - v * height))
+    points = np.array(points, float)
+    faces = []
     for j in range(rows):
         for i in range(columns):
-            a, b, c, d = points[j][i], points[j][i + 1], points[j + 1][i + 1], points[j + 1][i]
-            props.quad(mesh, 'hb_sail', a, b, c, d)
-            props.quad(mesh, 'hb_sail', a, d, c, b)
+            a = j * (columns + 1) + i
+            b, c, d = a + 1, a + columns + 2, a + columns + 1
+            faces += [(a, b, c), (a, c, d)]
+    faces = np.array(faces)
+    normals = props.vertex_normals(points, faces)
+    mesh.add('hb_sail', points, normals, faces)
+    mesh.add('hb_sail', points, -normals, faces[:, ::-1])
 
 
 def ship(kind, length, seed):
