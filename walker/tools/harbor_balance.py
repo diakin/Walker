@@ -65,6 +65,8 @@ def gate_cells(blocked):
     result = []
     for data in lay.GATES:
         entry = lay.gate_entry(data)
+        if entry is None:           # круг камней - только выход
+            continue
         exit_point, _ = lay.gate_exit(lay.gate(data['target']))
         result.append((data['name'], to_cell(*entry), to_cell(*exit_point)))
     return result
@@ -118,7 +120,7 @@ def main():
         for label, letter in (('west_to_c', own[0]), ('east_to_c', own[1])):
             row[label] = field_from([beacons[letter]])[c_cell]
         # до врат: ближайшая пещера своей стороны и западные врата
-        cave = 'cave_north' if sign > 0 else 'cave_south'
+        cave = 'cave_blue' if sign > 0 else 'cave_red'
         row['to_cave'] = field[gates[[g[0] for g in gates].index(cave)][1]]
         row['to_gate_west'] = field[gates[[g[0] for g in gates].index('gate_west')][1]]
         row['to_gate_harbor'] = field[gates[[g[0] for g in gates].index('gate_harbor')][1]]
@@ -185,9 +187,13 @@ def plan(solid, sea, blocked, routes, path):
         color = (70, 130, 240) if team == 'blue' else (230, 60, 50)
         draw.line([(c * scale + scale / 2, r * scale + scale / 2) for r, c in route[::3]], fill=color, width=2)
     for data in lay.GATES:
+        if lay.gate_entry(data) is None:
+            ex, ey = project(*lay.gate_exit(data)[0])
+            draw.ellipse((ex - 7, ey - 7, ex + 7, ey + 7), outline=(160, 190, 255), width=2)
+            continue
         cx, cy = project(*lay.gate_entry(data))
         draw.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=(120, 160, 255))
-        ex, ey = project(*lay.gate_exit(data)[0])
+        ex, ey = project(*lay.gate_exit(lay.gate(data['target']))[0])
         draw.line((cx, cy, ex, ey), fill=(160, 190, 255), width=1)
         draw.text((cx + 8, cy - 6), data['name'], fill=(220, 230, 255))
     for letter, x, y in lay.BEACONS:
