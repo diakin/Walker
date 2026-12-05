@@ -185,16 +185,191 @@ def log_end(seed=2, base=(168, 124, 80)):
     return image(color)
 
 
-def bark(seed=3, base=(92, 70, 52)):
-    """кора ствола: вертикальные борозды и пластины между ними."""
-    broad, veins = fibres(seed, along_x=False, scale=0.12)
-    best, second, index = worley(0, seed + 4, grid=(18, 7), jitter=0.8)
-    plates = smooth(0, 10, (second - best) / 2)
-    height = plates * 0.7 + broad * 0.3
-    light = relief_light(height * 30, strength=1.0)
-    value = (0.35 + 0.8 * light) * (1 - 0.45 * veins)
+def bark(seed=3, base=(88, 68, 52)):
+    """кора ствола (05.12.2026, вторая версия): неровные вертикальные борозды (гребни шума, вытянутого вдоль
+    ствола), пластины между ними с поперечными разрывами; свет по рельефу, лишайник пятнами."""
+    ridges = 0
+    for octave, (beta, weight) in enumerate(((1.6, 1.0), (1.2, 0.45))):
+        field = fft_noise(beta, seed + octave, stretch=(0.07, 1.0))
+        ridges = ridges + weight * (1 - np.abs(field))
+    ridges /= ridges.max()
+    breaks = smooth(0.0, 0.08, np.abs(fft_noise(1.3, seed + 5, stretch=(1.0, 0.25))))
+    plate = smooth(0.45, 0.85, ridges) * (0.5 + 0.5 * breaks)
+    height = plate * 26 + fft_noise(0.8, seed + 2) * 2.5
+    light = relief_light(height, strength=0.9)
+    value = (0.3 + 0.85 * light) * (0.7 + 0.3 * plate)
     color = np.array(base, float)[None, None] * value[..., None]
-    return image(mix(color, np.array([36, 28, 22]), smooth(0.25, 0.0, plates) * 0.75))
+    color *= (0.88 + 0.22 * (fft_noise(1.5, seed + 3) * 0.5 + 0.5))[..., None]
+    lichen = smooth(0.64, 0.86, fft_noise(1.5, seed + 4) * 0.5 + 0.5) * plate
+    color = mix(color, np.array([122, 130, 98]) * value[..., None], lichen * 0.45)
+    return image(color)
+
+
+def logwood(seed=36, base=(146, 106, 66)):
+    """бревно без коры (поверхность бревна сруба): волокна вдоль (u), тёмные жилки, сучки,
+    трещины усушки, серый налёт выветривания, остатки коры пятнами."""
+    random = rng(seed)
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
+    broad, veins = fibres(seed, along_x=True, scale=0.025)
+    color = np.array(base, float)[None, None] * (0.78 + 0.32 * broad)[..., None] * (1 - 0.35 * veins)[..., None]
+    cracks = smooth(0.012, 0.0, np.abs(fft_noise(1.4, seed + 5, stretch=(0.05, 1.0)))) * \
+        smooth(0.3, 0.7, fft_noise(1.8, seed + 6, stretch=(0.3, 1.0)) * 0.5 + 0.5)
+    color *= (1 - 0.6 * cracks)[..., None]
+    for _ in range(9):
+        cx, cy = random.uniform(0, SIZE), random.uniform(0, SIZE)
+        rx, ry = random.uniform(6, 11), random.uniform(4, 7)
+        dx = (xx - cx + SIZE / 2) % SIZE - SIZE / 2
+        dy = (yy - cy + SIZE / 2) % SIZE - SIZE / 2
+        distance = np.sqrt((dx / rx) ** 2 + (dy / ry) ** 2)
+        color *= (1 - 0.55 * smooth(1.0, 0.4, distance) - 0.18 * smooth(1.7, 1.1, distance) * smooth(0.9, 1.1, distance))[..., None]
+    weather = smooth(0.2, 0.8, fft_noise(1.7, seed + 7) * 0.5 + 0.5) * 0.35
+    gray = color.mean(axis=2, keepdims=True) * np.array([1.05, 1.03, 1.0])
+    color = mix(color, gray, weather)
+    bark_left = smooth(0.78, 0.88, fft_noise(1.2, seed + 8, stretch=(0.3, 1.0)) * 0.5 + 0.5)
+    color = mix(color, np.array([70, 52, 38]) * (0.8 + 0.3 * broad)[..., None], bark_left * 0.75)
+    return image(color).transpose(Image.ROTATE_90)       # волокна вдоль u (вдоль бревна)
+
+
+def fieldstone(seed=37):
+    """камень сухой кладки и стоячих камней: серый с тёплым оттенком, зерно, лишайник."""
+    color = np.array(cliff(seed, base=(150, 146, 138)), float)
+    lichen = smooth(0.66, 0.86, fft_noise(1.3, seed + 3) * 0.5 + 0.5)
+    color = mix(color, color * np.array([1.05, 1.1, 0.8]), lichen * 0.5)
+    return image(color)
+
+
+# ================================================================ листва и ветки (RGBA, альфа-тест)
+
+def _finish_rgba(canvas, size, seed):
+    """уменьшение с сглаживанием; альфа - жёстче (под alphaFunc GE128), цвет под краем
+    продлевается наружу, чтобы при фильтрации не было тёмной каймы."""
+    from scipy import ndimage
+    picture = canvas.resize(size, Image.LANCZOS)
+    array = np.array(picture, float)
+    alpha = array[..., 3] / 255.0
+    alpha = np.clip((alpha - 0.5) * 2.2 + 0.5, 0, 1)
+    inside = alpha > 0.3
+    if inside.any():
+        _, (rows, cols) = ndimage.distance_transform_edt(~inside, return_indices=True)
+        array[..., :3] = array[rows, cols, :3]
+    array[..., 3] = alpha * 255
+    return Image.fromarray(np.clip(array, 0, 255).astype(np.uint8), 'RGBA')
+
+
+def fir_spray(seed=40, width=512, height=256):
+    """ветка ели (как у ели на образце): стебель слева направо с изгибом вниз, побеги в стороны
+    и вперёд, все в коротких хвоинках; концы светлее (молодой прирост), к стволу темнее."""
+    random = rng(seed)
+    scale = 2
+    W, H = width * scale, height * scale
+    canvas = Image.new('RGBA', (W, H), (40, 70, 34, 0))
+    draw = ImageDraw.Draw(canvas)
+
+    def needles(points, thickness, tone_start, tone_end, density):
+        for index in range(len(points) - 1):
+            (x0, y0), (x1, y1) = points[index], points[index + 1]
+            share = index / max(1, len(points) - 2)
+            tone = tone_start + (tone_end - tone_start) * share
+            segment = math.hypot(x1 - x0, y1 - y0)
+            for _ in range(int(segment * density)):
+                t = random.random()
+                px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+                angle = math.atan2(y1 - y0, x1 - x0) + random.choice((-1, 1)) * random.uniform(0.5, 1.3)
+                length = thickness * random.uniform(0.7, 1.2)
+                light = tone * random.uniform(0.75, 1.2)
+                col = (int(min(255, 30 * light + 14 * share)), int(min(255, 60 * light + 22 * share)),
+                       int(min(255, 28 * light + 4 * share)), 255)
+                draw.line([(px, py), (px + math.cos(angle) * length, py + math.sin(angle) * length)], fill=col, width=3)
+
+    # главный стебель
+    stem = [(W * 0.02 + W * 0.96 * t, H * 0.5 + H * 0.12 * t * t + random.uniform(-3, 3)) for t in np.linspace(0, 1, 24)]
+    draw.line(stem, fill=(70, 50, 34, 255), width=6)
+    shoots = []
+    for t in np.linspace(0.08, 0.92, 15):
+        bx, by = W * 0.02 + W * 0.96 * t, H * 0.5 + H * 0.12 * t * t
+        for side in (-1, 1):
+            length = W * (0.22 - 0.12 * t) * random.uniform(0.8, 1.2)
+            angle = side * random.uniform(0.45, 0.75)
+            points = [(bx + math.cos(angle) * length * u, by + math.sin(angle) * length * u * 1.6 + length * 0.12 * u * u)
+                      for u in np.linspace(0, 1, 8)]
+            shoots.append(points)
+    for points in shoots:
+        draw.line(points, fill=(66, 48, 32, 255), width=3)
+        needles(points, 20, 0.8, 1.35, 1.3)
+    needles(stem, 24, 0.7, 1.4, 1.2)
+    return _finish_rgba(canvas, (width, height), seed)
+
+
+def pine_tuft(seed=41, size=512):
+    """пучки длинной хвои (горная сосна, кусты): из нижней середины веером вверх побеги, на
+    концах густые кисти длинных игл."""
+    random = rng(seed)
+    S = size * 2
+    canvas = Image.new('RGBA', (S, S), (50, 84, 40, 0))
+    draw = ImageDraw.Draw(canvas)
+    for _ in range(22):
+        angle = -math.pi / 2 + random.uniform(-1.25, 1.25)
+        length = S * random.uniform(0.25, 0.46)
+        x0, y0 = S / 2 + random.uniform(-30, 30), S * 0.97
+        x1, y1 = x0 + math.cos(angle) * length, y0 + math.sin(angle) * length
+        draw.line([(x0, y0), (x1, y1)], fill=(84, 62, 40, 255), width=7)
+        for _ in range(170):
+            t = random.uniform(0.35, 1.0)
+            px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            needle_angle = angle + random.normal(0, 0.75)
+            needle = random.uniform(30, 70) * (0.6 + 0.4 * t)
+            light = random.uniform(0.65, 1.3) * (0.75 + 0.35 * t)
+            col = (int(min(255, 40 * light)), int(min(255, 92 * light)), int(min(255, 44 * light)), 255)
+            draw.line([(px, py), (px + math.cos(needle_angle) * needle, py + math.sin(needle_angle) * needle)], fill=col,
+                      width=3)
+    return _finish_rgba(canvas, (size, size), seed)
+
+
+def leaf_cluster(seed=42, size=512, base=(70, 112, 44), small=False):
+    """гроздь листвы (как крона дерева на образце UO): много листьев внахлёст, округлая
+    неровная форма, к низу и к краю темнее, светлые листья сверху."""
+    random = rng(seed)
+    S = size * 2
+    canvas = Image.new('RGBA', (S, S), tuple(int(c * 0.6) for c in base) + (0,))
+    draw = ImageDraw.Draw(canvas)
+    lobes = [(S / 2 + random.uniform(-0.18, 0.18) * S, S / 2 + random.uniform(-0.15, 0.15) * S, S * random.uniform(0.18, 0.3))
+             for _ in range(6)]
+    count = 11000 if small else 4200
+    leaf = (9, 16) if small else (14, 26)
+    for _ in range(count):
+        cx, cy, radius = lobes[random.integers(len(lobes))]
+        r = radius * math.sqrt(random.random())
+        a = random.uniform(0, 2 * math.pi)
+        x, y = cx + math.cos(a) * r, cy + math.sin(a) * r
+        if not (12 < x < S - 12 and 12 < y < S - 12):
+            continue
+        height_share = 1 - y / S
+        edge = r / radius
+        light = (0.55 + 0.6 * height_share) * (1.05 - 0.35 * edge) * random.uniform(0.75, 1.25)
+        col = (int(min(255, base[0] * light)), int(min(255, base[1] * light)), int(min(255, base[2] * light)), 255)
+        length = random.uniform(*leaf)
+        angle = random.uniform(0, math.pi)
+        dx, dy = math.cos(angle) * length / 2, math.sin(angle) * length / 2
+        nx, ny = -dy * 0.45, dx * 0.45
+        draw.polygon([(x - dx, y - dy), (x + nx, y + ny), (x + dx, y + dy), (x - nx, y - ny)], fill=col)
+    # редкие веточки
+    for _ in range(14):
+        cx, cy, radius = lobes[random.integers(len(lobes))]
+        a = random.uniform(0, 2 * math.pi)
+        draw.line([(cx, cy), (cx + math.cos(a) * radius * 0.8, cy + math.sin(a) * radius * 0.8)], fill=(70, 54, 38, 255),
+                  width=4)
+    return _finish_rgba(canvas, (size, size), seed)
+
+
+def foliage_textures():
+    """листва с альфой (TGA): имя -> RGBA"""
+    return {
+        'hb_fir': fir_spray(40),
+        'hb_pinetuft': pine_tuft(41),
+        'hb_oakleaves': leaf_cluster(42, base=(72, 114, 42)),
+        'hb_bushleaves': leaf_cluster(43, base=(84, 120, 46), small=True),
+        'hb_fernleaves': leaf_cluster(44, base=(96, 132, 52), small=True),
+    }
 
 
 def planks(seed=4, count=8, vertical=True, base=(124, 94, 64), weathered=0.25, nails=True):
@@ -742,6 +917,7 @@ def textures():
         'hb_needles': needles(27), 'hb_leaves': leaves(28), 'hb_moongate': moongate(29), 'hb_glow': glow_blue(30),
         'hb_cave': cave_dark(31), 'hb_iron': iron(32), 'hb_rope': rope(33), 'hb_hull': hull(34),
         'hb_plank_dark': planks(35, base=(92, 70, 52), weathered=0.1),
+        'hb_logwood': logwood(36), 'hb_fieldstone': fieldstone(37),
     }
 
 
@@ -752,7 +928,12 @@ def preview(images, path, columns=6, cell=256):
     draw = ImageDraw.Draw(sheet)
     for number, name in enumerate(names):
         x, y = number % columns * cell, number // columns * (cell + 16)
-        sheet.paste(images[name].resize((cell, cell), Image.LANCZOS), (x, y + 16))
+        picture = images[name].resize((cell, cell), Image.LANCZOS)
+        if picture.mode == 'RGBA':
+            back = Image.new('RGB', (cell, cell), (200, 200, 200))
+            back.paste(picture, (0, 0), picture)
+            picture = back
+        sheet.paste(picture, (x, y + 16))
         draw.text((x + 4, y + 2), name, fill=(230, 230, 230))
     sheet.save(path)
 
@@ -761,6 +942,7 @@ if __name__ == '__main__':
     folder = sys.argv[1] if len(sys.argv) > 1 else '/tmp/harbor_textures'
     os.makedirs(folder, exist_ok=True)
     images = textures()
+    images.update(foliage_textures())
     for name, picture in images.items():
         picture.save(os.path.join(folder, name + '.png'))
     preview(images, os.path.join(folder, 'preview.png'))

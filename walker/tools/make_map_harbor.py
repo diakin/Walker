@@ -28,6 +28,7 @@ sys.path.insert(0, HERE)
 import make_map_beacons as mb          # подключает make_map_islands (sys.argv) и make_props
 import harbor_layout as lay
 import make_harbor_textures as htex
+import make_harbor_models as hm
 isl = mb.isl
 props = mb.props
 
@@ -74,8 +75,10 @@ TILE_UNITS = {
     'hb_shingle': 150, 'hb_tile': 160, 'hb_crate': 52, 'hb_barrel': 48, 'hb_deck': 140, 'hb_hay': 110,
     'hb_logpile': 110, 'hb_stone': 190, 'hb_cobble': 210, 'hb_cliff': 420, 'hb_boulder': 260, 'hb_timber': 128,
     'hb_plaster': 200, 'hb_cave': 300, 'hb_iron': 64, 'hb_rope': 32, 'hb_hull': 140, 'hb_sail': 220,
-    'hb_needles': 120, 'hb_leaves': 110, 'hb_water': 300,
+    'hb_needles': 120, 'hb_leaves': 110, 'hb_water': 300, 'hb_logwood': 128, 'hb_fieldstone': 110,
 }
+# листва моделей с альфой: свои шейдеры (alphaFunc, cull none), рисунок - TGA с альфой
+FOLIAGE = ['hb_fir', 'hb_pinetuft', 'hb_oakleaves', 'hb_bushleaves', 'hb_fernleaves']
 TERRAIN_ONLY = {'hb_grass', 'hb_dirt', 'hb_sand', 'hb_seabed', 'hb_detail', 'hb_foam'}
 WALL_TEXTURE = {'log': 'hb_log', 'plank': 'hb_plank', 'timber': 'hb_timber', 'stone': 'hb_stone'}
 GABLE_TEXTURE = {'log': 'hb_plank', 'plank': 'hb_plank', 'timber': 'hb_plaster', 'stone': 'hb_stone'}
@@ -92,6 +95,8 @@ isl.LIGHTMAP_SAMPLE_SIZE.update({'hb_cliff': 12, 'hb_boulder': 10, 'hb_cobble': 
 # мачты или каната затемняла целые клетки паруса - выходили тёмные квадраты)
 # паруса: нижний предел освещённости (тёмная сторона - не чёрная, ткань просвечивает)
 isl.MODEL_LIGHT_FLOOR['hb_sail'] = 0.3
+# камни и скалы (валуны make_props: rock, rockmoss): тени запекает q3map, игровых форм у них нет
+isl.BAKED_SUN_SHADOW.update({'rock', 'rockmoss'})
 isl.BAKED_SUN_SHADOW.update({'hb_needles', 'hb_leaves', 'hb_bark', 'hb_hull', 'hb_deck', 'hb_iron', 'hb_crate',
                              'hb_barrel'})
 for name, units in TILE_UNITS.items():
@@ -271,10 +276,27 @@ def make_textures():
         if name in TERRAIN_ONLY:
             continue
         isl.save_texture(f'textures/walker/{name}', picture)
+    for name, picture in htex.foliage_textures().items():
+        for root in (isl.DATA, isl.COMPILE):
+            path = os.path.join(root, 'textures', 'walker', name + '.tga')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            picture.save(path)
     make_sounds()
 
 
 isl.make_textures = make_textures
+original_vertex_lit_shaders = isl.vertex_lit_shaders
+
+
+def vertex_lit_shaders():
+    """общие шейдеры моделей без листвы (у неё свои, с альфа-тестом)"""
+    text = original_vertex_lit_shaders()
+    blocks = text.split('\ntextures/walker/')
+    kept = [block for block in blocks if not any(block.startswith(f'v_{name}\n') for name in FOLIAGE)]
+    return '\ntextures/walker/'.join(kept)
+
+
+isl.vertex_lit_shaders = vertex_lit_shaders
 
 
 def make_sky():
@@ -376,6 +398,23 @@ def make_sounds():
     write_wave('sound/player/watr_un.wav', splash / np.abs(splash).max() + gulp, rate, 0.7)
 
 
+FOLIAGE_SHADERS = ''.join(f"""textures/walker/v_{name}
+{{
+	qer_editorimage textures/walker/{name}.tga
+	surfaceparm trans
+	surfaceparm nonsolid
+	surfaceparm nomarks
+	cull none
+	{{
+		map textures/walker/{name}.tga
+		alphaFunc GE128
+		depthWrite
+		rgbGen exactVertex
+	}}
+}}
+""" for name in FOLIAGE)
+
+
 EXTRA_SHADERS = f"""textures/common/trigger
 {{
 	qer_trans 0.5
@@ -437,7 +476,7 @@ textures/walker/hb_moongate_fx
 		tcMod turb 0 0.012 0 0.3
 	}}
 }}
-textures/walker/hb_glow_fx
+{FOLIAGE_SHADERS}textures/walker/hb_glow_fx
 {{
 	qer_editorimage textures/walker/hb_glow.tga
 	surfaceparm trans
@@ -454,6 +493,7 @@ textures/walker/hb_glow_fx
 }}
 """
 mb.EXTRA_SHADERS = EXTRA_SHADERS
+isl.EXTRA_DEFINED.update({f'textures/walker/v_{name}' for name in FOLIAGE})
 isl.EXTRA_DEFINED.update({'textures/common/trigger', 'textures/walker/harbor_sky', 'textures/walker/hb_sea', 'textures/walker/hb_moongate_fx',
                           'textures/walker/hb_glow_fx'})
 
@@ -461,15 +501,17 @@ isl.EXTRA_DEFINED.update({'textures/common/trigger', 'textures/walker/harbor_sky
 # ================================================================ рельеф
 
 def cave_floor(grid_x, grid_y):
-    """доля «пол пещеры» (ровно на Z0) в точках: коридоры пещер в западных скалах."""
+    """доля «пол пещеры» (ровно на Z0) в точках: коридоры пещер в скалах."""
     weight = np.zeros_like(grid_x)
     for data in lay.GATES:
         if data['kind'] != 'cave':
             continue
-        inside_x = smooth_step(-lay.PLAY - lay.CAVE_DEPTH - 80, -lay.PLAY - lay.CAVE_DEPTH, grid_x) * \
-            smooth_step(-lay.PLAY + 160, -lay.PLAY + 60, grid_x)
-        inside_y = smooth_step(150, 90, np.abs(grid_y - data['y']))
-        weight = np.maximum(weight, inside_x * inside_y)
+        inward = np.array(data['inward'], float)
+        u = (grid_x - data['x']) * inward[0] + (grid_y - data['y']) * inward[1]
+        s = -(grid_x - data['x']) * inward[1] + (grid_y - data['y']) * inward[0]
+        inside_u = smooth_step(-160, -60, u) * smooth_step(lay.CAVE_DEPTH + 80, lay.CAVE_DEPTH, u)
+        inside_s = smooth_step(150, 90, np.abs(s))
+        weight = np.maximum(weight, inside_u * inside_s)
     return weight
 
 
@@ -637,13 +679,21 @@ def crag(front_points, outward, z0, z1, recess, shrink, texture='hb_cliff'):
     convex_brush([(x, y, z0) for x, y in polygon], [(x, y, z1) for x, y in top], texture, texture, caster=False)
 
 
-def cliff_band(points_along, outward, seed, height_range=(200, 340), depth=260, skip=()):
-    """серая скала вдоль ломаной points_along (передний край), outward - единичный вектор наружу
-    (за поле): три яруса скальных выступов с наклонными гранями, разной ширины и высоты, у
-    подножия - глыбы. skip - отрезки [(центр, полуширина)], где скалы нет (пещеры)."""
+def cliff_band(points_along, outward, seed, depth=260, skip=(), name='cliff'):
+    """серые скалы вдоль ломаной points_along (передний край), outward - наружу (за поле).
+    Столкновения - невидимые призмы по краю; вид - валуны (как скалы «Островов»): передний ряд
+    ниже, задний выше, с пластами и сколами. Валуны собираются в модели по ~600 единиц."""
     random = np.random.default_rng(seed)
     bottom = lay.SEA_FLOOR - 20
     outward = np.array(outward, float)
+    group, group_start, group_index = props.Mesh(), None, 0
+
+    def flush():
+        nonlocal group, group_index
+        if group.parts:
+            props.add_prop(f'{name}_{group_index}', group)
+            group_index += 1
+        group = props.Mesh()
     for (ax, ay), (bx, by) in zip(points_along, points_along[1:]):
         start, end = np.array([ax, ay], float), np.array([bx, by], float)
         segment = end - start
@@ -651,36 +701,37 @@ def cliff_band(points_along, outward, seed, height_range=(200, 340), depth=260, 
         direction = segment / total
         position = 0.0
         while position < total - 1:
-            step = min(random.uniform(60, 140), total - position)
+            step = min(random.uniform(150, 220), total - position)
             p0 = start + direction * position
             p1 = start + direction * (position + step)
             mid = (p0 + p1) / 2
-            if any(np.linalg.norm(mid - np.array(center)) < width for center, width in skip):
+            if any(np.linalg.norm(mid - np.array(center)) < width + step / 2 for center, width in skip):
                 position += step
                 continue
-            if NAV:
-                polygon = [tuple(p0), tuple(p1), tuple(p1 + outward * depth), tuple(p0 + outward * depth)]
-                isl.add_prism(convex_order(polygon), bottom, 340, 'hb_cliff', 'hb_cliff', isl.CAULK, True)
-                position += step
-                continue
-            # ярусы: (отступ от края, глубина, высота, наклон)
-            tiers = [(random.uniform(-20, 10), random.uniform(90, 140), random.uniform(90, 190), random.uniform(18, 40)),
-                     (random.uniform(50, 100), random.uniform(120, 170), random.uniform(*height_range), random.uniform(30, 70)),
-                     (random.uniform(140, 200), depth, random.uniform(height_range[1], height_range[1] + 160),
-                      random.uniform(40, 90))]
-            for number, (inset, deep, height, recess) in enumerate(tiers):
-                overlap = random.uniform(8, 24)
-                q0 = p0 - direction * overlap
-                q1 = p1 + direction * overlap
-                front = [tuple(q0 + outward * (inset + random.uniform(-12, 12))),
-                         tuple((q0 + q1) / 2 + outward * (inset - random.uniform(5, 35))),
-                         tuple(q1 + outward * (inset + random.uniform(-12, 12))),
-                         tuple(q1 + outward * (inset + deep)), tuple(q0 + outward * (inset + deep))]
-                crag(front, outward, bottom, Z0 + height, recess, random.uniform(0.62, 0.85))
-            if random.random() < 0.25:            # глыба у подножия
-                foot = mid - outward * random.uniform(10, 40)
-                rock_lump(foot[0], foot[1], random.uniform(30, 55), random.uniform(40, 90), random.integers(1 << 30))
+            polygon = [tuple(p0 - outward * 15), tuple(p1 - outward * 15), tuple(p1 + outward * depth),
+                       tuple(p0 + outward * depth)]
+            isl.add_prism(convex_order(polygon), bottom, Z0 + 420, 'clip_solid', 'clip_solid', 'clip_solid', True)
+            if not NAV:
+                if group_start is None:
+                    group_start = mid
+                if np.linalg.norm(mid - group_start) > 560:
+                    flush()
+                    group_start = mid
+                props._caster_pause[0] = True
+                for tier, (offset, size_out, z_size) in enumerate(((40, 80, random.uniform(140, 260)),
+                                                                     (150, 120, random.uniform(300, 430)),
+                                                                     (260, 150, random.uniform(420, 560)))):
+                    center = mid + outward * offset + direction * random.uniform(-20, 20)
+                    ground = isl.ground_min(center[0] - 60, center[1] - 60, center[0] + 60, center[1] + 60)
+                    base = min(ground, Z0) - 20
+                    along_size = step * random.uniform(0.62, 0.8)
+                    radius_x = along_size if abs(direction[0]) > 0.5 else size_out
+                    radius_y = size_out if abs(direction[0]) > 0.5 else along_size
+                    props.boulder(group, (center[0], center[1], base), radius_x, radius_y, Z0 + z_size - base,
+                                  int(random.integers(1 << 30)), 30, 2, 0.3)
+                props._caster_pause[0] = False
             position += step
+    flush()
 
 
 def convex_order(points):
@@ -720,21 +771,29 @@ def rock_lump(x, y, radius, height, seed, texture='hb_boulder'):
 
 
 def cliffs():
-    """серые скалы с запада, севера и юга; на севере и юге они уходят в море мысами."""
+    """серые скалы с запада, севера и юга; на севере и юге они уходят в море мысами; в северной
+    и южной скале - пещеры ходов подкрепления."""
     edge = lay.PLAY + 10
-    caves = [((-edge, data['y']), 110) for data in lay.GATES if data['kind'] == 'cave']
-    cliff_band([(-edge, edge + 200), (-edge, -edge - 200)], (-1, 0), 1301, skip=caves)
-    cliff_band([(edge + 260, edge), (lay.HALF - 40, edge)], (0, 1), 1302)
-    cliff_band([(-edge - 200, -edge), (lay.HALF - 40, -edge)], (0, -1), 1303)
-    cliff_band([(-edge - 200, edge), (edge + 260, edge)], (0, 1), 1304)
+    caves = [((data['x'], data['y']), 90) for data in lay.GATES if data['kind'] == 'cave']
+    cliff_band([(-edge, edge + 200), (-edge, -edge - 200)], (-1, 0), 1301, name='cliff_w')
+    cliff_band([(-edge - 200, edge), (lay.HALF - 40, edge)], (0, 1), 1302, skip=caves, name='cliff_n')
+    cliff_band([(-edge - 200, -edge), (lay.HALF - 40, -edge)], (0, -1), 1303, skip=caves, name='cliff_s')
     # камни в море у мысов
     if not NAV:
         random = np.random.default_rng(1305)
+        mesh = props.Mesh()
+        props._caster_pause[0] = True
         for sign in (1, -1):
             for _ in range(6):
                 x = random.uniform(lay.shore_x(sign * 1700) + 150, lay.HALF - 300)
                 y = sign * random.uniform(lay.PLAY - 220, lay.PLAY - 40)
-                sea_rock(x, y, random.uniform(40, 80), random.uniform(30, 120), random.integers(1 << 30))
+                radius = random.uniform(40, 80)
+                height = random.uniform(30, 120)
+                props.boulder(mesh, (x, y, lay.SEA_FLOOR + 40), radius, radius * 0.8,
+                              lay.SEA_Z + height - lay.SEA_FLOOR - 40, int(random.integers(1 << 30)), 10, 2, 0.3)
+            props.add_prop(f'sea_rocks_{sign + 1}', mesh)
+            mesh = props.Mesh()
+        props._caster_pause[0] = False
 
 
 def sea_rock(x, y, radius, height, seed):
@@ -751,43 +810,57 @@ def sea_rock(x, y, radius, height, seed):
 
 
 def cave(data):
-    """пещера в западной скале: проход от входа (x = -PLAY) вглубь на CAVE_DEPTH, стены, свод,
-    глыбы у входа; в глубине - синее свечение врат и сам триггер (entities)."""
-    y = data['y']
-    x_in = -lay.PLAY - 10
-    x_back = -lay.PLAY - lay.CAVE_DEPTH
+    """пещера хода подкрепления в северной (синие) или южной (красные) скале: проход от края
+    поля вглубь на CAVE_DEPTH, тёмные стены и свод, валуны у входа; в глубине - синее свечение
+    и триггер (entities)."""
+    inward = np.array(data['inward'], float)
+    side = np.array([-inward[1], inward[0]])
+    mouth = np.array([data['x'], data['y']], float)
     width = 76                            # полуширина прохода
     roof = Z0 + 170
     bottom = Z0 - 30
-    texture = 'hb_cave'
+
+    def rect(u0, u1, s0, s1):
+        return convex_order([tuple(mouth + inward * u + side * s) for u in (u0, u1) for s in (s0, s1)])
+    depth = lay.CAVE_DEPTH
+    for sign in (1, -1):
+        s0, s1 = sorted((sign * width, sign * (width + 160)))
+        isl.add_prism(rect(-20, depth + 40, s0, s1), bottom, roof + 60, 'hb_cliff', 'hb_cave', isl.CAULK, True)
+    isl.add_prism(rect(-10, depth + 40, -width - 20, width + 20), roof, roof + 140, 'hb_cliff', 'hb_cave', 'hb_cave', True)
+    isl.add_prism(rect(depth, depth + 100, -width - 20, width + 20), bottom, roof + 100, 'hb_cave', 'hb_cave', isl.CAULK, True)
+    # передние валуны по бокам входа выступают в поле - невидимые призмы по их следу
+    for sign in (1, -1):
+        s0, s1 = sorted((sign * (width + 6), sign * (width + 240)))
+        isl.add_prism(rect(-50, -18, s0, s1), bottom, Z0 + 420, 'clip_solid', 'clip_solid', 'clip_solid', True)
     if NAV:
-        for sign in (1, -1):
-            isl.add_box(x_back - 60, y + sign * width, bottom, x_in + 40, y + sign * (width + 140), 400, 'hb_cliff')
-        isl.add_box(x_back - 60, y - width, roof, x_in + 40, y + width, 400, 'hb_cliff')
-        isl.add_box(x_back - 120, y - width, bottom, x_back, y + width, 400, 'hb_cliff')
         return
-    random = np.random.default_rng(int(abs(y)) + 7)
-    # стены: по три неровных куска с каждой стороны
+    back = mouth + inward * (depth - 6)
+    gate_oval(back[0], back[1], math.degrees(math.atan2(-inward[1], -inward[0])), Z0 + 4, 100, 150)
+    # валуны вокруг входа: стороны и над входом
+    mesh = props.Mesh()
+    random = np.random.default_rng(int(abs(data['x'] + data['y'])))
+    props._caster_pause[0] = True
+    along_x = abs(side[0]) > 0.5
+
+    def rock(u, s, radius_side, radius_in, base, height, sink=30):
+        center = mouth + inward * u + side * s
+        radius_x, radius_y = (radius_side, radius_in) if along_x else (radius_in, radius_side)
+        props.boulder(mesh, (center[0], center[1], base), radius_x, radius_y, height,
+                      int(random.integers(1 << 30)), sink, 2, 0.28)
+    # валуны закрывают стены и свод хода снаружи: передний ряд чуть выступает в поле
     for sign in (1, -1):
-        x = x_back - 40
-        while x < x_in + 30:
-            step = random.uniform(60, 90)
-            inner = width + random.uniform(-6, 10)
-            polygon = [(x, y + sign * inner), (x + step, y + sign * (inner + random.uniform(-8, 8))),
-                       (x + step, y + sign * (width + 160)), (x, y + sign * (width + 160))]
-            isl.add_prism(convex_order(polygon), bottom, roof + 60, 'hb_cliff', texture if x < x_in - 40 else 'hb_cliff',
-                          isl.CAULK, True)
-            x += step
-    # свод: ступенями ниже к глубине
-    for number, (x0, x1) in enumerate(((x_back - 40, x_back + 70), (x_back + 70, x_in - 30), (x_in - 30, x_in + 20))):
-        low = roof - (24 if number == 0 else 0) + (14 if number == 2 else 0)
-        isl.add_box(x0, y - width - 20, low, x1, y + width + 20, roof + 120, 'hb_cliff', 'hb_cave', 'hb_cave')
-    isl.add_box(x_back - 120, y - width - 20, bottom, x_back - 30, y + width + 20, roof + 100, 'hb_cave')
-    # глыбы у входа
-    for sign in (1, -1):
-        rock_lump(x_in + 40, y + sign * (width + 40), 46, 120, random.integers(1 << 30))
-    # свечение врат в глубине: овал на задней стене
-    gate_oval(x_back - 30 + 6, y, 0, Z0 + 4, 100, 150)
+        for u, s, radius_side, radius_in, height in ((-14, width + 48, 58, 52, 270),
+                                                      (-4, width + 150, 80, 64, 330),
+                                                      (60, width + 100, 110, 90, 420),
+                                                      (150, width + 70, 100, 90, 440)):
+            center = mouth + inward * u + side * sign * s
+            ground = isl.ground_min(center[0] - 50, center[1] - 50, center[0] + 50, center[1] + 50)
+            rock(u, sign * s, radius_side, radius_in, min(ground, Z0) - 20, height)
+    rock(-6, 0, width + 80, 60, roof - 20, 150, 4)
+    rock(70, 0, width + 120, 110, roof + 20, 230, 10)
+    rock(180, 0, width + 120, 120, roof + 60, 260, 10)
+    props._caster_pause[0] = False
+    props.add_prop(data['name'] + '_mouth', mesh)
 
 
 # ================================================================ море, набережная, пирсы
@@ -874,354 +947,167 @@ def barrel_brush(x, y, z, radius, height, level=props.CASTER_FULL):
                   for k in range(10)], 'hb_barrel', 'hb_log_end', fit_sides=True, fit_height=height, level=level)
 
 
-# ================================================================ постройки
+# ================================================================ постройки (05.12.2026, вторая версия: модели)
+# Вид - модели make_harbor_models (объём, фаски, свои UV); столкновения - невидимые браши
+# clip_solid по следу постройки; тени построек и деревьев рисует игра (выпуклые оболочки).
+
+def clip_prism(polygon, z0, z1):
+    isl.add_prism(convex_order(polygon), z0, z1, 'clip_solid', 'clip_solid', 'clip_solid', True)
+
+
+def add_model(name, mesh, hulls=()):
+    """модель в карту и её оболочки теней"""
+    if not mesh.parts:
+        return
+    props.add_prop(name, mesh)
+    for points, level in hulls:
+        props._caster_pause[0] = False
+        props.caster(np.asarray(points, float), level)
+
+
+def build_model(function, *arguments):
+    """модели строятся без автоматических форм тени (их дают оболочки)"""
+    props._caster_pause[0] = True
+    try:
+        return function(*arguments)
+    finally:
+        props._caster_pause[0] = False
+
 
 def house(data):
-    """дом: каменный цоколь, стены (брёвна, доски, фахверк, камень), угловые столбы, окна со
-    ставнями, дверь, двускатная крыша с напуском, фронтоны, конёк; у каменных и фахверковых -
-    труба."""
     cx, cy = data['center']
     length, width = data['size']
     angle = data['angle']
-    walls = data['walls']
-    height = data['height']
+    footprint = lay.rectangle((cx, cy), (length, width), angle)
+    ground = ground_under(lay.rectangle((cx, cy), (length + 14, width + 14), angle))
+    top = Z0 + data['height']
+    clip_prism(footprint, ground - 8, top)
     along = np.array([math.cos(math.radians(angle)), math.sin(math.radians(angle))])
     across = np.array([-along[1], along[0]])
-    corners = lay.rectangle((cx, cy), (length, width), angle)
-    base = ground_under(lay.rectangle((cx, cy), (length + 10, width + 10), angle))
-    top = Z0 + height
-    wall_texture = WALL_TEXTURE[walls]
+    half = width / 2 + 14
+    ridge = max(data['ridge'], half * 1.05)
+    # крыша для столкновений и выстрелов: призма над стенами
+    profile_prism((cx, cy), across, along, [(-width / 2, top), (width / 2, top), (0, top + ridge * 0.9)], length / 2,
+                  'clip_solid', 'clip_solid', caster=False)
     if NAV:
-        oriented_box((cx, cy), length, width, angle, base, top + data['ridge'] * 0.5, 'clip_solid', caster=False)
         return
-    # цоколь
-    oriented_box((cx, cy), length + 8, width + 8, angle, base, Z0 + 10, 'hb_stone', 'hb_stone', level=props.CASTER_FULL)
-    # стены
-    oriented_box((cx, cy), length, width, angle, Z0 + 10, top, wall_texture, isl.CAULK)
-    # угловые столбы
-    for corner in corners:
-        if walls == 'log':
-            frustum(corner[0], corner[1], 10, 9, Z0 + 8, top + 6, 'hb_bark', 'hb_log_end', sides=8, level=props.CASTER_FULL)
-        elif walls in ('timber', 'plank'):
-            oriented_box(corner, 14, 14, angle, Z0 + 8, top, 'hb_plank_dark', 'hb_plank_dark', level=props.CASTER_FULL)
-        else:
-            oriented_box(corner, 18, 18, angle, Z0 + 8, top + 2, 'hb_stone', 'hb_stone', level=props.CASTER_FULL)
-    # окна со ставнями и дверь на длинных сторонах
-    for side in (1, -1):
-        face_center = np.array([cx, cy]) + across * side * (width / 2 + 1.5)
-        count = max(1, int(length // 90))
-        for number in range(count):
-            u = (number + 0.5) / count - 0.5
-            point = face_center + along * u * length * 0.8
-            if side == 1 and number == count // 2:
-                # дверь
-                oriented_box(tuple(point), 30, 5, angle, Z0 + 10, Z0 + 10 + min(56, height * 0.5), 'hb_plank_dark',
-                             'hb_plank_dark', level=props.CASTER_FULL)
-                oriented_box(tuple(point + across * side * 2), 38, 4, angle, Z0 + 10 + min(56, height * 0.5),
-                             Z0 + 16 + min(56, height * 0.5), 'hb_plank_dark', 'hb_plank_dark', level=props.CASTER_FULL)
-                continue
-            window_z = Z0 + height * 0.5
-            oriented_box(tuple(point), 22, 4, angle, window_z, window_z + 26, 'hb_cave', 'hb_plank_dark', caster=False)
-            for shutter in (-1, 1):
-                oriented_box(tuple(point + along * shutter * 17), 12, 6, angle, window_z - 2, window_z + 28, 'hb_plank_dark',
-                             'hb_plank_dark', level=props.CASTER_FULL)
-    # торцы: по окну
-    for side in (1, -1):
-        point = np.array([cx, cy]) + along * side * (length / 2 + 1.5)
-        window_z = Z0 + height * 0.5
-        oriented_box(tuple(point), 4, 22, angle, window_z, window_z + 26, 'hb_cave', 'hb_plank_dark', caster=False)
-    peak = roof(data, along, across, top)
-    if walls in ('stone', 'timber'):
-        chimney = np.array([cx, cy]) + along * length * 0.3 + across * width * 0.18
-        oriented_box(tuple(chimney), 22, 22, angle, top, peak + 24, 'hb_stone', 'hb_stone')
-        oriented_box(tuple(chimney), 28, 28, angle, peak + 24, peak + 30, 'hb_stone', 'hb_stone', level=props.CASTER_FULL)
-
-
-def roof(data, along, across, top):
-    """двускатная крыша вдоль длинной стороны: два ската толщиной 11 с напуском, фронтоны, конёк.
-    Уклон не меньше 49°, чтобы q3map клал рисунок рядами по скату (проекция на стену). Низ ската
-    над стеной - на 2 ниже её верха (без щели под карнизом)."""
-    cx, cy = data['center']
-    length, width = data['size']
-    overhang = 16
-    half = width / 2 + overhang
-    ridge = max(data['ridge'], half * 1.15)
-    slope = ridge / half
-    thick = 11
-    roof_texture = ROOF_TEXTURE[data['roof']]
-    gable = GABLE_TEXTURE[data['walls']]
-    center = (cx, cy)
-    # верх ската: z(u) = peak - slope * |u|; низ - на thick (у конька на 1.4 thick) ниже
-    under = lambda u: thick * (1.4 - 0.4 * u / half)
-    peak = top - 2 + slope * width / 2 + under(width / 2)
-    eave_z = peak - slope * half
-    # фронтоны: треугольник над стеной по торцам, вершина внутри ската
-    profile_prism(center, across, along, [(-width / 2, top), (width / 2, top), (0, peak - 6)], length / 2, gable, gable)
-    for side in (1, -1):
-        eave = (side * half, eave_z)
-        eave_low = (side * half, eave_z - thick)
-        ridge_top = (0, peak)
-        ridge_low = (0, peak - thick * 1.4)
-        profile = [eave_low, eave, ridge_top, ridge_low] if side < 0 else [eave, eave_low, ridge_low, ridge_top]
-        profile_prism(center, across, along, profile, length / 2 + 12, roof_texture, roof_texture)
-    # конёк
-    ridge_profile = [(math.cos(2 * math.pi * k / 8) * 9, peak - 2 + math.sin(2 * math.pi * k / 8) * 7) for k in range(8)]
-    profile_prism(center, across, along, ridge_profile, length / 2 + 14,
-                  roof_texture if data['roof'] == 'thatch' else 'hb_plank_dark', 'hb_plank_dark', level=props.CASTER_FULL)
-    return peak
+    model = dict(data, z0=Z0)
+    mesh, hulls, _ = build_model(hm.house, model, ground)
+    add_model(data['name'], mesh, hulls)
 
 
 def fence(data):
-    a, b = data['a'], data['b']
-    along, normal, length = axes(a, b)
-    style = data['style']
-    height = data['height']
-    thick = data['thick']
-    random = np.random.default_rng(int(abs(a[0] * 7 + a[1] * 3)))
-    base = ground_under(lay.fence_polygon(data))
+    polygon = lay.fence_polygon(data)
+    ground = ground_under(polygon)
+    clip_prism(polygon, ground - 8, Z0 + data['height'])
     if NAV:
-        convex_brush([(x, y, base) for x, y in lay.fence_polygon(data)],
-                     [(x, y, Z0 + height) for x, y in lay.fence_polygon(data)], 'clip_solid', caster=False)
         return
-    origin = np.array(a, float)
-    if style == 'palisade':
-        # частокол: заострённые брёвна вплотную, позади поперечина
-        spacing = thick * 0.92
-        count = int(length // spacing) + 1
-        props.caster([(x, y, z) for x, y in lay.fence_polygon(data) for z in (base, Z0 + height)], props.CASTER_SIMPLE)
-        for number in range(count):
-            point = origin + along * min(length, number * spacing + spacing / 2)
-            top = Z0 + height + random.uniform(-10, 6)
-            radius = thick / 2 + 1
-            rotation = random.uniform(0, 1)
-            frustum(point[0], point[1], radius, radius * 0.95, base, top - 16, 'hb_bark', 'hb_log_end', sides=6,
-                    rotation=rotation, level=props.CASTER_FULL)
-            frustum(point[0], point[1], radius * 0.95, 0, top - 16, top, 'hb_bark', 'hb_bark', sides=6, rotation=rotation,
-                    caster=False)
-        for z in (Z0 + height * 0.3, Z0 + height * 0.7):
-            back = -normal * (thick / 2 + 4)
-            profile_prism(tuple(origin + back), along, normal, [(0, z), (length, z), (length, z + 9), (0, z + 9)], 4,
-                          'hb_bark', 'hb_bark', level=props.CASTER_FULL)
-    elif style == 'stone':
-        # каменная ограда: кладка, плиты сверху, квадратные столбы через ~110 с шапками
-        profile_prism(tuple(origin), along, normal, [(0, base), (length, base), (length, Z0 + height - 8), (0, Z0 + height - 8)],
-                      thick / 2, 'hb_stone', 'hb_stone')
-        profile_prism(tuple(origin), along, normal, [(0, Z0 + height - 8), (length, Z0 + height - 8), (length, Z0 + height),
-                                                     (0, Z0 + height)], thick / 2 + 3, 'hb_stone', 'hb_stone',
-                      level=props.CASTER_FULL)
-        count = max(2, int(round(length / 110)) + 1)
-        for number in range(count):
-            point = origin + along * (length * number / (count - 1))
-            angle = math.degrees(math.atan2(along[1], along[0]))
-            oriented_box(tuple(point), thick + 14, thick + 14, angle, base, Z0 + height + 14, 'hb_stone', 'hb_stone',
-                         level=props.CASTER_FULL)
-            frustum(point[0], point[1], (thick + 18) * 0.7, 3, Z0 + height + 14, Z0 + height + 30, 'hb_stone', 'hb_stone',
-                    sides=4, rotation=math.radians(angle) + math.pi / 4, level=props.CASTER_FULL)
+    seed = int(abs(data['a'][0] * 7 + data['a'][1] * 3))
+    if data['style'] == 'palisade':
+        mesh = build_model(hm.palisade, data['a'], data['b'], ground, Z0 + data['height'], data['thick'], seed)
+    elif data['style'] == 'stone':
+        mesh = build_model(hm.stone_wall, data['a'], data['b'], ground, Z0 + data['height'] - 14, data['thick'], seed)
     else:
-        # жерди: столбы через 60 и две жерди
-        count = max(2, int(round(length / 60)) + 1)
-        for number in range(count):
-            point = origin + along * (length * number / (count - 1))
-            frustum(point[0], point[1], 7, 6, base, Z0 + height + 6, 'hb_bark', 'hb_log_end', sides=6,
-                    level=props.CASTER_FULL)
-        for z in (Z0 + 18, Z0 + height * 0.75):
-            profile_prism(tuple(origin), along, normal, [(0, z), (length, z), (length, z + 8), (0, z + 8)], 4, 'hb_bark',
-                          'hb_bark', level=props.CASTER_FULL)
-        # низ закрыт невидимо: робот не пролезет под жердью
-        convex_brush([(x, y, base) for x, y in lay.fence_polygon(data)],
-                     [(x, y, Z0 + height) for x, y in lay.fence_polygon(data)], 'common/clip', caster=False)
+        mesh = build_model(hm.rail_fence, data['a'], data['b'], ground, Z0 + data['height'], seed)
+    hull = [(x, y, z) for x, y in polygon for z in (ground, Z0 + data['height'])]
+    add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
 
 
 def tower(data):
     x, y, radius, height = data['x'], data['y'], data['radius'], data['height']
-    base = isl.ground_min(x - radius, y - radius, x + radius, y + radius) - 4
-    top = Z0 + height
-    if NAV:
-        frustum(x, y, radius, radius, base, top, 'clip_solid', sides=12, caster=False)
-        return
+    ground = isl.ground_min(x - radius - 10, y - radius - 10, x + radius + 10, y + radius + 10) - 4
     if height < 100:
-        # колодец: каменное кольцо, тёмная вода внутри, два столба и навес
-        frustum(x, y, radius, radius - 2, base, Z0 + 34, 'hb_stone', 'hb_cave', sides=12)
-        for side in (-1, 1):
-            frustum(x + side * radius * 0.75, y, 5, 5, Z0 + 30, Z0 + 92, 'hb_bark', 'hb_log_end', sides=6,
-                    level=props.CASTER_FULL)
-        profile_prism((x, y), np.array([0.0, 1.0]), np.array([1.0, 0.0]),
-                      [(-radius * 0.75, Z0 + 86), (radius * 0.75, Z0 + 86), (0, Z0 + 116)], radius * 0.95, 'hb_shingle',
-                      'hb_plank_dark')
-        profile_prism((x, y), np.array([1.0, 0.0]), np.array([0.0, 1.0]), [(-radius * 0.8, Z0 + 70), (radius * 0.8, Z0 + 70),
-                                                                          (radius * 0.8, Z0 + 76), (-radius * 0.8, Z0 + 76)],
-                      3, 'hb_bark', 'hb_bark', level=props.CASTER_FULL)
+        frustum(x, y, radius + 2, radius + 2, ground - 8, Z0 + 36, 'clip_solid', 'clip_solid', sides=12, caster=False)
+        if not NAV:
+            mesh = build_model(hm.well, x, y, ground, Z0, radius)
+            hull = [(x + radius * math.cos(a), y + radius * math.sin(a), z) for a in np.linspace(0, 6.28, 8) for z in (ground, Z0 + 120)]
+            add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
         return
-    # башня: цоколь, ствол из камня (чуть сужается), карниз, коническая крыша; окна-бойницы
-    frustum(x, y, radius + 8, radius + 6, base, Z0 + 16, 'hb_stone', 'hb_stone', sides=16)
-    frustum(x, y, radius, radius * 0.94, Z0 + 16, top, 'hb_stone', isl.CAULK, sides=16)
-    frustum(x, y, radius * 0.94 + 8, radius * 0.94 + 10, top, top + 10, 'hb_stone', 'hb_stone', sides=16,
-            level=props.CASTER_FULL)
-    frustum(x, y, radius * 0.94 + 16, 0, top + 10, top + 10 + radius * 1.7, 'hb_tile', 'hb_tile', sides=16)
-    for level_z in (Z0 + height * 0.35, Z0 + height * 0.7):
-        for k in range(4):
-            angle = math.pi / 4 + k * math.pi / 2 + (0.4 if level_z > Z0 + height * 0.5 else 0)
-            point = (x + math.cos(angle) * (radius * 0.97), y + math.sin(angle) * (radius * 0.97))
-            oriented_box(point, 6, 12, math.degrees(angle), level_z, level_z + 30, 'hb_cave', 'hb_stone', caster=False)
+    frustum(x, y, radius + 6, radius + 6, ground - 8, Z0 + height, 'clip_solid', 'clip_solid', sides=12, caster=False)
+    if not NAV:
+        mesh = build_model(hm.tower, x, y, ground, Z0, radius, height)
+        hull = [(x + (radius + 8) * math.cos(a), y + (radius + 8) * math.sin(a), z) for a in np.linspace(0, 6.28, 12)
+                for z in (ground, Z0 + height + 10)] + [(x, y, Z0 + height + 10 + radius * 1.7)]
+        add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
 
 
 def stack(data):
     cx, cy = data['center']
-    length, width = data['size']
-    angle = data['angle']
-    height = data['height']
-    kind = data['kind']
-    polygon = lay.rectangle((cx, cy), (length, width), angle)
-    base = ground_under(polygon)
-    random = np.random.default_rng(int(abs(cx * 3 + cy * 5)))
-    along = np.array([math.cos(math.radians(angle)), math.sin(math.radians(angle))])
-    across = np.array([-along[1], along[0]])
+    polygon = lay.rectangle((cx, cy), data['size'], data['angle'])
+    ground = ground_under(polygon)
+    clip_prism(polygon, ground - 8, Z0 + data['height'])
     if NAV:
-        oriented_box((cx, cy), length, width, angle, base, Z0 + height, 'clip_solid', caster=False)
         return
-    if kind == 'crates':
-        # ящики в два яруса: нижний ряд сплошной, верхний с промежутками
-        size = min(width, height / 2)
-        count = max(1, int(round(length / size)))
-        rows = max(1, int(round(width / size)))
-        cell_l, cell_w = length / count, width / rows
-        props.caster([(x, y, z) for x, y in polygon for z in (base, Z0 + height)], props.CASTER_SIMPLE)
-        for row in range(rows):
-            for number in range(count):
-                point = np.array([cx, cy]) + along * ((number + 0.5) * cell_l - length / 2) + across * ((row + 0.5) * cell_w - width / 2)
-                half = min(cell_l, cell_w) / 2 - 1
-                crate_box(point[0], point[1], base, half, angle + random.uniform(-3, 3), height=Z0 + height / 2 - base)
-                if random.random() < 0.72:
-                    upper = half * random.uniform(0.8, 0.95)
-                    crate_box(point[0] + random.uniform(-3, 3), point[1] + random.uniform(-3, 3), Z0 + height / 2, upper,
-                              angle + random.uniform(-12, 12), height=min(2 * upper, height / 2))
-        return
-    if kind == 'barrels':
-        radius = min(width / 2, 30) - 1
-        count = max(1, int(length // (2 * radius + 2)))
-        rows = max(1, int(width // (2 * radius + 2)))
-        props.caster([(x, y, z) for x, y in polygon for z in (base, Z0 + height)], props.CASTER_SIMPLE)
-        layer = height / 2
-        for row in range(rows):
-            for number in range(count):
-                point = np.array([cx, cy]) + along * ((number + 0.5) * length / count - length / 2) + \
-                    across * ((row + 0.5) * width / rows - width / 2)
-                barrel_brush(point[0], point[1], base, radius, Z0 + layer - base)
-                if random.random() < 0.65:
-                    barrel_brush(point[0] + random.uniform(-2, 2), point[1] + random.uniform(-2, 2), Z0 + layer,
-                                 radius * 0.95, layer)
-        # невидимая стена: между бочками не пройти
-        convex_brush([(x, y, base) for x, y in polygon], [(x, y, Z0 + height * 0.5) for x, y in polygon], 'common/clip',
-                     caster=False)
-        return
-    if kind == 'hay':
-        # стог: блок со скруглённым верхом (полувосьмиугольник вдоль длины)
-        oriented_box((cx, cy), length, width, angle, base, Z0 + height * 0.45, 'hb_hay', 'hb_hay')
-        profile = [(math.cos(math.pi * k / 6) * width / 2, Z0 + height * 0.45 + math.sin(math.pi * k / 6) * height * 0.55)
-                   for k in range(7)]
-        profile_prism((cx, cy), across, along, profile, length / 2, 'hb_hay', 'hb_hay')
-        return
-    # поленница: брёвна рядами треугольником, торцы с кольцами
-    radius = 13
-    rows = max(1, int((height - 4) // (radius * 1.75)))
-    oriented_box((cx, cy), length - 8, width - 8, angle, base, Z0 + 4, 'hb_bark', 'hb_bark', caster=False)
-    for row in range(rows):
-        count = max(1, int(width // (2 * radius)) - row)
-        for number in range(count):
-            u = (number - (count - 1) / 2) * 2 * radius
-            z = Z0 + 4 + radius + row * radius * 1.73
-            circle = [(u + math.cos(2 * math.pi * k / 10) * radius, z + math.sin(2 * math.pi * k / 10) * radius) for k in range(10)]
-            log_profile(np.array([cx, cy]), across, along, circle, length / 2 + random.uniform(-8, 4))
-
-
-def log_profile(origin, across, along, circle, half_length):
-    """бревно поленницы: кора по бокам, торцы - кольца на всю грань."""
-    brush = FitBrush(True)
-
-    def point(u, z, w):
-        xy = origin + across * u + along * w
-        return np.array([xy[0], xy[1], z])
-    count = len(circle)
-    for sign in (1, -1):
-        corners = [point(u, z, sign * half_length) for u, z in circle]
-        normal = np.array([along[0], along[1], 0.0]) * sign
-        shift, scale_s, scale_t = fitted(corners, normal)
-        brush.face([tuple(corners[0]), tuple(corners[1]), tuple(corners[2])], isl.tex('hb_log_end'), shift, scale_s, scale_t)
-    for index in range(count):
-        (u0, z0), (u1, z1) = circle[index], circle[(index + 1) % count]
-        brush.face([tuple(point(u0, z0, half_length)), tuple(point(u1, z1, half_length)), tuple(point(u0, z0, -half_length))],
-                   isl.tex('hb_bark'))
-    isl.BRUSHES.append((brush, tuple(point(np.mean([c[0] for c in circle]), np.mean([c[1] for c in circle]), 0))))
-    props.caster([tuple(point(u, z, w)) for u, z in circle for w in (-half_length, half_length)], props.CASTER_FULL)
+    seed = int(abs(cx * 3 + cy * 5))
+    builder = {'crates': hm.crates, 'barrels': hm.barrels, 'logs': hm.log_pile}.get(data['kind'])
+    if builder:
+        mesh = build_model(builder, (cx, cy), data['size'], data['angle'], ground, Z0 + data['height'], seed)
+    else:
+        mesh = build_model(hm.hay, (cx, cy), data['size'], data['angle'], ground, Z0 + data['height'])
+    hull = [(x, y, z) for x, y in polygon for z in (ground, Z0 + data['height'])]
+    add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
 
 
 def standing_stone(data):
     x, y = data['x'], data['y']
     polygon = lay.rectangle((x, y), (data['length'], data['width']), data['angle'])
-    base = ground_under(polygon) - 4
-    top = Z0 + data['height']
+    ground = ground_under(polygon)
+    clip_prism(polygon, ground - 8, Z0 + data['height'])
     if NAV:
-        convex_brush([(px, py, base) for px, py in polygon], [(px, py, top) for px, py in polygon], 'clip_solid', caster=False)
         return
-    random = np.random.default_rng(int(abs(x * 13 + y * 7)))
-    center = np.array([x, y])
-    lean = np.array([random.uniform(-6, 6), random.uniform(-6, 6)])
-    top_polygon = [tuple(center + lean + (np.array(p) - center) * 0.78) for p in polygon]
-    convex_brush([(px, py, base) for px, py in polygon], [(px, py, top) for px, py in top_polygon], 'hb_boulder', 'hb_boulder')
-    # навершие - скол наискось
-    cap = [tuple(center + lean + (np.array(p) - center) * 0.6) for p in polygon]
-    convex_brush([(px, py, top) for px, py in top_polygon], [(px, py, top + 14) for px, py in cap], 'hb_boulder', 'hb_boulder')
+    mesh = props.Mesh()
+    build_model(props.boulder, mesh, (x, y, ground + 4), data['length'] / 2 + 3, data['width'] / 2 + 3,
+                Z0 + data['height'] - ground, int(abs(x * 13 + y * 7)), 10, 3, 0.22)
+    add_model(data['name'], mesh)
 
 
 def rock_element(data):
     points = data['points']
     xs = [p[0] for p in points]
     ys = [p[1] for p in points]
-    base = isl.ground_min(min(xs), min(ys), max(xs), max(ys)) - 6
-    top = Z0 + data['height']
+    ground = isl.ground_min(min(xs), min(ys), max(xs), max(ys)) - 6
+    clip_prism(points, ground, Z0 + data['height'] - 10)
     if NAV:
-        isl.add_prism(convex_order(points), base, top, 'clip_solid', 'clip_solid', isl.CAULK, True)
         return
-    random = np.random.default_rng(int(abs(xs[0] * 11 + ys[0] * 17)))
-    polygon = convex_order(points)
-    for layer, (shrink, z0, z1) in enumerate(((1.0, base, top - 30), (0.72, top - 34, top), (0.4, top - 4, top + 18))):
-        center = np.mean(np.array(polygon), axis=0)
-        jittered = []
-        for k, p in enumerate(polygon):
-            jittered.append(tuple(center + (np.array(p) - center) * shrink * random.uniform(0.86, 1.04)))
-            nxt = np.array(polygon[(k + 1) % len(polygon)])
-            jittered.append(tuple(center + ((np.array(p) + nxt) / 2 - center) * shrink * random.uniform(0.96, 1.1)))
-        if layer == 2 and random.random() < 0.4:
-            continue
-        isl.add_prism(convex_order(jittered), z0, z1, 'hb_boulder', 'hb_boulder', isl.CAULK, True)
+    cx, cy = float(np.mean(xs)), float(np.mean(ys))
+    radius = max(max(xs) - min(xs), max(ys) - min(ys)) / 2
+    mesh = build_model(props.rock_cluster, (cx, cy, ground + 6), Z0 + data['height'] - ground, radius,
+                       int(abs(cx * 11 + cy * 17)) % 100000, isl.ground_min)
+    add_model(data['name'], mesh)
 
 
 def stilts(data):
-    """вышка на сваях: четыре столба, настил, сруб с соломенной крышей, лестница."""
+    """вышка на сваях: столбы-брёвна, настил, сруб под соломой, лестница."""
     x, y, size, floor = data['x'], data['y'], data['size'], Z0 + data['floor']
-    posts = lay.stilt_posts(data)
-    for px, py in posts:
+    for px, py in lay.stilt_posts(data):
         base = isl.ground_min(px - 9, py - 9, px + 9, py + 9) - 4
-        frustum(px, py, 9, 8, base, floor + 70 if not NAV else floor, 'hb_bark' if not NAV else 'clip_solid', 'hb_log_end',
-                sides=8, level=props.CASTER_FULL, caster=not NAV)
+        frustum(px, py, 9, 9, base - 4, floor, 'clip_solid', 'clip_solid', sides=8, caster=False)
+    isl.add_box(x - size / 2, y - size / 2, floor, x + size / 2, y + size / 2, floor + 60, 'clip_solid')
     if NAV:
-        isl.add_box(x - size / 2, y - size / 2, floor, x + size / 2, y + size / 2, floor + 8, 'clip_solid')
         return
-    isl.add_box(x - size / 2 - 6, y - size / 2 - 6, floor, x + size / 2 + 6, y + size / 2 + 6, floor + 8, 'hb_plank', 'hb_deck')
-    inner = size - 20
-    isl.add_box(x - inner / 2, y - inner / 2, floor + 8, x + inner / 2, y + inner / 2, floor + 58, 'hb_log', isl.CAULK)
-    roof({'center': (x, y), 'size': (inner, inner), 'angle': 0, 'walls': 'log', 'roof': 'thatch', 'ridge': 50},
-         np.array([1.0, 0.0]), np.array([0.0, 1.0]), floor + 58)
-    # лестница к настилу (с юга)
-    for side in (-1, 1):
-        profile_prism((x + side * 12, y - size / 2 - 22), np.array([0.0, 1.0]), np.array([1.0, 0.0]),
-                      [(-30, Z0 - 4), (-26, Z0 - 4), (14, floor + 8), (10, floor + 8)], 2.5, 'hb_bark', 'hb_bark',
-                      level=props.CASTER_FULL)
-    for step in range(1, 8):
-        share = step / 8
-        z = Z0 + (floor + 8 - Z0) * share
-        y_step = y - size / 2 - 22 - 28 + 40 * share
-        isl.add_box(x - 12, y_step - 1.5, z - 1.5, x + 12, y_step + 1.5, z + 1.5, 'hb_bark', 'hb_bark')
+
+    def build():
+        mesh = props.Mesh()
+        for px, py in lay.stilt_posts(data):
+            base = isl.ground_min(px - 9, py - 9, px + 9, py + 9) - 4
+            hm.log(mesh, (px, py, base), (px, py, floor + 66), 8, 'hb_bark', 'hb_log_end', sides=8, tile=72, seed=int(px * 3 + py))
+        for k in range(6):
+            u = -size / 2 - 4 + (size + 8) * (k + 0.5) / 6
+            hm.box_at(mesh, 'hb_deck', (x + u, y, floor + 4), 90, (size + 10, (size + 8) / 6 - 1, 8), 1.2, 140)
+        cabin, _, _ = hm.house(dict(center=(x, y), size=(size - 16, size - 16), angle=0, height=60, walls='log', roof='thatch',
+                                    ridge=46, z0=floor - 2), floor + 8)
+        mesh.extend(cabin)
+        for side in (-1, 1):
+            hm.log(mesh, (x + side * 12, y - size / 2 - 52, Z0 - 4), (x + side * 12, y - size / 2 - 6, floor + 10), 2.8,
+                   'hb_logwood', 'hb_log_end', sides=6, tile=96)
+        for step in range(1, 9):
+            share = step / 9
+            z = Z0 + (floor + 8 - Z0) * share
+            yy = y - size / 2 - 52 + 46 * share
+            hm.log(mesh, (x - 13, yy, z), (x + 13, yy, z), 1.8, 'hb_logwood', 'hb_log_end', sides=5, tile=96)
+        return mesh
+    hull = [(x + sx * size / 2, y + sy * size / 2, z) for sx in (-1, 1) for sy in (-1, 1) for z in (floor, floor + 110)]
+    add_model(data['name'], build_model(build), [(hull, props.CASTER_BOTH)])
 
 
 # ================================================================ врата (телепорты)
@@ -1251,122 +1137,72 @@ def gate_oval(x, y, facing, z_bottom, width, height):
 
 
 def moongate(data):
-    """лунные врата на площадке: мощёный ромб, круглый помост, светящийся овал."""
+    """лунные врата на площадке: мощёный ромб, круглый помост со скруглёнными краями, овал."""
     x, y = data['x'], data['y']
-    if not NAV:
-        # мощёный ромб (квадрат под 45°); у врат гавани - мощёная площадь (quay)
-        diamond = [(x + 170, y), (x, y + 170), (x - 170, y), (x, y - 170)]
-        if data['name'] != 'gate_harbor':
-            isl.add_prism(diamond, ground_under(diamond), Z0 + 2, 'hb_cobble', 'hb_stone', isl.CAULK, True)
-        # помост: два круглых уступа по 6 (на шаг робота) с отвесными боками - на наклонной грани
-        # pmove даёт роботу скорость вверх, и он не шагает на уступ
-        frustum(x, y, 78, 78, Z0 - 6, Z0 + 6, 'hb_stone', 'hb_stone', sides=16, level=props.CASTER_FULL)
-        frustum(x, y, 60, 60, Z0 + 6, Z0 + 12, 'hb_stone', 'hb_cobble', sides=16, level=props.CASTER_FULL)
-        gate_oval(x, y, data['facing'], Z0 + 14, 112, 176)
+    # помост: столкновения - отвесные браши (шаг 6), вид - тело вращения с фасками
+    frustum(x, y, 78, 78, Z0 - 6, Z0 + 6, 'clip_solid', 'clip_solid', sides=16, caster=False)
+    frustum(x, y, 60, 60, Z0 + 6, Z0 + 12, 'clip_solid', 'clip_solid', sides=16, caster=False)
+    if NAV:
+        return
+    diamond = [(x + 170, y), (x, y + 170), (x - 170, y), (x, y - 170)]
+    if data['name'] != 'gate_harbor':
+        isl.add_prism(diamond, ground_under(diamond), Z0 + 2, 'hb_cobble', 'hb_stone', isl.CAULK, True)
+
+    def build():
+        mesh = props.Mesh()
+        hm.lathe_uv(mesh, 'hb_fieldstone', (x, y, 0), [(58, Z0 + 12), (60, Z0 + 11), (61, Z0 + 7), (76, Z0 + 6), (78, Z0 + 4.5),
+                                                       (79, Z0 - 6)], sides=32, tile=110)
+        hm.lathe_uv(mesh, 'hb_cobble', (x, y, 0), [(0.1, Z0 + 12), (58, Z0 + 12)], sides=32, tile=110)
+        return mesh
+    add_model(data['name'] + '_dais', build_model(build))
+    gate_oval(x, y, data['facing'], Z0 + 14, 112, 176)
 
 
-# ================================================================ модели: деревья и корабли
-
-def blob(mesh, material, center, radius, seed, squash=0.8, level=2, roughness=0.3):
-    random = np.random.default_rng(seed)
-    vertices, faces = props.icosphere(level)
-    bumps = 1 + roughness * props.fbm(vertices * 2.2 + random.random(3) * 10, 3)
-    points = vertices * bumps[:, None] * radius
-    points[:, 2] *= squash
-    points += np.array(center, float)
-    normals = props.vertex_normals(points, faces)
-    mesh.add(material, points, normals, faces)
-
-
-def cone_tier(mesh, material, center, radius, height, seed, sides=14, droop=0.25):
-    """ярус ели: зубчатый конус с нижней стороной."""
-    random = np.random.default_rng(seed)
-    cx, cy, cz = center
-    ring = []
-    for k in range(sides):
-        angle = 2 * math.pi * k / sides + random.uniform(-0.1, 0.1)
-        r = radius * (1.0 if k % 2 == 0 else random.uniform(0.7, 0.85))
-        ring.append(np.array([cx + r * math.cos(angle), cy + r * math.sin(angle), cz - droop * height * (1 if k % 2 == 0 else 0.6)]))
-    apex = np.array([cx, cy, cz + height])
-    hub = np.array([cx, cy, cz + height * 0.12])
-    for k in range(sides):
-        a, b = ring[k], ring[(k + 1) % sides]
-        props.triangle(mesh, material, a, b, apex)
-        props.triangle(mesh, material, b, a, hub)
-
-
-def pine(x, y, height, seed):
-    random = np.random.default_rng(seed)
-    base = isl.ground(x, y) - 4
+def rune_exit(data):
+    """выход хода подкрепления: круг из пяти камней и голубое свечение на земле."""
+    x, y = data['x'], data['y']
+    for k in range(5):
+        angle = 2 * math.pi * k / 5
+        px, py = x + math.cos(angle) * 100, y + math.sin(angle) * 100
+        frustum(px, py, 12, 12, isl.ground(px, py) - 8, Z0 + 46, 'clip_solid', 'clip_solid', sides=6, caster=False)
+    if NAV:
+        return
+    ground = isl.ground_min(x - 110, y - 110, x + 110, y + 110)
     mesh = props.Mesh()
-    trunk = height * lay.TRUNK_SHARE['pine']
-    props.cylinder(mesh, 'hb_bark', (x, y, base), (x, y, base + height * 0.85), trunk, sides=8, caps=False, radius_end=trunk * 0.3)
-    tiers = 6
-    for tier in range(tiers):
-        share = tier / tiers
-        z = base + height * (0.3 + 0.62 * share)
-        radius = height * (0.3 - 0.21 * share) * random.uniform(0.9, 1.08)
-        cone_tier(mesh, 'hb_needles', (x + random.uniform(-3, 3), y + random.uniform(-3, 3), z), radius, height * 0.26,
-                  seed + tier)
-    return mesh, base
+    build_model(lambda: mesh.extend(hm.rune_ring(x, y, ground, int(abs(x + y * 3)))))
+    add_model(data['name'], mesh)
+    brush = FitBrush(True)
+    z = Z0 + 2.5
+    corners = [(x - 80, y - 80, z), (x + 80, y - 80, z), (x + 80, y + 80, z), (x - 80, y + 80, z)]
+    shift, scale_s, scale_t = fitted([np.array(c) for c in corners], np.array([0, 0, 1.0]))
+    brush.face([corners[0], corners[1], corners[2]], 'walker/hb_glow_fx', shift, scale_s, scale_t)
+    brush.face([(0, 0, z - 1), (1, 0, z - 1), (0, 1, z - 1)], 'walker/ao_side')
+    for (ax, ay, _), (bx, by, _) in zip(corners, corners[1:] + corners[:1]):
+        brush.face([(ax, ay, z - 1), (bx, by, z - 1), (ax, ay, z)], 'walker/ao_side')
+    isl.BRUSHES.append((brush, (x, y, z - 0.5)))
 
 
-def oak(x, y, height, seed):
-    random = np.random.default_rng(seed)
-    base = isl.ground(x, y) - 4
-    mesh = props.Mesh()
-    trunk = height * lay.TRUNK_SHARE['oak']
-    top = np.array([x, y, base + height * 0.48])
-    props.cylinder(mesh, 'hb_bark', (x, y, base), tuple(top), trunk, sides=10, caps=False, radius_end=trunk * 0.7)
-    crown_center = np.array([x, y, base + height * 0.68])
-    for k in range(4):                        # ветви к кроне
-        angle = 2 * math.pi * k / 4 + random.uniform(-0.4, 0.4)
-        tip = crown_center + np.array([math.cos(angle) * height * 0.2, math.sin(angle) * height * 0.2, random.uniform(-10, 20)])
-        props.cylinder(mesh, 'hb_bark', tuple(top - np.array([0, 0, 8])), tuple(tip), trunk * 0.45, sides=6, caps=False,
-                       radius_end=trunk * 0.15)
-    blob(mesh, 'hb_leaves', crown_center + np.array([0, 0, height * 0.06]), height * 0.26, seed, squash=0.75)
-    for k in range(7):
-        angle = 2 * math.pi * k / 7 + random.uniform(-0.3, 0.3)
-        distance = height * random.uniform(0.18, 0.26)
-        center = crown_center + np.array([math.cos(angle) * distance, math.sin(angle) * distance, random.uniform(-14, 22)])
-        blob(mesh, 'hb_leaves', center, height * random.uniform(0.15, 0.2), seed + 10 + k, squash=0.8)
-    return mesh, base
-
-
-def dead_tree(x, y, height, seed):
-    random = np.random.default_rng(seed)
-    base = isl.ground(x, y) - 4
-    mesh = props.Mesh()
-    trunk = height * lay.TRUNK_SHARE['dead']
-
-    def branch(start, direction, length, radius, depth):
-        end = start + direction * length
-        props.cylinder(mesh, 'hb_bark', tuple(start), tuple(end), radius, sides=6, caps=False, radius_end=radius * 0.55)
-        if depth == 0:
-            return
-        for _ in range(random.integers(2, 4)):
-            turn = random.normal(0, 0.6, 3)
-            new = direction + turn
-            new[2] = abs(new[2]) * 0.6 + 0.2
-            new /= np.linalg.norm(new)
-            branch(end - direction * length * random.uniform(0, 0.3), new, length * random.uniform(0.45, 0.7), radius * 0.55,
-                   depth - 1)
-    branch(np.array([x, y, base]), np.array([random.uniform(-0.08, 0.08), random.uniform(-0.08, 0.08), 1.0]), height * 0.55,
-           trunk, 2)
-    return mesh, base
-
+# ================================================================ деревья и кусты
 
 def trees():
     for number, (x, y, kind, height) in enumerate(lay.TREES):
         trunk = height * lay.TRUNK_SHARE[kind]
         base = isl.ground_min(x - trunk, y - trunk, x + trunk, y + trunk) - 4
-        frustum(x, y, trunk, trunk * 0.8, base, base + height * 0.5, 'clip_solid', 'clip_solid', sides=8, caster=False)
+        frustum(x, y, trunk + 2, trunk * 0.8, base, base + height * 0.5, 'clip_solid', 'clip_solid', sides=8, caster=False)
         if NAV:
             continue
-        props._caster_pause[0] = True
-        mesh, _ = {'pine': pine, 'oak': oak, 'dead': dead_tree}[kind](x, y, height, 1500 + number * 13)
-        props._caster_pause[0] = False
-        props.add_prop(f'tree_{number}', mesh)
+        builder = hm.fir if kind == 'pine' else hm.oak
+        mesh, hull = build_model(builder, x, y, base + 4, height, 1500 + number * 13)
+        add_model(f'tree_{number}', mesh, [(hull, props.CASTER_BOTH)])
+
+
+def bushes():
+    if NAV:
+        return
+    for number, (x, y, kind, size) in enumerate(lay.BUSHES):
+        ground = isl.ground_min(x - size / 3, y - size / 3, x + size / 3, y + size / 3) + 2
+        mesh = build_model(hm.bush, x, y, ground, kind, size, 1700 + number * 7)
+        add_model(f'bush_{number}', mesh)
 
 
 def hull_mesh(mesh, length, beam, deck_z, keel_z, sheer, bow_rise, stern_rise, pointed_stern):
@@ -1555,12 +1391,15 @@ def layout():
     for data in lay.GATES:
         if data['kind'] == 'cave':
             cave(data)
+        elif data['kind'] == 'exit':
+            rune_exit(data)
         else:
             moongate(data)
     sea()
     quay()
     piers()
     trees()
+    bushes()
     ships()
     if NAV:
         # море для навигации ботов - стена вдоль берега: в воду боты не идут
@@ -1639,11 +1478,19 @@ def levelshot():
             continue
         draw.polygon([project(*p) for p in lay.footprint(kind, data)], fill=colors[kind])
     for x, y, kind, height in lay.TREES:
-        radius = max(4, height * (lay.CROWN_SHARE[kind] or 0.1) * scale)
+        radius = max(4, height * lay.CROWN_SHARE[kind] * scale)
         cx, cy = project(x, y)
-        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=(40, 84, 40) if kind != 'dead' else (90, 70, 50))
+        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=(34, 74, 36) if kind == 'pine' else (52, 96, 40))
     for data in lay.GATES:
-        cx, cy = project(*lay.gate_entry(data)) if data['kind'] == 'moongate' else project(-lay.PLAY + 12, data['y'])
+        if data['kind'] == 'exit':
+            cx, cy = project(data['x'], data['y'])
+            draw.ellipse((cx - 9, cy - 9, cx + 9, cy + 9), outline=(150, 190, 255), width=2)
+            continue
+        if data['kind'] == 'cave':
+            px, py = data['x'], max(min(data['y'], lay.PLAY - 12), -lay.PLAY + 12)
+            cx, cy = project(px, py)
+        else:
+            cx, cy = project(*lay.gate_entry(data))
         draw.ellipse((cx - 7, cy - 9, cx + 7, cy + 9), fill=(120, 170, 255), outline=(230, 240, 255))
     for _, x, y in lay.BEACONS:
         radius = lay.BEACON_RADIUS * scale
@@ -1676,16 +1523,26 @@ def write_props(compile_dir):
                 extra.append({'classname': classname, 'origin': f'{x} {sy} {z}', 'angle': str(angle)})
     # телепорты: триггер (браш-сущность) у каждых врат, точка выхода у парных
     for data in lay.GATES:
+        if not data['target']:
+            continue
         target = lay.gate(data['target'])
         (ex, ey), facing = lay.gate_exit(target)
         extra.append({'classname': 'misc_teleporter_dest', 'targetname': 'dest_' + data['name'],
                       'origin': f'{round(ex)} {round(ey)} {int(isl.ground(ex, ey)) + 40}', 'angle': str(facing)})
     teleporters = []
     for data in lay.GATES:
+        if data['kind'] == 'exit':
+            ex, ey = data['x'], data['y']
+            extra.append({'classname': 'light', 'origin': f'{ex} {ey} {Z0 + 60}', 'light': '260', '_color': '0.45 0.65 1'})
+            continue
         x, y = lay.gate_entry(data)
         angle = math.radians(data['facing'])
         if data['kind'] == 'cave':
-            box = (x - 30, y - 70, Z0 - 8, x + 30, y + 70, Z0 + 150)
+            inward = data['inward']
+            half_u, half_s = 30, 70
+            hx = abs(inward[0]) * half_u + abs(inward[1]) * half_s
+            hy = abs(inward[1]) * half_u + abs(inward[0]) * half_s
+            box = (x - hx, y - hy, Z0 - 8, x + hx, y + hy, Z0 + 150)
         else:
             nx, ny = math.cos(angle), math.sin(angle)
             half_n, half_s = 12, 50
@@ -1700,7 +1557,8 @@ def write_props(compile_dir):
         teleporters.append(({'classname': 'trigger_teleport', 'target': 'dest_' + data['name']},
                             brush.text(((bx0 + bx1) / 2, (by0 + by1) / 2, (bz0 + bz1) / 2))))
         # свет врат
-        lx, ly = (data['x'], data['y']) if data['kind'] == 'moongate' else (x + 40, y)
+        lx, ly = (data['x'], data['y']) if data['kind'] == 'moongate' else \
+            (x - data['inward'][0] * 40, y - data['inward'][1] * 40)
         extra.append({'classname': 'light', 'origin': f'{lx:g} {ly:g} {Z0 + 110}', 'light': '360', '_color': '0.45 0.65 1'})
     WRITE_BRUSH_ENTITIES[:] = teleporters
     # прибой вдоль берега и ветер у скал
