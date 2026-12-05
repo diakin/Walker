@@ -15,6 +15,8 @@
 - Релиз собирает GitHub Actions (`.github/workflows/release.yml`, раздел 28 в DEVELOPMENT.md):
   достаточно, чтобы в сообщении последнего коммита push'а было `[release]`. Если изменение
   уходит несколькими коммитами, метку ставить в последний.
+- Workflow ищет эту строку в любом месте сообщения. Если релиз не нужен, не писать её в
+  сообщении даже как упоминание (так 05.12.2026 вышел лишний build-373).
 - Тег `build-<число коммитов>`, архив `Walker-win32.zip`, отметка latest. Постоянная ссылка:
   https://github.com/diakin/Walker/releases/latest/download/Walker-win32.zip
 - После push проверить, что запуск прошёл: `gh run list -R diakin/Walker -L 3`
