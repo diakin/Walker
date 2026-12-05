@@ -185,49 +185,93 @@ def log_end(seed=2, base=(168, 124, 80)):
     return image(color)
 
 
-def bark(seed=3, base=(88, 68, 52)):
-    """кора ствола (05.12.2026, вторая версия): неровные вертикальные борозды (гребни шума, вытянутого вдоль
-    ствола), пластины между ними с поперечными разрывами; свет по рельефу, лишайник пятнами."""
-    ridges = 0
-    for octave, (beta, weight) in enumerate(((1.6, 1.0), (1.2, 0.45))):
-        field = fft_noise(beta, seed + octave, stretch=(0.07, 1.0))
-        ridges = ridges + weight * (1 - np.abs(field))
-    ridges /= ridges.max()
-    breaks = smooth(0.0, 0.08, np.abs(fft_noise(1.3, seed + 5, stretch=(1.0, 0.25))))
-    plate = smooth(0.45, 0.85, ridges) * (0.5 + 0.5 * breaks)
-    height = plate * 26 + fft_noise(0.8, seed + 2) * 2.5
-    light = relief_light(height, strength=0.9)
-    value = (0.3 + 0.85 * light) * (0.7 + 0.3 * plate)
+def bark(seed=3, base=(118, 104, 90)):
+    """кора ствола (05.12.2026, третья версия: светлее и глубже): серо-коричневые пластины,
+    разделённые глубокими тёмными бороздами вдоль ствола (гребни шума, вытянутого вдоль u),
+    поперечные разрывы пластин, рельеф освещён сбоку, лишайник и мох пятнами."""
+    yy = np.mgrid[0:SIZE, 0:SIZE][0] + 0.5
+    phase = yy / SIZE * 2 * math.pi * 9 + 3.2 * fft_noise(1.4, seed, stretch=(1.0, 0.12)) \
+        + 1.2 * fft_noise(1.1, seed + 1, stretch=(1.0, 0.3))
+    ridges = np.abs(np.sin(phase / 2)) * (0.85 + 0.3 * (fft_noise(1.3, seed + 4, stretch=(1.0, 0.3)) * 0.5 + 0.5))
+    breaks = smooth(0.0, 0.05, np.abs(fft_noise(1.7, seed + 5, stretch=(0.35, 1.0))))
+    plate = smooth(0.18, 0.5, ridges) * (0.55 + 0.45 * breaks)
+    rough = fft_noise(1.1, seed + 2)
+    height = plate * 30 + rough * 2.0
+    light = relief_light(height, strength=0.8, azimuth=180.0, elevation=35.0)
+    value = (0.25 + 0.95 * light) * (0.42 + 0.58 * plate)
     color = np.array(base, float)[None, None] * value[..., None]
-    color *= (0.88 + 0.22 * (fft_noise(1.5, seed + 3) * 0.5 + 0.5))[..., None]
-    lichen = smooth(0.64, 0.86, fft_noise(1.5, seed + 4) * 0.5 + 0.5) * plate
-    color = mix(color, np.array([122, 130, 98]) * value[..., None], lichen * 0.45)
+    color *= (0.85 + 0.3 * (fft_noise(1.5, seed + 3) * 0.5 + 0.5))[..., None]
+    lichen = smooth(0.62, 0.84, fft_noise(1.5, seed + 4) * 0.5 + 0.5) * plate
+    color = mix(color, np.array([150, 156, 120]) * value[..., None], lichen * 0.5)
+    moss = smooth(0.7, 0.9, fft_noise(1.7, seed + 6) * 0.5 + 0.5) * (1 - plate)
+    color = mix(color, np.array([70, 88, 48]) * (0.6 + 0.5 * value)[..., None], moss * 0.35)
     return image(color)
 
 
-def logwood(seed=36, base=(146, 106, 66)):
-    """бревно без коры (поверхность бревна сруба): волокна вдоль (u), тёмные жилки, сучки,
-    трещины усушки, серый налёт выветривания, остатки коры пятнами."""
+def logwood(seed=36, base=(150, 116, 80)):
+    """бревно без коры (сруб, жерди): волокна вдоль (u) с рельефом, глубокие трещины усушки,
+    сучки с тёмным ободком, следы топора поперёк, серое выветривание, остатки коры пятнами."""
     random = rng(seed)
     yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
     broad, veins = fibres(seed, along_x=True, scale=0.025)
-    color = np.array(base, float)[None, None] * (0.78 + 0.32 * broad)[..., None] * (1 - 0.35 * veins)[..., None]
-    cracks = smooth(0.012, 0.0, np.abs(fft_noise(1.4, seed + 5, stretch=(0.05, 1.0)))) * \
-        smooth(0.3, 0.7, fft_noise(1.8, seed + 6, stretch=(0.3, 1.0)) * 0.5 + 0.5)
-    color *= (1 - 0.6 * cracks)[..., None]
-    for _ in range(9):
+    cracks = smooth(0.016, 0.0, np.abs(fft_noise(1.4, seed + 5, stretch=(0.04, 1.0)))) * \
+        smooth(0.35, 0.65, fft_noise(1.8, seed + 6, stretch=(0.3, 1.0)) * 0.5 + 0.5)
+    adze = (np.sin(xx / SIZE * 2 * math.pi * 9 + fft_noise(1.6, seed + 9) * 3) * 0.5 + 0.5) * 0.5
+    height = broad * 3 + veins * -2 + cracks * -9 + adze * 2.5 + fft_noise(0.7, seed + 10) * 1.2
+    knots = np.zeros_like(height)
+    for _ in range(10):
         cx, cy = random.uniform(0, SIZE), random.uniform(0, SIZE)
-        rx, ry = random.uniform(6, 11), random.uniform(4, 7)
+        rx, ry = random.uniform(7, 13), random.uniform(5, 9)
         dx = (xx - cx + SIZE / 2) % SIZE - SIZE / 2
         dy = (yy - cy + SIZE / 2) % SIZE - SIZE / 2
         distance = np.sqrt((dx / rx) ** 2 + (dy / ry) ** 2)
-        color *= (1 - 0.55 * smooth(1.0, 0.4, distance) - 0.18 * smooth(1.7, 1.1, distance) * smooth(0.9, 1.1, distance))[..., None]
-    weather = smooth(0.2, 0.8, fft_noise(1.7, seed + 7) * 0.5 + 0.5) * 0.35
-    gray = color.mean(axis=2, keepdims=True) * np.array([1.05, 1.03, 1.0])
+        knots = np.maximum(knots, smooth(1.0, 0.45, distance))
+        height += smooth(1.9, 1.0, distance) * smooth(0.8, 1.05, distance) * 3 - smooth(0.9, 0.3, distance) * 2
+    light = relief_light(height, strength=0.9, azimuth=100.0, elevation=40.0)
+    color = np.array(base, float)[None, None] * (0.78 + 0.3 * broad)[..., None] * (1 - 0.35 * veins)[..., None]
+    color *= (0.55 + 0.6 * light)[..., None]
+    color *= (1 - 0.65 * cracks)[..., None]
+    color *= (1 - 0.5 * knots)[..., None]
+    weather = smooth(0.15, 0.75, fft_noise(1.7, seed + 7) * 0.5 + 0.5) * 0.5
+    gray = color.mean(axis=2, keepdims=True) * np.array([1.04, 1.03, 1.0])
     color = mix(color, gray, weather)
-    bark_left = smooth(0.78, 0.88, fft_noise(1.2, seed + 8, stretch=(0.3, 1.0)) * 0.5 + 0.5)
-    color = mix(color, np.array([70, 52, 38]) * (0.8 + 0.3 * broad)[..., None], bark_left * 0.75)
+    bark_left = smooth(0.8, 0.9, fft_noise(1.2, seed + 8, stretch=(0.3, 1.0)) * 0.5 + 0.5)
+    color = mix(color, np.array([78, 62, 48]) * (0.7 + 0.4 * light)[..., None], bark_left * 0.8)
     return image(color).transpose(Image.ROTATE_90)       # волокна вдоль u (вдоль бревна)
+
+
+def stake(seed=38, base=(176, 160, 136)):
+    """кол частокола (по образцу): ошкуренное серо-бежевое дерево, волокна вдоль кола, сучки,
+    трещины; рисунок на весь кол: v = 0 - острие, v = 1 - низ; снизу на треть - тёмная мокрая
+    полоса с неровной границей и рыжими подтёками; у острия - светлые срезы топора."""
+    random = rng(seed)
+    yy, xx = np.mgrid[0:SIZE, 0:SIZE] + 0.5
+    broad, veins = fibres(seed, along_x=True, scale=0.03)
+    cracks = smooth(0.014, 0.0, np.abs(fft_noise(1.4, seed + 5, stretch=(0.04, 1.0)))) * \
+        smooth(0.4, 0.7, fft_noise(1.8, seed + 6, stretch=(0.3, 1.0)) * 0.5 + 0.5)
+    height = broad * 3 - veins * 2 - cracks * 8 + fft_noise(0.7, seed + 10) * 1.5
+    for _ in range(4):
+        cx, cy = random.uniform(0, SIZE), random.uniform(SIZE * 0.25, SIZE * 0.75)
+        rx, ry = random.uniform(9, 14), random.uniform(10, 16)
+        dx = (xx - cx + SIZE / 2) % SIZE - SIZE / 2
+        distance = np.sqrt((dx / rx) ** 2 + ((yy - cy) / ry) ** 2)
+        height += smooth(1.6, 0.9, distance) * 3 - smooth(0.8, 0.2, distance) * 2.5
+        veins = np.maximum(veins, smooth(1.0, 0.75, distance) * smooth(0.5, 0.75, distance))
+    light = relief_light(height, strength=0.9, azimuth=180.0, elevation=40.0)
+    color = np.array(base, float)[None, None] * (0.8 + 0.25 * broad)[..., None] * (1 - 0.4 * veins)[..., None]
+    color *= (0.6 + 0.5 * light)[..., None] * (1 - 0.6 * cracks)[..., None]
+    warm = smooth(0.4, 0.9, fft_noise(1.6, seed + 7) * 0.5 + 0.5)
+    color = mix(color, color * np.array([1.08, 0.98, 0.8]), warm * 0.5)
+    edge = SIZE * 0.68 + fft_noise(1.4, seed + 11)[0][None, :].repeat(SIZE, 0) * SIZE * 0.05 \
+        + fft_noise(0.8, seed + 12) * SIZE * 0.02
+    wet = smooth(-12, 18, yy - edge)
+    rust = smooth(0.45, 0.85, fft_noise(1.5, seed + 13, stretch=(1.0, 0.2)) * 0.5 + 0.5)
+    dark = color * np.array([0.6, 0.52, 0.44])
+    dark = mix(dark, np.array([120, 78, 46]) * (0.5 + 0.5 * light)[..., None], rust * 0.4)
+    color = mix(color, dark, wet)
+    cut = smooth(SIZE * 0.1, 0, yy) * 0.25
+    color = mix(color, np.array([206, 186, 150]) * (0.7 + 0.4 * light)[..., None], cut)
+    return image(color)
 
 
 def fieldstone(seed=37):
@@ -917,7 +961,7 @@ def textures():
         'hb_needles': needles(27), 'hb_leaves': leaves(28), 'hb_moongate': moongate(29), 'hb_glow': glow_blue(30),
         'hb_cave': cave_dark(31), 'hb_iron': iron(32), 'hb_rope': rope(33), 'hb_hull': hull(34),
         'hb_plank_dark': planks(35, base=(92, 70, 52), weathered=0.1),
-        'hb_logwood': logwood(36), 'hb_fieldstone': fieldstone(37),
+        'hb_logwood': logwood(36), 'hb_fieldstone': fieldstone(37), 'hb_stake': stake(38),
     }
 
 

@@ -75,7 +75,7 @@ TILE_UNITS = {
     'hb_shingle': 150, 'hb_tile': 160, 'hb_crate': 52, 'hb_barrel': 48, 'hb_deck': 140, 'hb_hay': 110,
     'hb_logpile': 110, 'hb_stone': 190, 'hb_cobble': 210, 'hb_cliff': 420, 'hb_boulder': 260, 'hb_timber': 128,
     'hb_plaster': 200, 'hb_cave': 300, 'hb_iron': 64, 'hb_rope': 32, 'hb_hull': 140, 'hb_sail': 220,
-    'hb_needles': 120, 'hb_leaves': 110, 'hb_water': 300, 'hb_logwood': 128, 'hb_fieldstone': 110,
+    'hb_needles': 120, 'hb_leaves': 110, 'hb_water': 300, 'hb_logwood': 128, 'hb_fieldstone': 110, 'hb_stake': 130,
 }
 # листва моделей с альфой: свои шейдеры (alphaFunc, cull none), рисунок - TGA с альфой
 FOLIAGE = ['hb_fir', 'hb_pinetuft', 'hb_oakleaves', 'hb_bushleaves', 'hb_fernleaves']
@@ -95,10 +95,14 @@ isl.LIGHTMAP_SAMPLE_SIZE.update({'hb_cliff': 12, 'hb_boulder': 10, 'hb_cobble': 
 # мачты или каната затемняла целые клетки паруса - выходили тёмные квадраты)
 # паруса: нижний предел освещённости (тёмная сторона - не чёрная, ткань просвечивает)
 isl.MODEL_LIGHT_FLOOR['hb_sail'] = 0.3
+# стволы под кроной: тень кроны запекается, но ствол освещён рассеянным светом сбоку
+isl.MODEL_LIGHT_FLOOR['hb_bark'] = 0.3
 # камни и скалы (валуны make_props: rock, rockmoss): тени запекает q3map, игровых форм у них нет
 isl.BAKED_SUN_SHADOW.update({'rock', 'rockmoss'})
 isl.BAKED_SUN_SHADOW.update({'hb_needles', 'hb_leaves', 'hb_bark', 'hb_hull', 'hb_deck', 'hb_iron', 'hb_crate',
                              'hb_barrel'})
+isl.BAKED_SUN_SHADOW.update(FOLIAGE)
+isl.BAKED_SUN_SHADOW.add('hb_stake')
 for name, units in TILE_UNITS.items():
     props.TILE[name] = units
 
@@ -398,10 +402,14 @@ def make_sounds():
     write_wave('sound/player/watr_un.wav', splash / np.abs(splash).max() + gulp, rate, 0.7)
 
 
+# 05.12.2026, третья версия: листва отбрасывает запечённую тень по альфе рисунка (alphashadow,
+# q3map берёт картинку из qer_editorimage) - тень кроны на земле пятнистая, без прямых краёв
+# игровых оболочек; второй слой - нижний предел освещённости (затенённая листва не чёрная)
 FOLIAGE_SHADERS = ''.join(f"""textures/walker/v_{name}
 {{
 	qer_editorimage textures/walker/{name}.tga
 	surfaceparm trans
+	surfaceparm alphashadow
 	surfaceparm nonsolid
 	surfaceparm nomarks
 	cull none
@@ -410,6 +418,13 @@ FOLIAGE_SHADERS = ''.join(f"""textures/walker/v_{name}
 		alphaFunc GE128
 		depthWrite
 		rgbGen exactVertex
+	}}
+	{{
+		map textures/walker/{name}.tga
+		alphaFunc GE128
+		depthFunc equal
+		blendFunc GL_ONE GL_ONE
+		rgbGen const ( 0.12 0.12 0.12 )
 	}}
 }}
 """ for name in FOLIAGE)
@@ -1009,8 +1024,12 @@ def fence(data):
         mesh = build_model(hm.stone_wall, data['a'], data['b'], ground, Z0 + data['height'] - 14, data['thick'], seed)
     else:
         mesh = build_model(hm.rail_fence, data['a'], data['b'], ground, Z0 + data['height'], seed)
-    hull = [(x, y, z) for x, y in polygon for z in (ground, Z0 + data['height'])]
-    add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
+    if data['style'] == 'stone':
+        hull = [(x, y, z) for x, y in polygon for z in (ground, Z0 + data['height'])]
+        add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
+    else:
+        # частокол и жерди: тень запекает q3map - зубчатая, по кольям, а не прямоугольник оболочки
+        add_model(data['name'], mesh)
 
 
 def tower(data):
@@ -1193,7 +1212,7 @@ def trees():
             continue
         builder = hm.fir if kind == 'pine' else hm.oak
         mesh, hull = build_model(builder, x, y, base + 4, height, 1500 + number * 13)
-        add_model(f'tree_{number}', mesh, [(hull, props.CASTER_BOTH)])
+        add_model(f'tree_{number}', mesh)          # тень дерева запекает q3map (листва - alphashadow)
 
 
 def bushes():

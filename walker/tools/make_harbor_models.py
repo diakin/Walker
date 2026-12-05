@@ -27,6 +27,45 @@ from scipy.spatial import ConvexHull
 import make_props as props
 
 
+# ================================================================ неровность (05.12.2026, третья версия)
+# Плавный векторный шум по мировому положению: одинаковые точки сдвигаются одинаково, поэтому
+# швы деталей не расходятся. Длинные рёбра делятся сеткой, и после сдвига прямых линий нет.
+
+_NOISE_RANDOM = np.random.default_rng(20261205)
+_NOISE_PERM = np.concatenate([_NOISE_RANDOM.permutation(256)] * 2)
+_NOISE_VALUES = _NOISE_RANDOM.uniform(-1.0, 1.0, (256, 3))
+GRID_STEP = 30.0
+
+
+def noise3(points, wavelength, shift=0.0):
+    """плавный шум (n, 3) в пределах ±1 для точек (n, 3)"""
+    scaled = np.asarray(points, float).reshape(-1, 3) / wavelength + shift
+    base = np.floor(scaled)
+    frac = scaled - base
+    smooth = frac * frac * (3 - 2 * frac)
+    cell = base.astype(np.int64) & 255
+    result = np.zeros_like(scaled)
+    for cx in (0, 1):
+        wx = smooth[:, 0] if cx else 1 - smooth[:, 0]
+        hx = _NOISE_PERM[(cell[:, 0] + cx) & 255]
+        for cy in (0, 1):
+            wy = smooth[:, 1] if cy else 1 - smooth[:, 1]
+            hy = _NOISE_PERM[hx + ((cell[:, 1] + cy) & 255)]
+            for cz in (0, 1):
+                wz = smooth[:, 2] if cz else 1 - smooth[:, 2]
+                index = _NOISE_PERM[hy + ((cell[:, 2] + cz) & 255)]
+                result += (wx * wy * wz)[:, None] * _NOISE_VALUES[index]
+    return result
+
+
+def warp(points, amount, wavelength=90.0):
+    """сдвиг точек плавным шумом: изгиб (длина волны wavelength) и мелкие неровности"""
+    points = np.asarray(points, float).reshape(-1, 3)
+    if amount <= 0:
+        return points
+    return points + amount * (0.75 * noise3(points, wavelength) + 0.35 * noise3(points, wavelength / 4.5, 17.3))
+
+
 def frame(angle_degrees):
     a = math.radians(angle_degrees)
     return np.array([math.cos(a), math.sin(a), 0.0]), np.array([-math.sin(a), math.cos(a), 0.0]), np.array([0, 0, 1.0])
@@ -34,31 +73,49 @@ def frame(angle_degrees):
 
 # ================================================================ блок с фасками
 
-def bevel_box(mesh, material, center, axes, half, bevel=2.0, tile=128.0, fit=False, uv_offset=(0.0, 0.0)):
-    """блок: середина center, оси axes (три единичных вектора), полуразмеры half; рёбра срезаны
-    фаской bevel. fit - рисунок целиком на каждую грань (ящики), иначе повтор через tile единиц."""
+def _stops(half, bevel, step):
+    """деления оси блока: край, начало фаски, равные шаги по плоской части, начало фаски, край"""
+    inner = half - bevel
+    count = max(1, int(math.ceil(2 * inner / step)))
+    middle = np.linspace(-inner, inner, count + 1)
+    if bevel < 0.05:
+        return middle
+    return np.concatenate([[-half], middle, [half]])
+
+
+def bevel_box(mesh, material, center, axes, half, bevel=2.0, tile=128.0, fit=False, uv_offset=(0.0, 0.0), rough=None):
+    """блок: середина center, оси axes (три единичных вектора), полуразмеры half; рёбра
+    скруглены радиусом bevel. Грани - сетка с шагом GRID_STEP, вершины сдвинуты шумом на rough
+    (по умолчанию от размера блока): рёбра и плоскости не идеально прямые. fit - рисунок
+    целиком на каждую грань (ящики), иначе повтор через tile единиц."""
     ax, ay, az = [np.asarray(axis, float) for axis in axes]
-    hx, hy, hz = [max(0.6, value) for value in half]
-    b = min(bevel, hx * 0.45, hy * 0.45, hz * 0.45)
-    local = []
-    for sx in (-1, 1):
-        for sy in (-1, 1):
-            for sz in (-1, 1):
-                local += [(sx * hx, sy * (hy - b), sz * (hz - b)), (sx * (hx - b), sy * hy, sz * (hz - b)),
-                          (sx * (hx - b), sy * (hy - b), sz * hz)]
-    local = np.array(local)
-    hull = ConvexHull(local)
+    halves = np.array([max(0.6, value) for value in half])
+    bevel_size = min(bevel, *(halves * 0.45))
+    inner = halves - bevel_size
+    stops = [_stops(value, bevel_size, GRID_STEP) for value in halves]
+    if rough is None:
+        rough = min(1.2, 0.2 + 0.05 * 2 * halves.min())
     center = np.asarray(center, float)
     rotation = np.stack([ax, ay, az], axis=1)          # локальное -> мир
-    positions, normals, faces, uvs = [], [], [], []
-    for simplex, equation in zip(hull.simplices, hull.equations):
-        corners = local[simplex]
-        normal_local = equation[:3]
-        if np.dot(np.cross(corners[1] - corners[0], corners[2] - corners[0]), normal_local) < 0:
-            corners = corners[[0, 2, 1]]
-        axis = int(np.argmax(np.abs(normal_local)))
-        for corner in corners:
-            x, y, z = corner
+    hx, hy, hz = halves
+    for axis in range(3):
+        first, second = (axis + 1) % 3, (axis + 2) % 3
+        for sign in (1, -1):
+            grid_a, grid_b = stops[first], stops[second]
+            count_a, count_b = len(grid_a), len(grid_b)
+            local = np.zeros((count_a * count_b, 3))
+            aa, bb = np.meshgrid(grid_a, grid_b, indexing='ij')
+            local[:, first] = aa.ravel()
+            local[:, second] = bb.ravel()
+            local[:, axis] = sign * halves[axis]
+            clamped = np.clip(local, -inner, inner)
+            offset = local - clamped
+            length = np.linalg.norm(offset, axis=1, keepdims=True)
+            direction = offset / np.maximum(length, 1e-9)
+            rounded = clamped + direction * bevel_size if bevel_size > 0.05 else local
+            normal_local = np.where(length > 1e-9, direction, 0)
+            normal_local[length[:, 0] <= 1e-9, axis] = sign
+            x, y, z = local[:, 0], local[:, 1], local[:, 2]
             if axis == 0:
                 u, v, su, sv = y + hy, hz - z, 2 * hy, 2 * hz
             elif axis == 1:
@@ -66,18 +123,25 @@ def bevel_box(mesh, material, center, axes, half, bevel=2.0, tile=128.0, fit=Fal
             else:
                 u, v, su, sv = x + hx, hy - y, 2 * hx, 2 * hy
             if fit:
-                uvs.append((u / su, v / sv))
+                uvs = np.stack([u / su, v / sv], axis=1)
             else:
-                uvs.append(((u + uv_offset[0]) / tile, (v + uv_offset[1]) / tile))
-            positions.append(center + rotation @ corner)
-            normals.append(rotation @ normal_local)
-        base = len(positions) - 3
-        faces.append((base, base + 1, base + 2))
-    mesh.add(material, positions, normals, faces, uvs)
-    return np.array(positions)
+                uvs = np.stack([(u + uv_offset[0]) / tile, (v + uv_offset[1]) / tile], axis=1)
+            positions = warp(center + rounded @ rotation.T, rough)
+            normals = normal_local @ rotation.T
+            faces = []
+            for i in range(count_a - 1):
+                for j in range(count_b - 1):
+                    p00, p10, p11, p01 = i * count_b + j, (i + 1) * count_b + j, (i + 1) * count_b + j + 1, i * count_b + j + 1
+                    if sign > 0:
+                        faces += [(p00, p10, p11), (p00, p11, p01)]
+                    else:
+                        faces += [(p00, p11, p10), (p00, p01, p11)]
+            mesh.add(material, positions, normals, faces, uvs)
+    corners = np.array([[sx * hx, sy * hy, sz * hz] for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)])
+    return center + corners @ rotation.T
 
 
-def box_at(mesh, material, center, angle, size, bevel=2.0, tile=128.0, fit=False, tilt=None):
+def box_at(mesh, material, center, angle, size, bevel=2.0, tile=128.0, fit=False, tilt=None, rough=None):
     """блок по углу поворота вокруг вертикали: size - (вдоль, поперёк, высота), center - середина."""
     ax, ay, az = frame(angle)
     if tilt is not None:              # небольшой наклон (камни кладки): поворот осей
@@ -85,64 +149,129 @@ def box_at(mesh, material, center, angle, size, bevel=2.0, tile=128.0, fit=False
         cr, sr, cp, sp = math.cos(roll), math.sin(roll), math.cos(pitch), math.sin(pitch)
         ay, az = ay * cr + az * sr, -ay * sr + az * cr
         ax, az = ax * cp + az * sp, -ax * sp + az * cp
-    return bevel_box(mesh, material, center, (ax, ay, az), (size[0] / 2, size[1] / 2, size[2] / 2), bevel, tile, fit)
+    return bevel_box(mesh, material, center, (ax, ay, az), (size[0] / 2, size[1] / 2, size[2] / 2), bevel, tile, fit,
+                     rough=rough)
 
 
 # ================================================================ бревно, профиль, тело вращения
 
-def log(mesh, start, end, radius, material='hb_logwood', cap='hb_log_end', sides=10, tile=128.0, radius_end=None,
-        seed=0, caps=True):
-    """бревно: волокна вдоль (u по длине), торцы - кольца."""
-    start = np.asarray(start, float)
-    end = np.asarray(end, float)
-    radius_end = radius if radius_end is None else radius_end
-    axis = end - start
-    length = np.linalg.norm(axis)
-    axis /= length
-    helper = np.array([0, 0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0, 0])
-    side_u = np.cross(axis, helper)
-    side_u /= np.linalg.norm(side_u)
-    side_v = np.cross(axis, side_u)
+def tube(mesh, path, radii, material, cap=None, sides=10, tile=128.0, seed=0, bumps=0.07, furrows=(0, 0.0),
+         lobes=(0, 0.0, 1.0), caps=True, cap_ends=(True, True), fit_v=None, shape=None, mesh_normals=False):
+    """труба по ломаной path (m, 3) с радиусами radii (m): рамки переносом вдоль оси, сечение
+    неровное - шум по положению (bumps - доля радиуса), продольные борозды furrows = (число,
+    глубина) с медленным закручиванием, корневые выступы lobes = (число, доля, высота спада) у
+    первой точки. UV: u вдоль оси (или fit_v = (v0, v1) - длина на часть рисунка по v), v по
+    обводу. shape(row, angles) - множитель радиуса по углам (срезы острия кола); mesh_normals -
+    нормали по самой сетке (грани срезов читаются)."""
+    path = np.asarray(path, float)
+    radii = np.asarray(radii, float)
+    rows = len(path)
+    tangents = np.gradient(path, axis=0)
+    tangents /= np.linalg.norm(tangents, axis=1, keepdims=True) + 1e-12
+    helper = np.array([0, 0, 1.0]) if abs(tangents[0][2]) < 0.9 else np.array([1.0, 0, 0])
+    normal = np.cross(tangents[0], helper)
+    normal /= np.linalg.norm(normal)
     random = np.random.default_rng(abs(int(seed)))
-    wobble = 1 + random.uniform(-0.05, 0.05, sides)
-    segments = max(1, int(math.ceil(length / 48)))
-    positions, normals, faces, uvs = [], [], [], []
     turn = random.uniform(0, 2 * math.pi)
-    for row in range(segments + 1):
-        share = row / segments
-        point = start + (end - start) * share
-        current = radius + (radius_end - radius) * share
+    lengths = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    total = lengths[-1] or 1.0
+    mean_radius = float(radii.mean())
+    angles = turn + 2 * math.pi * np.arange(sides + 1) / sides
+    positions, normals, uvs = [], [], []
+    twist_phase = random.uniform(0, 2 * math.pi)
+    for row in range(rows):
+        tangent = tangents[row]
+        normal = normal - np.dot(normal, tangent) * tangent
+        normal /= np.linalg.norm(normal) + 1e-12
+        binormal = np.cross(tangent, normal)
+        directions = np.cos(angles)[:, None] * normal + np.sin(angles)[:, None] * binormal
+        base = path[row] + directions * radii[row]
+        factor = 1 + bumps * noise3(base, max(6.0, radii[row] * 1.6), 3.1)[:, 0]
+        if furrows[0]:
+            twist = lengths[row] / max(40.0, mean_radius * 12) + twist_phase
+            factor -= furrows[1] * np.abs(np.cos(furrows[0] * (angles + twist) / 2)) ** 6
+        if lobes[0]:
+            fall = math.exp(-lengths[row] / lobes[2])
+            factor += lobes[1] * fall * np.maximum(0, np.cos(lobes[0] * (angles - turn * 0.7))) ** 2
+        if shape is not None:
+            factor = factor * shape(row, angles - turn)
+        ring = path[row] + directions * (radii[row] * factor)[:, None]
+        ring[-1] = ring[0]
+        positions.append(ring)
+        normals.append(directions)
         for column in range(sides + 1):
-            angle = turn + 2 * math.pi * column / sides
-            offset = math.cos(angle) * side_u + math.sin(angle) * side_v
-            positions.append(point + offset * current * wobble[column % sides])
-            normals.append(offset)
-            uvs.append((share * length / tile, column / sides * 2 * math.pi * radius / tile))
-    for row in range(segments):
+            around = column / sides * (1 if fit_v else 2 * math.pi * mean_radius / tile)
+            uvs.append((around, fit_v[0] + (fit_v[1] - fit_v[0]) * lengths[row] / total) if fit_v
+                       else (lengths[row] / tile, around))
+    positions = np.concatenate(positions)
+    faces = []
+    for row in range(rows - 1):
         for column in range(sides):
             a = row * (sides + 1) + column
             b, c, d = a + 1, a + sides + 2, a + sides + 1
             faces += [(a, b, c), (a, c, d)]
+    normals = np.concatenate(normals)
+    if mesh_normals:
+        normals = props.vertex_normals(positions, np.array(faces))
     mesh.add(material, positions, normals, faces, uvs)
-    if caps:
-        for center, current, sign in ((end, radius_end, 1), (start, radius, -1)):
-            ring, ring_uv = [center], [(0.5, 0.5)]
-            for column in range(sides):
-                angle = turn + 2 * math.pi * column / sides
-                offset = math.cos(angle) * side_u + math.sin(angle) * side_v
-                ring.append(center + offset * current * wobble[column])
-                ring_uv.append((0.5 + 0.46 * math.cos(angle), 0.5 + 0.46 * math.sin(angle)))
+    if caps and cap:
+        for row, sign, wanted in ((rows - 1, 1, cap_ends[1]), (0, -1, cap_ends[0])):
+            if not wanted:
+                continue
+            ring = positions[row * (sides + 1):row * (sides + 1) + sides]
+            middle = ring.mean(axis=0)
+            points = np.concatenate([[middle], ring])
+            ring_uv = [(0.5, 0.5)] + [(0.5 + 0.46 * math.cos(angle), 0.5 + 0.46 * math.sin(angle)) for angle in angles[:sides]]
             cap_faces = [(0, k, k % sides + 1) if sign > 0 else (0, k % sides + 1, k) for k in range(1, sides + 1)]
-            mesh.add(cap, ring, [axis * sign] * len(ring), cap_faces, ring_uv)
+            mesh.add(cap, points, [tangents[row] * sign] * len(points), cap_faces, ring_uv)
+    return positions
 
 
-def extrude(mesh, material, origin, along, across, profile, half_length, tile=128.0, cap=None, smooth_angle=40.0):
+def log(mesh, start, end, radius, material='hb_logwood', cap='hb_log_end', sides=12, tile=128.0, radius_end=None,
+        seed=0, caps=True, bend=None, bumps=0.08):
+    """бревно: лёгкий изгиб (bend - отклонение оси, по умолчанию треть радиуса), толщина
+    меняется по длине, сечение неровное; волокна вдоль (u по длине), торцы - кольца."""
+    start = np.asarray(start, float)
+    end = np.asarray(end, float)
+    radius_end = radius if radius_end is None else radius_end
+    length = np.linalg.norm(end - start)
+    rows = max(3, int(math.ceil(length / 18)) + 1)
+    share = np.linspace(0, 1, rows)
+    path = start + (end - start) * share[:, None]
+    bend = radius * 0.35 if bend is None else bend
+    shift = (abs(int(seed)) % 997) * 0.37
+    sway = noise3(path, max(60.0, length * 0.6), shift) * bend
+    axis = (end - start) / (length + 1e-9)
+    sway -= (sway @ axis)[:, None] * axis
+    path = path + sway * np.sin(math.pi * share)[:, None] ** 0.5
+    radii = (radius + (radius_end - radius) * share) * (1 + 0.07 * noise3(path, 50.0, shift + 5)[:, 0])
+    tube(mesh, path, radii, material, cap, sides=sides, tile=tile, seed=seed, bumps=bumps, caps=caps)
+
+
+def densify(points, step=GRID_STEP, closed=False):
+    """вставка точек на длинных отрезках ломаной (после сдвига шумом отрезки не прямые)"""
+    points = [tuple(map(float, point)) for point in points]
+    result = []
+    count = len(points)
+    for index in range(count if closed else count - 1):
+        first, second = np.array(points[index]), np.array(points[(index + 1) % count])
+        pieces = max(1, int(math.ceil(np.linalg.norm(second - first) / step)))
+        for piece in range(pieces):
+            result.append(tuple(first + (second - first) * piece / pieces))
+    if not closed:
+        result.append(points[-1])
+    return result
+
+
+def extrude(mesh, material, origin, along, across, profile, half_length, tile=128.0, cap=None, smooth_angle=40.0,
+            rough=1.0):
     """выпуклый профиль [(a, z)] (a - вдоль across, z - мировая высота) вытянут вдоль along на
     ±half_length. UV: u - вдоль, v - по обводу профиля. Рёбра с поворотом меньше smooth_angle
     сглажены (скруглённый край читается округлым)."""
     origin = np.asarray(origin, float)
     along = np.asarray(along, float)
     across = np.asarray(across, float)
+    profile = densify(profile, closed=True)
     count = len(profile)
     # обход против часовой стрелки в плоскости (across, z) при взгляде с +along
     area = sum(profile[i][0] * profile[(i + 1) % count][1] - profile[(i + 1) % count][0] * profile[i][1]
@@ -161,6 +290,7 @@ def extrude(mesh, material, origin, along, across, profile, half_length, tile=12
         edge_normals.append(across * n2[0] + np.array([0, 0, n2[1]]))
     perimeter = 0.0
     positions, normals, faces, uvs = [], [], [], []
+    steps = np.linspace(-half_length, half_length, max(1, int(math.ceil(2 * half_length / GRID_STEP))) + 1)
     for index in range(count):
         (a0, z0), (a1, z1) = profile[index], profile[(index + 1) % count]
         edge = math.hypot(a1 - a0, z1 - z0)
@@ -174,26 +304,31 @@ def extrude(mesh, material, origin, along, across, profile, half_length, tile=12
                 corner_normals.append(normal)
         base = len(positions)
         for (a, z), n, s in (((a0, z0), corner_normals[0], perimeter), ((a1, z1), corner_normals[1], perimeter + edge)):
-            for w in (-half_length, half_length):
+            for w in steps:
                 positions.append(world(a, z, w))
                 normals.append(n)
                 uvs.append(((w + half_length) / tile, s / tile))
-        # 0: (p0, -L), 1: (p0, +L), 2: (p1, -L), 3: (p1, +L); наружу - против часовой
-        faces += [(base, base + 2, base + 3), (base, base + 3, base + 1)]
+        # первая строка - p0 по шагам вдоль, вторая - p1; наружу - против часовой
+        along_count = len(steps)
+        for k in range(along_count - 1):
+            p0, p0n, p1, p1n = base + k, base + k + 1, base + along_count + k, base + along_count + k + 1
+            faces += [(p0, p1, p1n), (p0, p1n, p0n)]
         perimeter += edge
-    mesh.add(material, positions, normals, faces, uvs)
+    mesh.add(material, warp(positions, rough), normals, faces, uvs)
     if cap:
         for sign in (1, -1):
-            ring = [world(a, z, sign * half_length) for a, z in profile]
+            ring = warp([world(a, z, sign * half_length) for a, z in profile], rough)
             ring_uv = [(a / tile, -z / tile) for a, z in profile]
             cap_faces = [(0, k, k + 1) if sign < 0 else (0, k + 1, k) for k in range(1, count - 1)]
             mesh.add(cap, ring, [along * sign] * count, cap_faces, ring_uv)
 
 
-def lathe_uv(mesh, material, center, profile, sides=16, tile=128.0, fit_v=False, cap_top=None, cap_bottom=None):
+def lathe_uv(mesh, material, center, profile, sides=16, tile=128.0, fit_v=False, cap_top=None, cap_bottom=None,
+             rough=0.6):
     """тело вращения: profile - (радиус, высота над center) сверху вниз; UV: u по окружности,
     v по образующей (fit_v - вся высота на один рисунок: обручи бочки)."""
     center = np.asarray(center, float)
+    profile = densify(profile)
     lengths = [0.0]
     for (r0, z0), (r1, z1) in zip(profile, profile[1:]):
         lengths.append(lengths[-1] + math.hypot(r1 - r0, z1 - z0))
@@ -221,7 +356,7 @@ def lathe_uv(mesh, material, center, profile, sides=16, tile=128.0, fit_v=False,
             a = row * columns + column
             b, c, d = a + 1, a + columns + 1, a + columns
             faces += [(a, c, b), (a, d, c)]
-    mesh.add(material, positions, normals, faces, uvs)
+    mesh.add(material, warp(positions, rough), normals, faces, uvs)
     for material_cap, (radius, height), sign in ((cap_top, profile[0], 1), (cap_bottom, profile[-1], -1)):
         if material_cap and radius > 0.01:
             ring, ring_uv = [center + np.array([0, 0, height])], [(0.5, 0.5)]
@@ -229,6 +364,7 @@ def lathe_uv(mesh, material, center, profile, sides=16, tile=128.0, fit_v=False,
                 angle = 2 * math.pi * column / sides
                 ring.append(center + np.array([math.cos(angle) * radius, math.sin(angle) * radius, height]))
                 ring_uv.append((0.5 + 0.46 * math.cos(angle), 0.5 + 0.46 * math.sin(angle)))
+            ring = warp(ring, rough)
             cap_faces = [(0, k, k % sides + 1) if sign > 0 else (0, k % sides + 1, k) for k in range(1, sides + 1)]
             mesh.add(material_cap, ring, [(0, 0, sign)] * len(ring), cap_faces, ring_uv)
 
@@ -248,14 +384,41 @@ def card(mesh, material, base, axis_u, axis_v, length, width, normal_of, uv=(0, 
 
 # ================================================================ деревья и кусты
 
+def trunk_path(x, y, base_z, top_z, lean, wander, seed, step=10.0):
+    """ось ствола: наклон lean к верху и плавные изгибы wander (у земли ноль)"""
+    random = np.random.default_rng(seed)
+    rows = max(4, int(math.ceil((top_z - base_z) / step)) + 1)
+    share = np.linspace(0, 1, rows)
+    angle = random.uniform(0, 2 * math.pi)
+    path = np.stack([np.full(rows, x), np.full(rows, y), base_z + (top_z - base_z) * share], axis=1)
+    path[:, 0] += math.cos(angle) * lean * share ** 1.4
+    path[:, 1] += math.sin(angle) * lean * share ** 1.4
+    sway = noise3(path, max(40.0, (top_z - base_z) * 0.7), (seed % 991) * 0.31) * wander
+    sway[:, 2] = 0
+    return path + sway * share[:, None] ** 0.8, share
+
+
+def bent_limb(start, end, lift, wander, seed, rows=9):
+    """ветвь: дуга от start к end (середина приподнята на lift), с плавными изгибами"""
+    start = np.asarray(start, float)
+    end = np.asarray(end, float)
+    share = np.linspace(0, 1, rows)
+    control = (start + end) / 2 + np.array([0, 0, lift])
+    path = ((1 - share) ** 2)[:, None] * start + (2 * share * (1 - share))[:, None] * control + (share ** 2)[:, None] * end
+    sway = noise3(path, 45.0, (seed % 977) * 0.53) * wander
+    return path + sway * np.sin(math.pi * share)[:, None], share
+
+
 def fir(x, y, ground, height, seed):
     """ель (как на образце): ствол с корой, ярусы веток-карточек вниз-наружу, к верху короче;
     внутри тёмный конус хвои; верхушка - пучок вертикальных карточек."""
     random = np.random.default_rng(seed)
     mesh = props.Mesh()
     trunk = height * 0.045
-    log(mesh, (x, y, ground - 4), (x, y, ground + height * 0.93), trunk, 'hb_bark', 'hb_log_end', sides=8, tile=72,
-        radius_end=trunk * 0.25, seed=seed, caps=False)
+    path, share = trunk_path(x, y, ground - 4, ground + height * 0.93, height * 0.012, trunk * 0.6, seed)
+    radii = trunk * (1 - 0.75 * share) * (1 + 0.5 * np.exp(-share / 0.04))
+    tube(mesh, path, radii, 'hb_bark', sides=10, tile=72, seed=seed, bumps=0.05, furrows=(7, 0.05),
+         lobes=(5, 0.3, height * 0.05), caps=False)
     axis_center = lambda z: np.array([x, y, z])
 
     def normal_of(point):
@@ -300,44 +463,61 @@ def fir(x, y, ground, height, seed):
 
 
 def oak(x, y, ground, height, seed):
-    """лиственное дерево: ствол с корой и ветви к кроне; крона - грозди листвы-карточки по
-    поверхности неровного эллипсоида, внутри тёмные сферы листвы."""
+    """лиственное дерево: ствол с корой - изгибы, корневые выступы, продольные борозды; ветви
+    дугами к кроне; крона - грозди листвы-карточки по всей поверхности неровного эллипсоида
+    (снизу площе), внутри неровные тёмные комья листвы."""
     random = np.random.default_rng(seed)
     mesh = props.Mesh()
     trunk = height * 0.07
-    top = np.array([x, y, ground + height * 0.46])
-    log(mesh, (x, y, ground - 4), tuple(top), trunk, 'hb_bark', 'hb_log_end', sides=10, tile=72, radius_end=trunk * 0.7,
-        seed=seed, caps=False)
-    crown = np.array([x + random.uniform(-6, 6), y + random.uniform(-6, 6), ground + height * 0.68])
-    radii = np.array([height * 0.36, height * 0.36, height * 0.27]) * random.uniform(0.92, 1.08)
+    path, share = trunk_path(x, y, ground - 4, ground + height * 0.47, height * 0.04, trunk * 0.9, seed)
+    radii = trunk * (1 - 0.32 * share) * (1 + 0.45 * np.exp(-share / 0.07))
+    tube(mesh, path, radii, 'hb_bark', sides=14, tile=72, seed=seed, bumps=0.06, furrows=(9, 0.07),
+         lobes=(5, 0.4, height * 0.07), caps=False)
+    top = path[-1]
+    crown = np.array([top[0] + random.uniform(-6, 6), top[1] + random.uniform(-6, 6), ground + height * 0.68])
+    radii_crown = np.array([height * 0.36, height * 0.36, height * 0.27]) * random.uniform(0.92, 1.08)
+    limbs = 6
+    for k in range(limbs):
+        angle = 2 * math.pi * k / limbs + random.uniform(-0.35, 0.35)
+        start_row = len(path) - 1 - random.integers(0, 3)
+        start = path[start_row] - np.array([0, 0, 4])
+        reach = random.uniform(0.5, 0.75)
+        tip = crown + np.array([math.cos(angle) * radii_crown[0] * reach, math.sin(angle) * radii_crown[1] * reach,
+                                random.uniform(-20, 30)])
+        limb, limb_share = bent_limb(start, tip, random.uniform(10, 30), trunk * 0.5, seed + k)
+        limb_radius = trunk * random.uniform(0.38, 0.48) * (1 - 0.75 * limb_share)
+        tube(mesh, limb, limb_radius, 'hb_bark', sides=8, tile=72, seed=seed + k, bumps=0.06, furrows=(5, 0.05), caps=False)
+        for twig in range(2):                      # тонкие ветки от середины ветви
+            middle = limb[int(len(limb) * random.uniform(0.45, 0.7))]
+            turn = angle + random.uniform(-0.9, 0.9)
+            end = crown + np.array([math.cos(turn) * radii_crown[0] * 0.85, math.sin(turn) * radii_crown[1] * 0.85,
+                                    random.uniform(-25, 15)])
+            twig_path, twig_share = bent_limb(middle, end, random.uniform(5, 15), trunk * 0.3, seed + 40 + k * 3 + twig, rows=6)
+            tube(mesh, twig_path, trunk * 0.16 * (1 - 0.7 * twig_share), 'hb_bark', sides=6, tile=72, seed=seed + k + twig,
+                 bumps=0.05, caps=False)
+    # тёмные неровные комья листвы внутри
     for k in range(5):
-        angle = 2 * math.pi * k / 5 + random.uniform(-0.3, 0.3)
-        tip = crown + np.array([math.cos(angle) * radii[0] * 0.6, math.sin(angle) * radii[1] * 0.6, random.uniform(-10, 25)])
-        log(mesh, tuple(top - np.array([0, 0, 10])), tuple(tip), trunk * 0.42, 'hb_bark', 'hb_log_end', sides=6, tile=72,
-            radius_end=trunk * 0.12, seed=seed + k, caps=False)
-    # тёмная сердцевина
-    for k in range(4):
-        center = crown + random.uniform(-0.35, 0.35, 3) * radii
-        size = radii * random.uniform(0.5, 0.62)
-        points, faces = props.icosphere(1)
+        center = crown + random.uniform(-0.35, 0.35, 3) * radii_crown * np.array([1, 1, 0.7])
+        size = radii_crown * random.uniform(0.42, 0.55)
+        points, faces = props.icosphere(2)
         points = points * size + center
+        points = points + (points - center) * 0.3 * noise3(points, size.mean() * 0.8, k * 7.1)[:, :1]
         mesh.add('hb_leaves', points, props.vertex_normals(points, faces), faces)
 
     def normal_of(point):
-        offset = (point - crown) / radii
+        offset = (point - crown) / radii_crown
         return offset / (np.linalg.norm(offset) + 1e-9)
-    # грозди на поверхности
-    lumps = [random.normal(0, 1, 3) for _ in range(7)]
-    count = 150
+    # грозди по всей поверхности: снизу крона площе
+    lumps = [random.normal(0, 1, 3) for _ in range(8)]
+    count = 240
     for _ in range(count):
         direction = random.normal(0, 1, 3)
-        direction[2] = abs(direction[2]) * 0.8 + direction[2] * 0.4
         direction /= np.linalg.norm(direction)
-        bump = 1 + 0.15 * max(np.dot(direction, lump / np.linalg.norm(lump)) for lump in lumps)
-        depth = random.uniform(0.72, 1.02) * bump
-        center = crown + direction * radii * depth
-        size = height * random.uniform(0.2, 0.3)
-        # карточка поперёк направления наружу, повёрнута случайно
+        bump = 1 + 0.16 * max(np.dot(direction, lump / np.linalg.norm(lump)) for lump in lumps)
+        depth = random.uniform(0.74, 1.03) * bump
+        scale = radii_crown * (np.array([1, 1, 0.62]) if direction[2] < 0 else 1)
+        center = crown + direction * scale * depth
+        size = height * random.uniform(0.18, 0.28)
         helper = np.array([0, 0, 1.0]) if abs(direction[2]) < 0.9 else np.array([1.0, 0, 0])
         tangent = np.cross(direction, helper)
         tangent /= np.linalg.norm(tangent)
@@ -346,7 +526,7 @@ def oak(x, y, ground, height, seed):
         axis_u = tangent * math.cos(spin) + bitangent * math.sin(spin)
         axis_v = np.cross(direction, axis_u)
         card(mesh, 'hb_oakleaves', center - axis_u * size / 2, axis_u, axis_v, size, size, normal_of)
-    hull = [tuple(crown + radii * np.array([math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b)]) * 1.05)
+    hull = [tuple(crown + radii_crown * np.array([math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b)]) * 1.05)
             for a in np.linspace(0, 2 * math.pi, 10, endpoint=False) for b in (-0.9, 0, 0.9)]
     hull += [(x - trunk, y - trunk, ground), (x + trunk, y + trunk, ground)]
     return mesh, hull
@@ -453,7 +633,7 @@ def roof(mesh, center, along, across, length, width, top, data):
         profile += [tip_low, (0, peak - thick * 1.3)]
         profile = [(a * side, z) for a, z in profile]
         extrude(mesh, material, origin, along, across, profile, length / 2 + overhang * 0.8, tile=170 if thatch else 150,
-                cap=material)
+                cap=material, rough=2.2 if thatch else 1.2)
     if thatch:
         log(mesh, tuple(origin + along * -(length / 2 + overhang * 0.8) + np.array([0, 0, peak - 3])),
             tuple(origin + along * (length / 2 + overhang * 0.8) + np.array([0, 0, peak - 3])), 11, 'hb_thatch', 'hb_thatch',
@@ -505,7 +685,7 @@ def house(data, ground):
                     extra = random.uniform(14, 22)
                     start = middle - direction * (span / 2 + extra) + np.array([0, 0, z])
                     end = middle + direction * (span / 2 + extra) + np.array([0, 0, z])
-                    log(mesh, start, end, r * random.uniform(0.92, 1.08), 'hb_logwood', 'hb_log_end', sides=9, tile=128,
+                    log(mesh, start, end, r * random.uniform(0.92, 1.08), 'hb_logwood', 'hb_log_end', sides=10, tile=128,
                         seed=int(z * 7 + sign * 3 + (1 if direction is across else 0)))
         surface = width / 2 + r * 0.4
     else:
@@ -599,6 +779,9 @@ def house(data, ground):
 # ================================================================ ограды, штабели, башня, колодец
 
 def palisade(a, b, ground, z_top, thick, seed):
+    """частокол (по образцу): ошкуренные колья вплотную, толщиной около седьмой части высоты,
+    высота и наклон немного разные; острие - 4-6 плоских срезов топора, вершина не по оси;
+    рисунок на весь кол - снизу тёмная мокрая полоса; сзади две жерди."""
     random = np.random.default_rng(seed)
     mesh = props.Mesh()
     a = np.array(a, float)
@@ -606,21 +789,45 @@ def palisade(a, b, ground, z_top, thick, seed):
     direction = (b - a) / np.linalg.norm(b - a)
     normal = np.array([-direction[1], direction[0]])
     length = np.linalg.norm(b - a)
-    radius = thick / 2 + 1
-    spacing = radius * 1.85
+    radius = min(9.0, max(6.0, (z_top - ground) / 15))
+    spacing = radius * 2.02
     count = int(length // spacing) + 1
     for number in range(count):
+        r = radius * random.uniform(0.85, 1.15)
         point = a + direction * min(length, number * spacing + spacing / 2) + normal * random.uniform(-1.5, 1.5)
-        top = z_top + random.uniform(-10, 6)
-        r = radius * random.uniform(0.9, 1.08)
-        log(mesh, (point[0], point[1], ground - 4), (point[0], point[1], top - r * 1.6), r, 'hb_bark', 'hb_log_end', sides=8,
-            tile=72, seed=seed + number, caps=False)
-        lathe_uv(mesh, 'hb_logwood', (point[0], point[1], top - r * 1.6), [(0.6, r * 1.6), (r * 0.5, r * 0.9), (r, 0.0)],
-                 sides=8, tile=60)
-    for z in (ground + (z_top - ground) * 0.3, ground + (z_top - ground) * 0.72):
-        back = normal * -(thick / 2 + 5)
-        log(mesh, (a[0] + back[0], a[1] + back[1], z), (b[0] + back[0], b[1] + back[1], z), 5, 'hb_bark', 'hb_log_end',
-            sides=7, tile=72, seed=seed + 99)
+        top = z_top + random.uniform(-12, 8)
+        tip_length = r * random.uniform(2.4, 3.4)
+        lean = np.append(random.uniform(-3, 3, 2), 0)
+        bottom = np.array([point[0], point[1], ground - 6])
+        tip_start = np.array([point[0], point[1], top - tip_length]) + lean * 0.85
+        side_angle = random.uniform(0, 2 * math.pi)
+        apex = np.array([point[0], point[1], top]) + lean + np.array([math.cos(side_angle), math.sin(side_angle), 0]) * r * 0.3
+        tip_rows = 6
+        shaft_rows = max(3, int(math.ceil((tip_start[2] - bottom[2]) / 14)))
+        path = np.concatenate([apex + (tip_start - apex) * np.linspace(0, 1, tip_rows + 1)[:-1, None],
+                               tip_start + (bottom - tip_start) * np.linspace(0, 1, shaft_rows + 1)[:, None]])
+        radii = np.full(len(path), r)
+        facets = int(random.integers(4, 7))
+        facet_angles = random.uniform(0, 2 * math.pi) + 2 * math.pi * np.arange(facets) / facets + random.uniform(-0.3, 0.3, facets)
+        facet_lengths = tip_length * random.uniform(0.85, 1.15, facets)
+
+        def cut(row, angles, facet_angles=facet_angles, facet_lengths=facet_lengths):
+            if row >= tip_rows:
+                return np.ones_like(angles)
+            from_apex = tip_length * row / tip_rows
+            limit = np.ones_like(angles)
+            for facet_angle, facet_length in zip(facet_angles, facet_lengths):
+                cosine = np.cos(angles - facet_angle)
+                allowed = np.where(cosine > 0.05, (from_apex / facet_length) / np.maximum(cosine, 0.05), 9.0)
+                limit = np.minimum(limit, allowed)
+            return np.maximum(limit, 0.02)
+        total = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
+        tube(mesh, path, radii, 'hb_stake', sides=11, seed=seed + number, bumps=0.06, caps=False,
+             fit_v=(0.0, min(1.0, total / 130.0)), shape=cut, mesh_normals=True)
+    for z in (ground + (z_top - ground) * 0.25, ground + (z_top - ground) * 0.62):
+        back = normal * -(radius + 4.5)
+        log(mesh, (a[0] + back[0], a[1] + back[1], z), (b[0] + back[0], b[1] + back[1], z + random.uniform(-3, 3)), 4.5,
+            'hb_logwood', 'hb_log_end', sides=9, tile=96, seed=seed + 99 + int(z))
     return mesh
 
 
