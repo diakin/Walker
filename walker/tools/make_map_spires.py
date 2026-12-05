@@ -455,10 +455,15 @@ def buildings():
             def build(detail, x=x, y=y, base=base, radius=radius, height=height, claws=claws, turn=turn, style=style, damage=damage):
                 return sp.nexus(x, y, base, radius, height, claws, turn, style, detail, damage)
             collision, top, fallen = lod_prop(name, build)
-            outline = sp.rounded_ngon(claws, radius * 1.08, 0.34, 2, math.radians(turn))
-            isl.add_prism(ccw([(x + px, y + py) for px, py in outline]), base - 8, base + height * 0.36, 'clip_solid', 'clip_solid', 'clip_solid')
+            # 05.12.2026 (пользователь: «сюда хорошо заходить на этот уступчик»): цоколь - ступень
+            # PLINTH - 2 = 16 (робот шагает на 18), ядро и лапы - отдельно; раньше столкновение было
+            # одной призмой по внешнему краю лап на треть высоты здания, на цоколь не зайти
+            outline = sp.rounded_ngon(claws, radius * 1.04, 0.34, 2, math.radians(turn))
+            isl.add_prism(ccw([(x + px, y + py) for px, py in outline]), base - 8, base + sp.PLINTH - 2, 'clip_solid', 'clip_solid', 'clip_solid')
             core = sp.rounded_ngon(claws, radius * sp.NEXUS_STYLES[style]['tiers'][0][1] * 1.03, 0.34, 2, math.radians(turn))
-            isl.add_prism(ccw([(x + px, y + py) for px, py in core]), base + height * 0.36 - 2, top, 'clip_solid', 'clip_solid', 'clip_solid')
+            isl.add_prism(ccw([(x + px, y + py) for px, py in core]), base + sp.PLINTH - 4, top, 'clip_solid', 'clip_solid', 'clip_solid')
+            for hull in collision[1:]:
+                isl.add_hull_brush(hull, 'clip_solid')
             for hull in fallen:
                 isl.add_hull_brush(hull, 'clip_solid')
             LIGHTS.append((x, y, top + height * 0.2, 420, CRYSTAL_LIGHT))

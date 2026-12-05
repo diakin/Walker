@@ -562,6 +562,7 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
     fall_yaw = choice.choice([-1, 1]) * choice.uniform(0.35, 0.6)
     fall_roll = choice.uniform(0, 2 * math.pi)
     fallen_hulls = []
+    claw_hulls = []             # 05.12.2026: столкновения лап по третям (робот ходит по цоколю между ними)
     turn = math.radians(turn_degrees)
     per_corner = 6 if detail else 2
     fillet = max(3.0, radius * 0.02)
@@ -692,10 +693,13 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
             props.caster(standing.reshape(-1, 3))
             props.caster(piece.reshape(-1, 3))
             fallen_hulls.append(piece.reshape(-1, 3))
+            half = len(standing) // 2
+            claw_hulls += [standing[:half + 1].reshape(-1, 3), standing[half:].reshape(-1, 3)]
         else:
             loft(mesh, GOLD, rings, True, False, True)
             for low, high in ((0, claw_count // 3 + 1), (claw_count // 3, 2 * claw_count // 3 + 1), (2 * claw_count // 3, claw_count)):
                 props.caster(rings[low:high].reshape(-1, 3))
+                claw_hulls.append(rings[low:high].reshape(-1, 3))
         # голубой овал на внешней стороне у основания
         index = int(claw_count * 0.17)
         depth = claw_depth(radius, levels[index])
@@ -737,7 +741,8 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
         bipyramid(mesh, CRYSTAL_DARK, shard_center, radius * 0.035, radius * 0.10, radius * 0.07, 5 if detail else 3, angle)
 
     # столкновения: цоколь с низом ядра, лапы; упавшие обломки — отдельные оболочки
-    collision = [plinth_rings.reshape(-1, 3)]
+    # 05.12.2026: [цоколь, лапы по частям...] - на цоколь можно зайти (высота PLINTH)
+    collision = [plinth_rings.reshape(-1, 3)] + claw_hulls
     return mesh, (collision, top_z, fallen_hulls)
 
 

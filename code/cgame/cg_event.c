@@ -818,15 +818,22 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 	//
 	// other events
 	//
+	// WALKER 05.12.2026: the sound only for a real teleporter (eventParm 1, g_misc.c TeleportPlayer):
+	// the same events at the appearance, the robot choice and the change of robot played the gate
+	// sound of Harbor (telein/teleout.wav in wk_harbor.pk3 serve all maps)
 	case EV_PLAYER_TELEPORT_IN:
 		DEBUGNAME("EV_PLAYER_TELEPORT_IN");
-		trap_S_StartSound (NULL, es->number, CHAN_AUTO, cgs.media.teleInSound );
+		if ( es->eventParm == 1 ) {
+			trap_S_StartSound (NULL, es->number, CHAN_AUTO, cgs.media.teleInSound );
+		}
 		CG_SpawnEffect( position);
 		break;
 
 	case EV_PLAYER_TELEPORT_OUT:
 		DEBUGNAME("EV_PLAYER_TELEPORT_OUT");
-		trap_S_StartSound (NULL, es->number, CHAN_AUTO, cgs.media.teleOutSound );
+		if ( es->eventParm == 1 ) {
+			trap_S_StartSound (NULL, es->number, CHAN_AUTO, cgs.media.teleOutSound );
+		}
 		CG_SpawnEffect(  position);
 		break;
 
