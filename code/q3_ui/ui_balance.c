@@ -6,6 +6,11 @@ All robots and weapons in one column: a parameter, an edit field with the new
 value and the stock value; the robot and the weapons of the player in the battle
 are marked. Up/Down (Tab) choose a field, typing replaces its
 value, Backspace edits it, Enter applies. ESC and BACK apply too and close.
+06.12.2026: on top two common sliders, ALL ROBOTS: speed and damage in percent of the stock
+ones - they scale the parameter of every robot (weapon) in proportion, each keeps its own:
+the speed is g_speed (55 = 100 %, ps.speed = km/h * g_speed / 39.6, the same as Robot Speed
+in GAME OPTIONS), the damage is g_damageScale (1.7 = 100 %, BG_WeaponDamage). Left/Right move
+a slider by 5 %, the mouse sets it (click or drag on the bar), digits and Enter too.
 The values go to the cvars bal_<id> (bg_robots.c), which the server sends to the
 clients; applies at once to all robots in the battle, bots included.
 
@@ -22,7 +27,7 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define ID_BACK			12
 
 #define INFO_ROWS		2				// under each weapon: time to destroy
-#define MAX_ROWS		( 3 + CALC_COUNT + ROBOT_COUNT * ( RPARAM_COUNT + 1 ) + RWEAPON_COUNT * ( WPARAM_COUNT + 1 + INFO_ROWS ) )
+#define MAX_ROWS		( 4 + SLIDER_COUNT + CALC_COUNT + ROBOT_COUNT * ( RPARAM_COUNT + 1 ) + RWEAPON_COUNT * ( WPARAM_COUNT + 1 + INFO_ROWS ) )
 #define TEXT_SIZE		16
 
 #define TOPBAR_H		22
@@ -39,11 +44,27 @@ This file is part of WALKER, based on the Quake III Arena source code
 #define BOTTOM_Y		( LIST_Y + VISIBLE_ROWS * ROW_H + 6 )
 
 typedef enum {
-	ROW_SECTION,	// CALCULATOR, ROBOTS, WEAPONS (param)
+	ROW_SECTION,	// CALCULATOR, ROBOTS, WEAPONS, ALL ROBOTS (param)
 	ROW_OBJECT,		// a robot or a weapon
 	ROW_VALUE,
-	ROW_INFO		// computed for a weapon, read only (param: line)
+	ROW_INFO,		// computed for a weapon, read only (param: line)
+	ROW_SLIDER		// a common slider (param: slider_t), percent in the field
 } rowKind_t;
+
+// 06.12.2026: the common sliders, percent of the stock values
+typedef enum {
+	SLIDER_SPEED,
+	SLIDER_DAMAGE,
+	SLIDER_COUNT
+} slider_t;
+
+#define SPEED_NORMAL	55.0f			// g_speed of 100 % (ui_preferences.c ROBOT_SPEED_NORMAL)
+#define SLIDER_STEP		5
+#define SLIDER_X		( LIST_X + 290 )
+#define SLIDER_W		104
+
+static const char	*sliderNames[SLIDER_COUNT] = { "SPEED, %", "WEAPON DAMAGE, %" };
+static const int	sliderLimits[SLIDER_COUNT][2] = { { 25, 300 }, { 10, 500 } };
 
 // calculator: the time a weapon needs to destroy a structure, and the damage per shot
 // for the norm time; kept in the cvar bal_calc "<structure> <seconds>"
@@ -182,6 +203,51 @@ static qboolean Balance_IsOwn( const balanceRow_t *row ) {
 
 /*
 =================
+Balance_Selectable
+=================
+*/
+static qboolean Balance_Selectable( int kind ) {
+	return kind == ROW_VALUE || kind == ROW_SLIDER;
+}
+
+
+/*
+=================
+Balance_SliderGet / Balance_SliderSet
+
+06.12.2026: a common slider in percent of the stock value (g_speed, g_damageScale)
+=================
+*/
+static int Balance_SliderGet( int slider ) {
+	float	value;
+
+	if ( slider == SLIDER_SPEED ) {
+		value = trap_Cvar_VariableValue( "g_speed" ) / SPEED_NORMAL;
+	} else {
+		value = trap_Cvar_VariableValue( "g_damageScale" ) / ROBOT_DEFAULT_DAMAGE_SCALE;
+	}
+	return (int)( value * 100.0f + 0.5f );
+}
+
+static void Balance_SliderSet( int slider, int percent ) {
+	if ( percent < sliderLimits[slider][0] ) {
+		percent = sliderLimits[slider][0];
+	}
+	if ( percent > sliderLimits[slider][1] ) {
+		percent = sliderLimits[slider][1];
+	}
+	if ( slider == SLIDER_SPEED ) {
+		trap_Cvar_Set( "g_speed", va( "%g", SPEED_NORMAL * percent / 100.0f ) );
+	} else {
+		trap_Cvar_Set( "g_damageScale", va( "%.3f", ROBOT_DEFAULT_DAMAGE_SCALE * percent / 100.0f ) );
+		// the hangar and the times to destroy here: by the same scale (ui_atoms.c)
+		BG_SetTuning( trap_Cvar_VariableValue( "g_unitsPerMetre" ), trap_Cvar_VariableValue( "g_damageScale" ) );
+	}
+}
+
+
+/*
+=================
 Balance_Value
 
 a parameter in table units
@@ -267,6 +333,30 @@ static void Balance_Load( void ) {
 		if ( row->kind == ROW_VALUE ) {
 			Balance_Format( row, Balance_Value( row, qfalse ), row->text, sizeof( row->text ) );
 			Q_strncpyz( row->loaded, row->text, sizeof( row->loaded ) );
+		} else if ( row->kind == ROW_SLIDER ) {
+			Com_sprintf( row->text, sizeof( row->text ), "%i", Balance_SliderGet( row->param ) );
+			Q_strncpyz( row->loaded, row->text, sizeof( row->loaded ) );
+		}
+	}
+	balanceMenu.fresh = qtrue;
+}
+
+
+/*
+=================
+Balance_LoadSliders
+
+the values of the common sliders into their fields (the other fields keep what is typed)
+=================
+*/
+static void Balance_LoadSliders( void ) {
+	int		index;
+
+	for ( index = 0; index < balanceMenu.numRows; index++ ) {
+		balanceRow_t	*row = &balanceMenu.rows[index];
+		if ( row->kind == ROW_SLIDER ) {
+			Com_sprintf( row->text, sizeof( row->text ), "%i", Balance_SliderGet( row->param ) );
+			Q_strncpyz( row->loaded, row->text, sizeof( row->loaded ) );
 		}
 	}
 	balanceMenu.fresh = qtrue;
@@ -325,7 +415,9 @@ static void Balance_InfoText( const balanceRow_t *row, char *buffer, int size ) 
 	const robotWeaponInfo_t	*info = &bg_robotWeapons[row->index];
 	// 30.11.2026: firing without a stop, the reloads of the magazine included
 	float	share = BG_WeaponFireShare( row->index );
-	float	perSecond = (float)info->damage * 1000.0f / ( info->interval > 0 ? info->interval : 1 ) * share;
+	// 06.12.2026: with the common damage slider (g_damageScale against the stock one)
+	float	scale = bg_damageScale / ROBOT_DEFAULT_DAMAGE_SCALE;
+	float	perSecond = (float)info->damage * scale * 1000.0f / ( info->interval > 0 ? info->interval : 1 ) * share;
 	int		robot;
 
 	buffer[0] = 0;
@@ -336,14 +428,14 @@ static void Balance_InfoText( const balanceRow_t *row, char *buffer, int size ) 
 	if ( row->param == 0 ) {
 		Q_strcat( buffer, size, va( "DPS %i   TO %i: %s s   ", (int)( perSecond + 0.5f ), calcTarget, Balance_Tenths( calcTarget / perSecond ) ) );
 		Q_strcat( buffer, size, va( "FOR %i s: DAMAGE %i", calcNorm,
-			(int)( (float)calcTarget * info->interval / ( calcNorm * 1000.0f * share ) + 0.5f ) ) );
+			(int)( (float)calcTarget * info->interval / ( calcNorm * 1000.0f * share * scale ) + 0.5f ) ) );
 		return;
 	}
 	Q_strcat( buffer, size, "WITH SHIELD, ARMOR:" );
 	for ( robot = 0; robot < ROBOT_COUNT; robot++ ) {
 		const robotInfo_t	*target = &bg_robots[robot];
 		// the shield takes whole hits, the armor cuts the hits on the structure
-		float	throughArmor = (float)BG_ArmorHit( info->damage, target->armor ) * 1000.0f / ( info->interval > 0 ? info->interval : 1 ) * share;
+		float	throughArmor = (float)BG_ArmorHit( (int)( info->damage * scale + 0.5f ), target->armor ) * 1000.0f / ( info->interval > 0 ? info->interval : 1 ) * share;
 		float	seconds = target->shield / perSecond + ( throughArmor > 0 ? target->structure / throughArmor : 9999 );
 		Q_strcat( buffer, size, va( "  %s %s", target->title, Balance_Tenths( seconds ) ) );
 	}
@@ -478,6 +570,13 @@ static void Balance_Apply( void ) {
 		balanceRow_t	*row = &balanceMenu.rows[index];
 		int				value;
 
+		if ( row->kind == ROW_SLIDER && strcmp( row->text, row->loaded ) ) {
+			if ( Balance_Parse( row, &value ) ) {
+				Balance_SliderSet( row->param, value );
+				Balance_SetStatus( va( "%s %i", sliderNames[row->param], Balance_SliderGet( row->param ) ) );
+			}
+			continue;
+		}
 		if ( row->kind != ROW_VALUE || !strcmp( row->text, row->loaded ) ) {
 			continue;
 		}
@@ -526,6 +625,8 @@ static void Balance_Reset( void ) {
 	for ( index = 0; index < RWEAPON_COUNT; index++ ) {
 		trap_Cvar_Set( BG_BalanceCvarName( qtrue, index ), "" );
 	}
+	Balance_SliderSet( SLIDER_SPEED, 100 );
+	Balance_SliderSet( SLIDER_DAMAGE, 100 );
 	BG_BalanceUpdate();
 	Balance_Load();
 	Balance_SaveFile();
@@ -549,12 +650,12 @@ static void Balance_Select( int row, int direction ) {
 	}
 	{
 		int		start = row;
-		while ( row >= 0 && row < balanceMenu.numRows && balanceMenu.rows[row].kind != ROW_VALUE ) {
+		while ( row >= 0 && row < balanceMenu.numRows && !Balance_Selectable( balanceMenu.rows[row].kind ) ) {
 			row += direction;
 		}
 		if ( row < 0 || row >= balanceMenu.numRows ) {
 			// nothing that way (the list ends with computed rows): the nearest the other way
-			for ( row = start; row >= 0 && row < balanceMenu.numRows && balanceMenu.rows[row].kind != ROW_VALUE; row -= direction ) {
+			for ( row = start; row >= 0 && row < balanceMenu.numRows && !Balance_Selectable( balanceMenu.rows[row].kind ); row -= direction ) {
 			}
 			if ( row < 0 || row >= balanceMenu.numRows ) {
 				return;
@@ -620,7 +721,7 @@ static void Balance_DrawRow( int index, int y ) {
 	switch ( row->kind ) {
 	case ROW_SECTION:
 		{
-			static const char	*titles[] = { "CALCULATOR", "ROBOTS", "WEAPONS" };
+			static const char	*titles[] = { "CALCULATOR", "ROBOTS", "WEAPONS", "ALL ROBOTS" };
 			int					width = ( strlen( titles[row->param] ) + 1 ) * TINYFONT_WIDTH;
 			Balance_Text( LIST_X, y + 1, titles[row->param], UI_LEFT, balanceAccentColor );
 			UI_FillRect( LIST_X + width, y + 7, LIST_W - width, 1, balanceRuleColor );
@@ -634,6 +735,29 @@ static void Balance_DrawRow( int index, int y ) {
 			}
 			Balance_InfoText( row, text, sizeof( text ) );
 			Balance_Text( LABEL_X, y + 1, text, UI_LEFT, balanceChangedColor );
+		}
+		return;
+	case ROW_SLIDER:
+		{
+			int		percent = Balance_SliderGet( row->param );
+			int		low = sliderLimits[row->param][0], high = sliderLimits[row->param][1];
+			int		knob = SLIDER_X + ( SLIDER_W - 6 ) * ( percent - low ) / ( high - low );
+			int		hundred = SLIDER_X + 3 + ( SLIDER_W - 6 ) * ( 100 - low ) / ( high - low );
+
+			Balance_Text( LABEL_X, y + 1, sliderNames[row->param], UI_LEFT, balanceDimColor );
+			UI_FillRect( FIELD_X, y, FIELD_W, ROW_H - 1, index == balanceMenu.selected ? balanceSelectedColor : balanceFieldColor );
+			if ( index == balanceMenu.selected ) {
+				UI_FillRect( FIELD_X, y + ROW_H - 2, FIELD_W, 1, balanceAccentColor );
+			}
+			color = strcmp( row->text, row->loaded ) ? balancePendingColor : ( percent != 100 ? balanceChangedColor : balanceTextColor );
+			Balance_Text( FIELD_X + 4, y + 1, row->text, UI_LEFT, color );
+			if ( index == balanceMenu.selected && ( uis.realtime / 300 ) % 2 ) {
+				Balance_Text( FIELD_X + 4 + strlen( row->text ) * TINYFONT_WIDTH, y + 1, "_", UI_LEFT, balanceAccentColor );
+			}
+			// the bar: the stock 100 % marked, the knob at the value
+			UI_FillRect( SLIDER_X, y + 6, SLIDER_W, 2, balanceRuleColor );
+			UI_FillRect( hundred, y + 3, 1, 8, balanceDimColor );
+			UI_FillRect( knob, y + 2, 6, ROW_H - 4, percent != 100 ? balanceChangedColor : balanceTextColor );
 		}
 		return;
 	case ROW_OBJECT:
@@ -688,6 +812,35 @@ static void Balance_DrawRow( int index, int y ) {
 
 /*
 =================
+Balance_SliderMouse
+
+the slider of the row at the mouse: qfalse when the mouse is not on its bar
+=================
+*/
+static qboolean Balance_SliderMouse( int index ) {
+	balanceRow_t	*row = &balanceMenu.rows[index];
+	int				y = LIST_Y + ( index - balanceMenu.top ) * ROW_H;
+	int				low, high, percent;
+
+	if ( row->kind != ROW_SLIDER || uis.cursory < y - 4 || uis.cursory >= y + ROW_H + 4 ||
+		uis.cursorx < SLIDER_X - 6 || uis.cursorx > SLIDER_X + SLIDER_W + 6 ) {
+		return qfalse;
+	}
+	low = sliderLimits[row->param][0];
+	high = sliderLimits[row->param][1];
+	percent = low + ( uis.cursorx - SLIDER_X - 3 ) * ( high - low ) / ( SLIDER_W - 6 );
+	percent = ( percent + SLIDER_STEP / 2 ) / SLIDER_STEP * SLIDER_STEP;		// by whole steps
+	if ( percent != Balance_SliderGet( row->param ) ) {
+		Balance_SliderSet( row->param, percent );
+		Balance_LoadSliders();
+		Balance_SetStatus( va( "%s %i", sliderNames[row->param], Balance_SliderGet( row->param ) ) );
+	}
+	return qtrue;
+}
+
+
+/*
+=================
 Balance_Draw
 =================
 */
@@ -705,6 +858,10 @@ static void Balance_Draw( void ) {
 	Balance_Text( OLD_X, HEADER_Y, "OLD (STOCK)", UI_LEFT, balanceDimColor );
 	UI_FillRect( LIST_X, HEADER_Y + 13, LIST_W, 1, balanceRuleColor );
 
+	// a slider follows the mouse while the button is held on it
+	if ( trap_Key_IsDown( K_MOUSE1 ) && balanceMenu.rows[balanceMenu.selected].kind == ROW_SLIDER ) {
+		Balance_SliderMouse( balanceMenu.selected );
+	}
 	for ( index = balanceMenu.top, y = LIST_Y; index < balanceMenu.numRows && index < balanceMenu.top + VISIBLE_ROWS; index++, y += ROW_H ) {
 		Balance_DrawRow( index, y );
 	}
@@ -720,7 +877,7 @@ static void Balance_Draw( void ) {
 
 	UI_FillRect( 0, BOTTOM_Y, SCREEN_WIDTH, SCREEN_HEIGHT - BOTTOM_Y, balanceBarColor );
 	UI_FillRect( 0, BOTTOM_Y, SCREEN_WIDTH, 1, balanceRuleColor );
-	Balance_Text( 10, BOTTOM_Y + 6, "Up/Down, Tab: field   type: new value   Enter: apply   wheel, PgUp/PgDn: scroll", UI_LEFT, balanceDimColor );
+	Balance_Text( 10, BOTTOM_Y + 6, "Up/Down, Tab: field   type: new value   Enter: apply   Left/Right: slider   wheel: scroll", UI_LEFT, balanceDimColor );
 	if ( balanceMenu.status[0] && uis.realtime - balanceMenu.statusTime < 3000 ) {
 		Balance_Text( 630, BOTTOM_Y + 6, balanceMenu.status, UI_RIGHT, balancePendingColor );
 	}
@@ -766,6 +923,18 @@ static sfxHandle_t Balance_Key( int key ) {
 	}
 
 	switch ( key ) {
+	case K_LEFTARROW:
+	case K_KP_LEFTARROW:
+	case K_RIGHTARROW:
+	case K_KP_RIGHTARROW:
+		if ( row->kind == ROW_SLIDER ) {
+			int		step = ( key == K_LEFTARROW || key == K_KP_LEFTARROW ) ? -SLIDER_STEP : SLIDER_STEP;
+			Balance_SliderSet( row->param, ( Balance_SliderGet( row->param ) + step ) / SLIDER_STEP * SLIDER_STEP );
+			Balance_LoadSliders();
+			Balance_SetStatus( va( "%s %i", sliderNames[row->param], Balance_SliderGet( row->param ) ) );
+			return menu_move_sound;
+		}
+		return 0;
 	case K_UPARROW:
 	case K_KP_UPARROW:
 		Balance_Select( balanceMenu.selected - 1, -1 );
@@ -810,8 +979,9 @@ static sfxHandle_t Balance_Key( int key ) {
 	case K_MOUSE1:
 		if ( uis.cursorx >= LIST_X && uis.cursorx < LIST_X + LIST_W && uis.cursory >= LIST_Y && uis.cursory < LIST_Y + VISIBLE_ROWS * ROW_H ) {
 			int		clicked = balanceMenu.top + ( uis.cursory - LIST_Y ) / ROW_H;
-			if ( clicked < balanceMenu.numRows && balanceMenu.rows[clicked].kind == ROW_VALUE ) {
+			if ( clicked < balanceMenu.numRows && Balance_Selectable( balanceMenu.rows[clicked].kind ) ) {
 				Balance_Select( clicked, 1 );
+				Balance_SliderMouse( clicked );
 			}
 			return 0;
 		}
@@ -902,6 +1072,10 @@ void UI_BalanceMenu( void ) {
 	BG_BalanceUpdate();
 	Balance_FindOwn();
 	Balance_CalcLoad();
+	Balance_AddRow( ROW_SECTION, qfalse, 0, 3 );		// 06.12.2026: the common sliders
+	for ( index = 0; index < SLIDER_COUNT; index++ ) {
+		Balance_AddRow( ROW_SLIDER, qfalse, -1, index );
+	}
 	Balance_AddRow( ROW_SECTION, qfalse, 0, 0 );
 	Balance_AddRow( ROW_VALUE, qfalse, -1, 0 );
 	balanceMenu.rows[balanceMenu.numRows - 1].calc = CALC_TARGET;

@@ -1133,6 +1133,12 @@ qboolean UI_ConsoleCommand( int realTime ) {
 		return qtrue;
 	}
 
+	if ( Q_stricmp (cmd, "balance") == 0 ) {			// WALKER 06.12.2026: the BALANCE (TEST) menu from the console
+		UI_BalanceMenu();
+		trap_Key_SetCatcher( KEYCATCH_UI );
+		return qtrue;
+	}
+
 	if ( Q_stricmp (cmd, "postgame") == 0 ) {
 		UI_SPPostgameMenu_f();
 		return qtrue;
