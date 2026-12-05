@@ -599,6 +599,13 @@ void SP_worldspawn( void ) {
 	trap_Cvar_Set( "g_mapModel", s );
 	trap_Cvar_Update( &g_mapModel );
 
+	// WALKER 05.12.2026: the fog at the edge of the map: "<inner> <outer>" (G_FogThink)
+	G_SpawnString( "fogzone", "", &s );
+	level.fogInner = level.fogOuter = 0;
+	if ( s[0] ) {
+		sscanf( s, "%f %f", &level.fogInner, &level.fogOuter );
+	}
+
 	G_SpawnString( "enableDust", "0", &s );
 	trap_Cvar_Set( "g_enableDust", s );
 

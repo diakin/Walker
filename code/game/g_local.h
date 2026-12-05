@@ -289,6 +289,8 @@ struct gclient_s {
 	int			shieldHitTime;		// WALKER: last hit, the shield recovers some time after it
 	int			hitTime[MAX_CLIENTS];	// WALKER 04.12.2026: level.time of the last hit by each client (assists)
 	int			shieldResidual;
+	int			fogResidual;		// WALKER 05.12.2026: the fog at the edge of the map (G_FogThink):
+	int			fogTime;			// damage not applied yet (thousandths) and the time of the last hit
 	int			slotTime[ROBOT_MAX_SLOTS];	// WALKER: msec until each slot may fire again
 	int			damageTo[MAX_CLIENTS];		// WALKER: damage done to the current robot of each player
 
@@ -436,6 +438,8 @@ typedef struct {
 	vec3_t		intermission_angle;
 
 	qboolean	locationLinked;			// target_locations get linked
+	float		fogInner, fogOuter;		// WALKER 05.12.2026: worldspawn "fogzone" - the fog from fogInner
+										// to the wall at fogOuter (half sizes of squares around the centre)
 	gentity_t	*locationHead;			// head of the location list
 	int			bodyQueIndex;			// dead bodies
 	gentity_t	*bodyQue[BODY_QUEUE_SIZE];
@@ -640,6 +644,7 @@ void			G_RobotBalanceChanged( void );
 const char		*G_RobotWeaponList( gclient_t *client );
 int				G_RobotAbsorb( gentity_t *targ, int damage, qboolean shieldCovers );
 void			G_RobotThink( gentity_t *ent, int msec );
+void			G_FogThink( gentity_t *ent, int msec );
 void			G_RobotRewards( void );
 
 // g_weapon.c (WALKER)

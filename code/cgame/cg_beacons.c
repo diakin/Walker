@@ -658,6 +658,10 @@ void CG_DrawHealthBars( void ) {
 			continue;
 		}
 		cent = &cg_entities[state->number];
+		// WALKER 05.12.2026: deep in the fog - hidden, as the robot itself
+		if ( CG_FogDepth( cent->lerpOrigin ) > 0.15f ) {
+			continue;
+		}
 		VectorCopy( cent->lerpOrigin, point );
 		point[2] += HEALTH_BAR_HEIGHT;
 		VectorSubtract( point, cg.refdef.vieworg, delta );
@@ -739,23 +743,81 @@ brighter as he comes closer.
 #define BARRIER_ROWS		5
 
 static float	barrierHalf = -1;
+static float	fogInner, fogOuter;		// WALKER 05.12.2026: worldspawn "fogzone" (game G_FogThink)
 
 static void CG_ParseBarrier( void ) {
 	char	key[MAX_TOKEN_CHARS], value[MAX_TOKEN_CHARS];
 
 	barrierHalf = 0;
-	if ( !trap_GetEntityToken( key, sizeof( key ) ) || key[0] != '{' ) {
-		return;
+	fogInner = fogOuter = 0;
+	// WALKER 05.12.2026: the renderer keeps one read position for the entity text; it goes back
+	// to the start only after the end. Read to the end first, so worldspawn is the next entity
+	while ( trap_GetEntityToken( key, sizeof( key ) ) ) {
 	}
-	while ( trap_GetEntityToken( key, sizeof( key ) ) && key[0] != '}' ) {
-		if ( !trap_GetEntityToken( value, sizeof( value ) ) ) {
-			return;
+	if ( trap_GetEntityToken( key, sizeof( key ) ) && key[0] == '{' ) {
+		while ( trap_GetEntityToken( key, sizeof( key ) ) && key[0] != '}' ) {
+			if ( !trap_GetEntityToken( value, sizeof( value ) ) ) {
+				break;
+			}
+			if ( !Q_stricmp( key, "barrier" ) ) {
+				barrierHalf = atof( value );
+			}
+			if ( !Q_stricmp( key, "fogzone" ) ) {
+				sscanf( value, "%f %f", &fogInner, &fogOuter );
+			}
 		}
-		if ( !Q_stricmp( key, "barrier" ) ) {
-			barrierHalf = atof( value );
-		}
+	}
+	while ( trap_GetEntityToken( key, sizeof( key ) ) ) {	// leave the position at the start
+	}
+	if ( fogOuter > fogInner ) {
+		CG_Printf( "fog zone %g - %g\n", fogInner, fogOuter );
 	}
 }
+
+/*
+=================
+CG_FogDepth and CG_DrawFogWarning
+
+WALKER 05.12.2026: how deep a point is in the fog at the edge of the map (0 - not in it,
+1 - at the wall in its depth). The player in the fog sees a purple veil, thicker the deeper,
+and a blinking warning; the bars and names over robots deep in the fog are not drawn (the
+fog hides them, cg_drawHealthBars).
+=================
+*/
+float CG_FogDepth( const vec3_t point ) {
+	float	depth;
+
+	if ( barrierHalf < 0 ) {
+		CG_ParseBarrier();
+	}
+	if ( fogOuter <= fogInner ) {
+		return 0;
+	}
+	depth = fabs( point[0] ) > fabs( point[1] ) ? fabs( point[0] ) : fabs( point[1] );
+	depth = ( depth - fogInner ) / ( fogOuter - fogInner );
+	return depth < 0 ? 0 : ( depth > 1 ? 1 : depth );
+}
+
+void CG_DrawFogWarning( void ) {
+	float	depth;
+	vec4_t	veil = { 0.45f, 0.12f, 0.75f, 0 };
+	vec4_t	color = { 1.0f, 0.75f, 1.0f, 1 };
+
+	if ( !cg.snap || cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR || ( cg.snap->ps.pm_flags & PMF_FOLLOW )
+		|| cg.snap->ps.stats[STAT_HEALTH] <= 0 ) {
+		return;
+	}
+	depth = CG_FogDepth( cg.snap->ps.origin );
+	if ( depth <= 0 ) {
+		return;
+	}
+	veil[3] = 0.12f + 0.5f * depth;
+	CG_FillRect( 0, 0, 640, 480, veil );
+	color[3] = ( cg.time / 300 ) & 1 ? 1.0f : 0.55f;
+	CG_DrawStringExt( 320 - 15 * 7, 140, "THE FOG KILLS!", color, qtrue, qtrue, 15, 20, 0 );
+	CG_DrawStringExt( 320 - 13 * 6, 166, "GO BACK TO THE FIELD", color, qtrue, qtrue, 13, 16, 0 );
+}
+
 
 void CG_AddBarrier( void ) {
 	int			side, column, row, index;
