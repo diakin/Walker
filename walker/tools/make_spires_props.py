@@ -34,7 +34,10 @@ import make_props as props
 
 GOLD, GOLD_DARK, IVORY, GLOW, CRYSTAL = 'sp_gold', 'sp_gold_dark', 'sp_ivory', 'sp_glow', 'sp_crystal'
 ENAMEL, GEM = 'sp_enamel', 'sp_gem'
-props.TILE.update({GOLD: 192, GOLD_DARK: 128, IVORY: 160, GLOW: 32, CRYSTAL: 64, ENAMEL: 96, GEM: 48})
+# 05.12.2026, третья редакция (ветхость): излом золота — золотистые кристаллы, погасшие кристаллы и овалы
+AMBER, CRYSTAL_DARK, GEM_DARK = 'sp_amber', 'sp_crystal_dark', 'sp_gem_dark'
+props.TILE.update({GOLD: 192, GOLD_DARK: 128, IVORY: 160, GLOW: 32, CRYSTAL: 64, ENAMEL: 96, GEM: 48,
+                   AMBER: 40, CRYSTAL_DARK: 64, GEM_DARK: 48})
 
 HAZE = []                   # (x, y, z, радиус): голубая дымка у кристаллов (рисует игра, cgame)
 GEM_LIGHTS = []             # (x, y, z): свет голубых овалов (лампы карты)
@@ -216,15 +219,21 @@ def frames_along(path, side_hint):
     return tangents, sides, normals
 
 
-def sweep(mesh, material, path, sections, side_hint, cap_start=False, cap_end=False):
-    """сечения sections[i] (N, 2) в осях (W, N) рамки протягиваются вдоль path."""
+def sweep_rings(path, sections, side_hint):
+    """кольца протяжки без сетки (для разрушенных частей)."""
     _, sides, normals = frames_along(path, side_hint)
     rings = []
     for index, center in enumerate(path):
         section = sections[index]
         rings.append(center + section[:, :1] * sides[index] + section[:, 1:2] * normals[index])
-    loft(mesh, material, np.array(rings), True, cap_start, cap_end)
     return np.array(rings)
+
+
+def sweep(mesh, material, path, sections, side_hint, cap_start=False, cap_end=False):
+    """сечения sections[i] (N, 2) в осях (W, N) рамки протягиваются вдоль path."""
+    rings = sweep_rings(path, sections, side_hint)
+    loft(mesh, material, rings, True, cap_start, cap_end)
+    return rings
 
 
 def revolve(mesh, cx, cy, profile, section_of, band_materials, cap_end=False):
@@ -283,36 +292,209 @@ def ellipsoid_cap(mesh, material, center, axes, radii, detail=True, full=False):
     return rings
 
 
-def bipyramid(mesh, material, center, radius, half_height_top, half_height_bottom, sides=6, turn=0.0):
-    """кристалл: две пирамиды основаниями друг к другу, грани плоские."""
-    cx, cy, cz = center
-    ring = [(cx + radius * math.cos(turn + 2 * math.pi * index / sides), cy + radius * math.sin(turn + 2 * math.pi * index / sides), cz)
-            for index in range(sides)]
-    top = (cx, cy, cz + half_height_top)
-    bottom = (cx, cy, cz - half_height_bottom)
+def orthonormal(axis):
+    """две единичные оси, перпендикулярные axis и друг другу."""
+    axis = np.asarray(axis, dtype=float)
+    axis = axis / np.linalg.norm(axis)
+    helper = np.array([0.0, 0.0, 1.0]) if abs(axis[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+    first = np.cross(axis, helper)
+    first /= np.linalg.norm(first)
+    return first, np.cross(axis, first)
+
+
+def rotation_between(source, target):
+    """матрица поворота, переводящая направление source в target."""
+    source = np.asarray(source, dtype=float) / np.linalg.norm(source)
+    target = np.asarray(target, dtype=float) / np.linalg.norm(target)
+    cross = np.cross(source, target)
+    cosine = float(source @ target)
+    if np.linalg.norm(cross) < 1e-8:
+        if cosine > 0:
+            return np.eye(3)
+        first, _ = orthonormal(source)
+        return 2 * np.outer(first, first) - np.eye(3)
+    skew = np.array([[0, -cross[2], cross[1]], [cross[2], 0, -cross[0]], [-cross[1], cross[0], 0]])
+    return np.eye(3) + skew + skew @ skew / (1 + cosine)
+
+
+def rotation_about(axis, angle):
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    skew = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    return np.eye(3) + math.sin(angle) * skew + (1 - math.cos(angle)) * skew @ skew
+
+
+def flat_add(mesh, material, triangles, outward):
+    """треугольники с нормалью грани (гранёный вид); обход разворачивается наружу по outward
+    (один вектор или по вектору на треугольник)."""
+    triangles = np.asarray(triangles, dtype=float).copy()
+    if not len(triangles):
+        return
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    outward = np.broadcast_to(np.asarray(outward, dtype=float), normals.shape)
+    flip = np.einsum('ij,ij->i', normals, outward) < 0
+    triangles[flip] = triangles[flip][:, [0, 2, 1]]
+    normals[flip] *= -1
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True) + 1e-9
+    mesh.add(material, triangles.reshape(-1, 3), np.repeat(normals, 3, axis=0), np.arange(len(triangles) * 3).reshape(-1, 3))
+
+
+def bipyramid_axis(mesh, material, center, axis, radius, half_height_top, half_height_bottom, sides=6, turn=0.0):
+    """кристалл вдоль оси axis: две пирамиды основаниями друг к другу, грани плоские."""
+    center = np.asarray(center, dtype=float)
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    first, second = orthonormal(axis)
+    angles = turn + 2 * np.pi * np.arange(sides) / sides
+    ring = center + radius * (np.cos(angles)[:, None] * first + np.sin(angles)[:, None] * second)
+    top, bottom = center + axis * half_height_top, center - axis * half_height_bottom
+    triangles, outward = [], []
     for index in range(sides):
-        first, second = np.array(ring[index]), np.array(ring[(index + 1) % sides])
-        for apex, order in ((np.array(top), (0, 1, 2)), (np.array(bottom), (0, 2, 1))):
-            points = [first, second, apex]
-            points = [points[order[0]], points[order[1]], points[order[2]]]
-            normal = np.cross(points[1] - points[0], points[2] - points[0])
-            normal /= np.linalg.norm(normal)
-            mesh.add(material, np.array(points), np.repeat(normal[None], 3, axis=0), [(0, 1, 2)])
-    props.caster(ring + [top, bottom])
+        following = (index + 1) % sides
+        for apex in (top, bottom):
+            triangles.append([ring[index], ring[following], apex])
+            outward.append((ring[index] + ring[following]) / 2 - center)
+    flat_add(mesh, material, triangles, np.array(outward))
+    points = np.vstack([ring, top[None], bottom[None]])
+    props.caster(points)
+    return points
 
 
-def crystal_with_haze(mesh, center, radius, top, bottom, sides, turn, haze_scale=2.6):
-    bipyramid(mesh, CRYSTAL, center, radius, top, bottom, sides, turn)
-    if not props._caster_pause[0]:          # только у ближней детализации
+def bipyramid(mesh, material, center, radius, half_height_top, half_height_bottom, sides=6, turn=0.0):
+    """кристалл: две пирамиды основаниями друг к другу (вертикально), грани плоские."""
+    return bipyramid_axis(mesh, material, center, (0, 0, 1), radius, half_height_top, half_height_bottom, sides, turn)
+
+
+def crystal_with_haze(mesh, center, radius, top, bottom, sides, turn, haze_scale=2.6, state='glow'):
+    """парящий кристалл: 'glow' — светится, с голубой дымкой (их на карте пять); 'dark' — погас."""
+    bipyramid(mesh, CRYSTAL if state == 'glow' else CRYSTAL_DARK, center, radius, top, bottom, sides, turn)
+    if state == 'glow' and not props._caster_pause[0]:          # только у ближней детализации
         HAZE.append((center[0], center[1], center[2], (top + bottom) / 2 * haze_scale))
 
 
-def gem(mesh, center, along, across, out, length, width, detail=True):
-    """голубой овал в золотой оправе: выпуклая линза по out."""
+def gem(mesh, center, along, across, out, length, width, detail=True, dark=False):
+    """голубой овал в золотой оправе: выпуклая линза по out; dark — погасший."""
     ellipsoid_cap(mesh, GOLD_DARK, center - out * 0.5, (along, across, out), (length * 1.28, width * 1.32, 3.2), detail)
-    ellipsoid_cap(mesh, GEM, center + out * 0.4, (along, across, out), (length, width, 4.6), detail)
-    if not props._caster_pause[0]:
+    ellipsoid_cap(mesh, GEM_DARK if dark else GEM, center + out * 0.4, (along, across, out), (length, width, 4.6), detail)
+    if not dark and not props._caster_pause[0]:
         GEM_LIGHTS.append(tuple(center + out * 14))
+
+
+# ================================================================ разрушения (третья редакция)
+
+def crystal_column(mesh, material, base, axis, radius, length, tip, sides=6, turn=0.0):
+    """кристалл-столбик излома: шестигранная призма с острым концом; основание утоплено."""
+    base = np.asarray(base, dtype=float)
+    axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+    first, second = orthonormal(axis)
+    angles = turn + 2 * np.pi * np.arange(sides) / sides
+    around = np.cos(angles)[:, None] * first + np.sin(angles)[:, None] * second
+    low = base - axis * radius * 0.8 + radius * around
+    high = base + axis * length + radius * around
+    apex = base + axis * (length + tip)
+    triangles, outward = [], []
+    for index in range(sides):
+        following = (index + 1) % sides
+        side_out = (around[index] + around[following]) / 2
+        triangles += [[low[index], low[following], high[following]], [low[index], high[following], high[index]]]
+        outward += [side_out, side_out]
+        triangles.append([high[index], high[following], apex])
+        outward.append(side_out + axis * 0.6)
+    flat_add(mesh, material, triangles, np.array(outward))
+    return np.vstack([low, high, apex[None]])
+
+
+def break_ring(ring, direction, size, local):
+    """рваный край излома: точки кольца сдвинуты вдоль direction (сглажено по соседям)."""
+    jitter = local.uniform(-0.22, 0.34, len(ring)) * size
+    jitter = (np.roll(jitter, 1) + 2 * jitter + np.roll(jitter, -1)) / 4
+    return ring + np.outer(jitter, direction)
+
+
+def fracture(mesh, ring, direction, local, detail=True, shards=True):
+    """излом: гранёная поверхность скола (кристаллическая) и щётка одинаковых кристаллов-
+    столбиков, растущих из неё (как на образце: золотистые призмы)."""
+    ring = np.asarray(ring, dtype=float)
+    direction = np.asarray(direction, dtype=float) / np.linalg.norm(direction)
+    center = ring.mean(axis=0)
+    size = float(np.linalg.norm(ring - center, axis=1).mean())
+    count = len(ring)
+    middle = center + (ring - center) * 0.55 + np.outer(local.uniform(-0.08, 0.22, count) * size, direction)
+    core = center + direction * size * local.uniform(0.0, 0.12)
+    triangles = []
+    for index in range(count):
+        following = (index + 1) % count
+        triangles += [[ring[index], ring[following], middle[following]], [ring[index], middle[following], middle[index]],
+                      [middle[index], middle[following], core]]
+    flat_add(mesh, AMBER, triangles, direction)
+    if not shards:
+        return
+    unit = float(np.clip(size * 0.2, 3.0, 11.0))
+    number = int(np.clip(size / 5.5, 4, 14)) if detail else 2
+    for _ in range(number):
+        index = int(local.integers(count))
+        start = center + (ring[index] - center) * math.sqrt(local.random()) * 0.78 + direction * size * 0.04
+        axis = direction + local.normal(0, 0.32, 3)
+        crystal_column(mesh, AMBER, start, axis, unit * local.uniform(0.85, 1.1), unit * local.uniform(1.8, 2.7),
+                       unit * local.uniform(1.0, 1.4), 6, local.uniform(0, math.pi))
+
+
+def rubble(mesh, center, spread, count, ground_z, local, materials=(GOLD_DARK, GOLD)):
+    """обломки у разрушенного: куски (искажённые блоки) и лежащие кристаллы излома."""
+    pieces = []
+    for _ in range(count):
+        angle, distance = local.uniform(0, 2 * math.pi), spread * math.sqrt(local.random())
+        x, y = center[0] + math.cos(angle) * distance, center[1] + math.sin(angle) * distance
+        if local.random() < 0.55:
+            size = local.uniform(6, 15)
+            props.chunk(mesh, materials[int(local.integers(len(materials)))], (x, y, ground_z + size * 0.25), size, int(local.integers(1 << 30)))
+            pieces.append((x, y, size))
+        else:
+            unit = local.uniform(2.6, 4.0)
+            axis = np.array([math.cos(angle * 3), math.sin(angle * 3), local.uniform(-0.2, 0.5)])
+            crystal_column(mesh, AMBER, (x, y, ground_z + unit * 0.4), axis, unit, unit * local.uniform(1.6, 2.6), unit * 1.2, 6,
+                           local.uniform(0, math.pi))
+    return pieces
+
+
+def lay_down(rings, pivot, source_axis, target_axis, target_point, roll=0.0):
+    """жёстко перенести кусок (кольца): ось source_axis -> target_axis, pivot -> target_point,
+    затем повернуть на roll вокруг новой оси (порядок обхода колец сохраняется)."""
+    rotation = rotation_about(target_axis, roll) @ rotation_between(source_axis, target_axis)
+    return (np.asarray(rings, dtype=float) - pivot) @ rotation.T + np.asarray(target_point, dtype=float)
+
+
+def fallen_crystal(mesh, x, y, ground_z, radius, top, bottom, angle, local, sides=6):
+    """погасший кристалл, упавший на землю: лежит наклонно, наполовину ушёл в плитку; рядом осколки."""
+    tilt = local.uniform(-0.35, 0.12)
+    axis = np.array([math.cos(angle) * math.cos(tilt), math.sin(angle) * math.cos(tilt), math.sin(tilt)])
+    points = bipyramid_axis(mesh, CRYSTAL_DARK, (x, y, ground_z + radius * 0.55), axis, radius, top, bottom, sides, local.uniform(0, 1))
+    for _ in range(3):
+        offset_angle = angle + local.uniform(-1.4, 1.4)
+        distance = (top + bottom) * local.uniform(0.45, 0.8)
+        unit = radius * local.uniform(0.16, 0.24)
+        crystal_column(mesh, CRYSTAL_DARK, (x + math.cos(offset_angle) * distance, y + math.sin(offset_angle) * distance, ground_z + unit * 0.3),
+                       (math.cos(offset_angle * 2), math.sin(offset_angle * 2), local.uniform(-0.1, 0.4)), unit, unit * 2.4, unit * 1.3, 6)
+    return points
+
+
+def round_end_rings(path, sections, side_hint, radius, steps):
+    """скруглённые концы протяжки: за каждым концом ещё несколько колец, толщина (ось N сечения)
+    сходит по четверти окружности — торец полукруглый в плане, без острых рёбер."""
+    path = np.asarray(path, dtype=float)
+    tangents, _, _ = frames_along(path, side_hint)
+    start_points, start_sections, end_points, end_sections = [], [], [], []
+    for step in range(steps, 0, -1):
+        theta = math.pi / 2 * step / steps
+        scale = max(math.cos(theta), 0.06)
+        start_points.append(path[0] - tangents[0] * radius * math.sin(theta))
+        start_sections.append(sections[0] * np.array([1.0, scale]))
+    for step in range(1, steps + 1):
+        theta = math.pi / 2 * step / steps
+        scale = max(math.cos(theta), 0.06)
+        end_points.append(path[-1] + tangents[-1] * radius * math.sin(theta))
+        end_sections.append(sections[-1] * np.array([1.0, scale]))
+    new_path = np.vstack([np.array(start_points), path, np.array(end_points)])
+    new_sections = list(start_sections) + list(sections) + list(end_sections)
+    return new_path, new_sections
 
 
 def smooth(value):
@@ -366,10 +548,20 @@ def nexus_core_profile(radius, height, style, base_z):
     return points, kinds
 
 
-def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail=True):
-    """массивное здание; возвращает (сетка, (точки столкновений по частям, высота верха ядра))."""
+def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail=True, damage=None):
+    """массивное здание; возвращает (сетка, (точки столкновений по частям, высота верха ядра,
+    оболочки упавших обломков)). damage: {'claw': номер сломанной лапы}."""
     style = NEXUS_STYLES[style_index]
     mesh = props.Mesh()
+    damage = damage or {}
+    local = np.random.default_rng(int(abs(x) * 7 + abs(y) * 13 + claws))
+    # решения — до геометрии и отдельным генератором: у ближней и дальней детализации одинаковы
+    choice = np.random.default_rng(int(abs(x) * 3 + abs(y) * 5 + claws))
+    panel_dark = choice.random(claws) < 0.4
+    claw_dark = choice.random(claws) < 0.3
+    fall_yaw = choice.choice([-1, 1]) * choice.uniform(0.35, 0.6)
+    fall_roll = choice.uniform(0, 2 * math.pi)
+    fallen_hulls = []
     turn = math.radians(turn_degrees)
     per_corner = 6 if detail else 2
     fillet = max(3.0, radius * 0.02)
@@ -380,7 +572,7 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
     # ---- цоколь: тёмное золото по бокам, светлый камень сверху
     core_base = style['tiers'][0][1] * radius
     plinth_profile = round_profile([(radius * 1.04, base_z - 6), (radius * 1.04, base_z + PLINTH - 6), (radius * 1.0, base_z + PLINTH),
-                                    (core_base * 1.02, base_z + PLINTH)], fillet * 1.6, 3 if detail else 1)
+                                    (core_base * 1.02, base_z + PLINTH)], max(fillet * 1.6, radius * 0.05), 4 if detail else 1)
     # верх цоколя — несколько колец: свет считается по вершинам, и тень ядра не тянется на весь верх
     last_r, last_z = plinth_profile[-2]
     inner_r, inner_z = plinth_profile[-1]
@@ -449,7 +641,7 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
         positions = np.vstack([front.mean(axis=0)[None], front])
         faces = [(0, 1 + index, 1 + (index + 1) % len(front)) for index in range(len(front))]
         mesh.add(ENAMEL, positions, np.repeat(out[None], len(positions), axis=0), faces)
-        gem(mesh, center + out * 3.6, up, side, out, panel_height * 0.26, panel_width * 0.13, detail)
+        gem(mesh, center + out * 3.6, up, side, out, panel_height * 0.26, panel_width * 0.13, detail, dark=bool(panel_dark[face]))
 
     # ---- лапы
     claw_count = 28 if detail else 9
@@ -470,22 +662,50 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
             width = claw_width(radius, level)
             depth = claw_depth(radius, level)
             sections.append(lens_section(16 if detail else 6, width, depth, 0.05 if detail else 0, 2))
-        rings = sweep(mesh, GOLD, path, sections, side, False, True)
+        rings = sweep_rings(path, sections, side)
         _, sides, normals = frames_along(path, side)
         sign = np.sign(np.einsum('ij,j->i', normals, radial))
         sign[sign == 0] = 1
         normals = normals * sign[:, None]
-        for low, high in ((0, claw_count // 3 + 1), (claw_count // 3, 2 * claw_count // 3 + 1), (2 * claw_count // 3, claw_count)):
-            props.caster(rings[low:high].reshape(-1, 3))
+        broken = damage.get('claw') == claw
+        if broken:
+            # лапа обломана на 45 % длины: излом с кристаллами, верхний кусок лежит у цоколя
+            cut = int(claw_count * 0.45)
+            tangent = path[cut] - path[cut - 1]
+            tangent /= np.linalg.norm(tangent)
+            size = float(np.linalg.norm(rings[cut] - rings[cut].mean(axis=0), axis=1).mean())
+            standing = rings[:cut + 1].copy()
+            standing[-1] = break_ring(standing[-1], tangent, size, local)
+            loft(mesh, GOLD, standing, True)
+            fracture(mesh, standing[-1], tangent, local, detail)
+            piece = rings[cut:].copy()
+            piece[0] = break_ring(piece[0], -tangent, size, local)
+            yaw = fall_yaw
+            target_axis = np.array([math.cos(angle + yaw), math.sin(angle + yaw), -0.12])
+            target_point = np.array([x, y, base_z]) + radial * radius * 1.28 + np.array([0, 0, size * 0.62])
+            source_axis = piece[-1].mean(axis=0) - piece[0].mean(axis=0)
+            piece = lay_down(piece, piece[0].mean(axis=0), source_axis, target_axis, target_point, fall_roll)
+            loft(mesh, GOLD, piece, True, False, True)
+            piece_axis = piece[1].mean(axis=0) - piece[0].mean(axis=0)
+            fracture(mesh, piece[0], -piece_axis / np.linalg.norm(piece_axis), local, detail)
+            rubble(mesh, target_point - radial * size * 1.5, size * 2.2, 7 if detail else 2, base_z, np.random.default_rng(claw * 31 + 7))
+            props.caster(standing.reshape(-1, 3))
+            props.caster(piece.reshape(-1, 3))
+            fallen_hulls.append(piece.reshape(-1, 3))
+        else:
+            loft(mesh, GOLD, rings, True, False, True)
+            for low, high in ((0, claw_count // 3 + 1), (claw_count // 3, 2 * claw_count // 3 + 1), (2 * claw_count // 3, claw_count)):
+                props.caster(rings[low:high].reshape(-1, 3))
         # голубой овал на внешней стороне у основания
         index = int(claw_count * 0.17)
         depth = claw_depth(radius, levels[index])
         width = claw_width(radius, levels[index])
         tangent = path[min(index + 1, claw_count - 1)] - path[max(index - 1, 0)]
         tangent /= np.linalg.norm(tangent)
-        gem(mesh, path[index] + normals[index] * depth * 0.47, tangent, sides[index], normals[index], width * 0.5, width * 0.2, detail)
-        # светящаяся полоса по наружному ребру
-        if detail:
+        gem(mesh, path[index] + normals[index] * depth * 0.47, tangent, sides[index], normals[index], width * 0.5, width * 0.2, detail,
+            dark=broken or bool(claw_dark[claw]))
+        # светящаяся полоса по наружному ребру (у сломанной лапы погасла)
+        if detail and not broken:
             strip = []
             for step in range(int(claw_count * 0.3), int(claw_count * 0.8)):
                 depth = claw_depth(radius, levels[step])
@@ -514,18 +734,21 @@ def nexus(x, y, base_z, radius, height, claws, turn_degrees, style_index, detail
     for shard in range(3):
         angle = turn + 0.5 + 2 * math.pi * shard / 3
         shard_center = (x + math.cos(angle) * radius * 0.30, y + math.sin(angle) * radius * 0.30, crystal_z - radius * 0.16)
-        bipyramid(mesh, CRYSTAL, shard_center, radius * 0.035, radius * 0.10, radius * 0.07, 5 if detail else 3, angle)
+        bipyramid(mesh, CRYSTAL_DARK, shard_center, radius * 0.035, radius * 0.10, radius * 0.07, 5 if detail else 3, angle)
 
-    # столкновения: цоколь с низом ядра, лапы
+    # столкновения: цоколь с низом ядра, лапы; упавшие обломки — отдельные оболочки
     collision = [plinth_rings.reshape(-1, 3)]
-    return mesh, (collision, top_z)
+    return mesh, (collision, top_z, fallen_hulls)
 
 
 # ================================================================ шпиль
 
-def spire(x, y, base_z, height, radius, variant, detail=True):
-    """шпиль; возвращает (сетка, точки для столкновений нижней части)."""
+def spire(x, y, base_z, height, radius, variant, detail=True, damage=None):
+    """шпиль; возвращает (сетка, (точки для столкновений нижней части, оболочки упавших обломков)).
+    damage: {'break': доля высоты излома, 'fall': азимут падения верхушки, градусы}."""
     mesh = props.Mesh()
+    damage = damage or {}
+    local = np.random.default_rng(int(abs(x) * 11 + abs(y) * 3 + height))
     rings_count = max(8, int(height / (14 if detail else 48)))
     points_count = 28 if detail else 10
     heights = np.linspace(0, 1, rings_count)
@@ -555,16 +778,45 @@ def spire(x, y, base_z, height, radius, variant, detail=True):
         rings.append(np.column_stack([cx + section[:, 0], cy + section[:, 1], np.full(points_count, base_z + height * level)]))
     rings = np.array(rings)
     rings[-1, :, :2] = rings[-1, :, :2].mean(axis=0)            # острие
-    loft(mesh, GOLD, rings, True, False, False)
+    fallen_hulls = []
+    broken = 'break' in damage
+    cut = max(3, int(rings_count * damage['break'])) if broken else rings_count - 1
+    if broken:
+        # излом с кристаллами; верхушка лежит рядом, сколом к шпилю
+        direction = rings[cut].mean(axis=0) - rings[cut - 1].mean(axis=0)
+        direction /= np.linalg.norm(direction)
+        size = float(np.linalg.norm(rings[cut] - rings[cut].mean(axis=0), axis=1).mean())
+        standing = rings[:cut + 1].copy()
+        standing[-1] = break_ring(standing[-1], direction, size, local)
+        loft(mesh, GOLD, standing, True)
+        fracture(mesh, standing[-1], direction, local, detail)
+        piece = rings[cut:].copy()
+        piece[0] = break_ring(piece[0], -direction, size, local)
+        fall = math.radians(damage['fall'])
+        out = np.array([math.cos(fall), math.sin(fall), 0.0])
+        target_point = np.array([x, y, base_z]) + out * radius * 1.9 + np.array([0, 0, size * 0.6])
+        piece = lay_down(piece, piece[0].mean(axis=0), piece[-1].mean(axis=0) - piece[0].mean(axis=0),
+                         np.array([out[0], out[1], -0.07]), target_point, 0.7)
+        loft(mesh, GOLD, piece, True)
+        piece_axis = piece[1].mean(axis=0) - piece[0].mean(axis=0)
+        fracture(mesh, piece[0], -piece_axis / np.linalg.norm(piece_axis), local, detail)
+        rubble(mesh, np.array([x, y]) + out[:2] * radius * 1.2, radius * 1.6, 9 if detail else 3, base_z,
+               np.random.default_rng(int(abs(x) + abs(y))))
+        half = len(piece) // 2
+        props.caster(piece[:half + 1].reshape(-1, 3))
+        props.caster(piece[half:].reshape(-1, 3))
+        fallen_hulls += [piece[:half + 1].reshape(-1, 3), piece[half:].reshape(-1, 3)]
+    else:
+        loft(mesh, GOLD, rings, True, False, False)
     # цоколь тёмного золота: скруглённый край
-    base_profile = round_profile([(1.22, base_z - 6), (1.22, base_z + 8), (1.08, base_z + 14), (0.98, base_z + 15)], 3.0, 3 if detail else 1)
+    base_profile = round_profile([(1.22, base_z - 6), (1.22, base_z + 8), (1.08, base_z + 14), (0.98, base_z + 15)], 4.0, 3 if detail else 1)
     base_rings = []
     for scale, z in base_profile:
         section = lens_section(points_count, 2 * radius * scale * flare[0], 2 * radius * scale * width_ratio * flare[0], 0, 6, turn)
         base_rings.append(np.column_stack([x + section[:, 0], y + section[:, 1], np.full(points_count, z)]))
     loft(mesh, GOLD_DARK, np.array(base_rings), True, False, True)
-    # светящиеся полосы по двум узким сторонам линзы
-    if detail:
+    # светящиеся полосы по двум узким сторонам линзы (у сломанных погасли)
+    if detail and not broken:
         for side in (0.5 * math.pi, 1.5 * math.pi):
             strip = []
             for index in range(int(rings_count * 0.1), int(rings_count * 0.72)):
@@ -587,28 +839,37 @@ def spire(x, y, base_z, height, radius, variant, detail=True):
             across = np.array([-out[1], out[0], 0.0])
             base_center = np.array([x, y, base_z])
             top_level = 0.5 if variant != 1 else 0.38
-            top_index = int(rings_count * top_level)
+            top_index = min(int(rings_count * top_level), cut - 2)
             top_size = radius * profile[top_index] * flare[top_index]
             start = base_center + out * radius * 1.05 + np.array([0, 0, 6])
-            control = base_center + out * radius * (2.3 if variant != 1 else 1.9) + np.array([0, 0, height * 0.22])
+            control = base_center + out * radius * (2.3 if variant != 1 else 1.9) + np.array([0, 0, height * heights[top_index] * 0.45])
             end = rings[top_index].mean(axis=0) + out * top_size * 0.85
             blade_path = np.array([start * (1 - t) ** 2 + 2 * control * t * (1 - t) + end * t * t
                                    for t in np.linspace(0, 1, 16 if detail else 5)])
             levels = np.linspace(0, 1, len(blade_path))
             sections = [lens_section(10 if detail else 4, 8 - 3.5 * level, 32 - 23 * level, 0, 4) for level in levels]
+            blade_path, sections = round_end_rings(blade_path, sections, across, 4.0, 3 if detail else 1)
             sweep(mesh, GOLD_DARK, blade_path, sections, across, True, True)
             props.caster(blade_path)
-    # парящий кристалл у вздутых шпилей и клинков
+    # кристалл у вздутых шпилей и клинков: погас; у сломанных упал
     if variant in (0, 2):
-        top_z = base_z + height * 0.82
-        center = rings[int(rings_count * 0.82)].mean(axis=0)
-        crystal_with_haze(mesh, (center[0], center[1], top_z + height * 0.16 + 24), radius * 0.42, radius * 0.9, radius * 0.6,
-                          6 if detail else 4, turn)
-    props.caster(rings[: rings_count // 2].reshape(-1, 3))
-    props.caster(rings[rings_count // 2:].reshape(-1, 3))
+        if broken:
+            fall = math.radians(damage['fall'])
+            reach = radius * 1.9 + height * (1 - damage['break']) * 1.15
+            fallen_hulls.append(fallen_crystal(mesh, x + math.cos(fall + 0.25) * reach, y + math.sin(fall + 0.25) * reach, base_z,
+                                               radius * 0.42, radius * 0.9, radius * 0.6, fall + 1.2, np.random.default_rng(int(abs(x)))))
+        else:
+            top_z = base_z + height * 0.82
+            center = rings[int(rings_count * 0.82)].mean(axis=0)
+            crystal_with_haze(mesh, (center[0], center[1], top_z + height * 0.16 + 24), radius * 0.42, radius * 0.9, radius * 0.6,
+                              6 if detail else 4, turn, state='dark')
+    standing_rings = rings[:cut + 1]
+    half = len(standing_rings) // 2
+    props.caster(standing_rings[:half + 1].reshape(-1, 3))
+    props.caster(standing_rings[half:].reshape(-1, 3))
     props.caster(np.array(base_rings).reshape(-1, 3))
-    collision = rings[heights * height < 170].reshape(-1, 3)
-    return mesh, collision
+    collision = standing_rings[heights[:cut + 1] * height < 170].reshape(-1, 3)
+    return mesh, (collision, fallen_hulls)
 
 
 # ================================================================ арка
@@ -623,9 +884,21 @@ def arch_path(start, end, base_z, height, count):
     return np.column_stack([horizontal, base_z + lift])
 
 
-def arch(start, end, base_z, height, detail=True):
-    """арка между ногами start и end; возвращает (сетка, списки точек столкновений)."""
+def arch_fallen_place(start, end, side):
+    """где лежит обрушенная середина арки: (центр на земле, направление вдоль куска)."""
+    start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
+    chord = end - start
+    across = np.array([-chord[1], chord[0]]) / np.linalg.norm(chord)
+    return (start + end) / 2 + across * side * 48, chord / np.linalg.norm(chord)
+
+
+def arch(start, end, base_z, height, detail=True, damage=None, crystal='none'):
+    """арка между ногами start и end; возвращает (сетка, списки точек столкновений).
+    damage: {'break': (t1, t2), 'side': ±1} — середина между долями t1 и t2 обрушилась и лежит
+    сбоку; crystal: 'dark' — погасший кристалл над вершиной, 'none' — без кристалла."""
     mesh = props.Mesh()
+    damage = damage or {}
+    local = np.random.default_rng(int(abs(start[0]) * 5 + abs(start[1]) * 7 + height))
     count = 52 if detail else 16
     points_count = 16 if detail else 6
     path = arch_path(start, end, base_z, height, count)
@@ -634,42 +907,89 @@ def arch(start, end, base_z, height, detail=True):
     parameter = np.linspace(0, 1, count)
     middle = 1 - np.abs(2 * parameter - 1)
     sections = [lens_section(points_count, 38 - 17 * level, 31 - 14 * level, 0.05 if detail else 0, 4) for level in middle]
-    rings = sweep(mesh, GOLD, path, sections, across)
-    _, sides, normals = frames_along(path, across)
-    center = np.array([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, base_z])
-    outward = path - center
-    sign = np.sign(np.einsum('ij,ij->i', outward, normals))
-    sign[sign == 0] = 1
-    if detail:
-        rib_path = path + normals * (sign * (17 - 7 * middle))[:, None]
-        rib_sections = [lens_section(8, 12 - 4 * level, 9, 0, 4) for level in middle]
-        sweep(mesh, GOLD_DARK, rib_path, rib_sections, across)
-        inner = []
-        for index in range(int(count * 0.15), int(count * 0.85)):
-            surface = path[index] - normals[index] * sign[index] * (15.5 - 7 * middle[index]) * 1.02
-            inner.append([surface - across * 3, surface + across * 3])
-        loft(mesh, GLOW, np.array(inner), closed=False)
+    rings = sweep_rings(path, sections, across)
+    tangents, sides, normals = frames_along(path, across)
+    collisions = []
+    broken = 'break' in damage
+    if broken:
+        first_cut, second_cut = (int(count * share) for share in damage['break'])
+        sizes = [float(np.linalg.norm(rings[index] - rings[index].mean(axis=0), axis=1).mean()) for index in (first_cut, second_cut)]
+        standing = rings[:first_cut + 1].copy()
+        standing[-1] = break_ring(standing[-1], tangents[first_cut], sizes[0], local)
+        loft(mesh, GOLD, standing, True)
+        fracture(mesh, standing[-1], tangents[first_cut], local, detail)
+        stump = rings[second_cut:].copy()
+        stump[0] = break_ring(stump[0], -tangents[second_cut], sizes[1], local)
+        loft(mesh, GOLD, stump, True)
+        fracture(mesh, stump[0], -tangents[second_cut], local, detail)
+        # обрушенная середина: лежит на боку рядом с аркой
+        piece = rings[first_cut:second_cut + 1].copy()
+        piece[0] = break_ring(piece[0], -tangents[first_cut], sizes[0], local)
+        piece[-1] = break_ring(piece[-1], tangents[second_cut], sizes[1], local)
+        centers = piece.mean(axis=1)
+        chord = centers[-1] - centers[0]
+        axis_one = chord / np.linalg.norm(chord)
+        bulge = centers[len(centers) // 2] - (centers[0] + centers[-1]) / 2
+        axis_three = bulge - axis_one * (bulge @ axis_one)
+        axis_three /= np.linalg.norm(axis_three)
+        axis_two = np.cross(axis_three, axis_one)
+        place, lying = arch_fallen_place(start, end, damage.get('side', 1))
+        yaw = 0.25 * damage.get('side', 1)
+        target_one = np.array([lying[0] * math.cos(yaw) - lying[1] * math.sin(yaw), lying[0] * math.sin(yaw) + lying[1] * math.cos(yaw), 0.0])
+        target_three = np.array([-target_one[1], target_one[0], 0.0]) * damage.get('side', 1)
+        target_two = np.cross(target_three, target_one)
+        rotation = np.column_stack([target_one, target_two, target_three]) @ np.column_stack([axis_one, axis_two, axis_three]).T
+        pivot = (centers[0] + centers[-1]) / 2
+        piece = (piece - pivot) @ rotation.T
+        piece += np.array([place[0], place[1], base_z - 3 - piece[..., 2].min()])
+        loft(mesh, GOLD, piece, True)
+        for end_index, neighbour in ((0, 1), (-1, -2)):
+            outward = piece[end_index].mean(axis=0) - piece[neighbour].mean(axis=0)
+            fracture(mesh, piece[end_index], outward / np.linalg.norm(outward), local, detail)
+        rubble(mesh, place, 70, 10 if detail else 3, base_z, np.random.default_rng(int(abs(place[0]) + abs(place[1]))))
+        for part in (standing, stump, piece):
+            for first in range(0, len(part) - 1, 6):
+                chunk_points = part[first:first + 7].reshape(-1, 3)
+                props.caster(chunk_points)
+                collisions.append(chunk_points)
+    else:
+        loft(mesh, GOLD, rings, True)
+        if detail:
+            center = np.array([(start[0] + end[0]) / 2, (start[1] + end[1]) / 2, base_z])
+            outward = path - center
+            sign = np.sign(np.einsum('ij,ij->i', outward, normals))
+            sign[sign == 0] = 1
+            rib_path = path + normals * (sign * (17 - 7 * middle))[:, None]
+            rib_sections = [lens_section(8, 12 - 4 * level, 9, 0, 4) for level in middle]
+            sweep(mesh, GOLD_DARK, rib_path, rib_sections, across)
+            inner = []
+            for index in range(int(count * 0.15), int(count * 0.85)):
+                surface = path[index] - normals[index] * sign[index] * (15.5 - 7 * middle[index]) * 1.02
+                inner.append([surface - across * 3, surface + across * 3])
+            loft(mesh, GLOW, np.array(inner), closed=False)
+        for first in range(0, count - 1, 6):
+            piece = rings[first:first + 7].reshape(-1, 3)
+            props.caster(piece)
+            collisions.append(piece)
+        if crystal == 'dark':
+            apex = path[count // 2]
+            crystal_with_haze(mesh, (apex[0], apex[1], apex[2] + 34), 11, 26, 16, 6 if detail else 4, math.atan2(direction[1], direction[0]),
+                              state='dark')
     for foot in (start, end):
-        plinth_profile = round_profile([(1.0, base_z - 6), (1.0, base_z + 14), (0.86, base_z + 22), (0.7, base_z + 24)], 3.0, 3 if detail else 1)
+        plinth_profile = round_profile([(1.0, base_z - 6), (1.0, base_z + 14), (0.86, base_z + 22), (0.7, base_z + 24)], 4.0, 3 if detail else 1)
         plinth = []
         for scale, z in plinth_profile:
             section = lens_section(points_count, 60 * scale, 54 * scale, 0, 4, math.atan2(direction[1], direction[0]))
             plinth.append(np.column_stack([foot[0] + section[:, 0], foot[1] + section[:, 1], np.full(points_count, z)]))
         loft(mesh, GOLD_DARK, np.array(plinth), True, False, True)
         props.caster(np.array(plinth).reshape(-1, 3))
-    apex = path[count // 2]
-    crystal_with_haze(mesh, (apex[0], apex[1], apex[2] + 34), 11, 26, 16, 6 if detail else 4, math.atan2(direction[1], direction[0]), 2.4)
-    collisions = []
-    for first in range(0, count - 1, 6):
-        piece = rings[first:first + 7].reshape(-1, 3)
-        props.caster(piece)
-        collisions.append(piece)
     return mesh, collisions
 
 
 # ================================================================ купол
 
-def dome(x, y, base_z, radius, height, detail=True):
+def dome(x, y, base_z, radius, height, detail=True, crystal='dark'):
+    """купол; crystal: 'dark' — погасший кристалл на шпиле, 'fallen' — упал к подножию."""
     mesh = props.Mesh()
     points_count = 56 if detail else 16
     drum_top = base_z + height * 0.42
@@ -683,7 +1003,7 @@ def dome(x, y, base_z, radius, height, detail=True):
     top_radius = radius * 0.96
     drum = round_profile([(radius + 9, base_z - 6), (radius + 9, base_z + 12), (radius + 1, base_z + 20), (radius, base_z + 26),
                           (radius * 0.965, drum_top - 4), (top_radius + 13, drum_top + 6), (top_radius + 13, drum_top + 13),
-                          (top_radius, drum_top + 19)], 3.5, 3 if detail else 1)
+                          (top_radius, drum_top + 19)], 4.5, 3 if detail else 1)
     materials = []
     for index in range(len(drum) - 1):
         z_low = min(drum[index][1], drum[index + 1][1])
@@ -703,23 +1023,35 @@ def dome(x, y, base_z, radius, height, detail=True):
     for index in range(rib_count):
         angle = 2 * math.pi * (index + 0.5) / rib_count
         out = np.array([math.cos(angle), math.sin(angle), 0.0])
+        side = np.array([-out[1], out[0], 0.0])
         drum_path = np.array([[x + out[0] * (radius + 5), y + out[1] * (radius + 5), z] for z in np.linspace(base_z + 20, drum_top - 2, 6 if detail else 2)])
-        sweep(mesh, GOLD, drum_path, [rib_section] * len(drum_path), np.array([-out[1], out[0], 0.0]), True, True)
+        drum_path, sections = round_end_rings(drum_path, [rib_section] * len(drum_path), side, 3.0, 2 if detail else 1)
+        sweep(mesh, GOLD, drum_path, sections, side, True, True)
         if detail and index % 2 == 0:
             meridian = np.array([[x + out[0] * (top_radius * math.cos(phi) + 4), y + out[1] * (top_radius * math.cos(phi) + 4),
                                   drum_top + 19 + dome_height * math.sin(phi) + 3 * math.sin(phi)] for phi in np.linspace(0.02, math.pi / 2 - 0.12, 12)])
-            sweep(mesh, GOLD_DARK, meridian, [rib_section * 0.7] * len(meridian), np.array([-out[1], out[0], 0.0]), True, True)
+            meridian, sections = round_end_rings(meridian, [rib_section * 0.7] * len(meridian), side, 2.5, 2)
+            sweep(mesh, GOLD_DARK, meridian, sections, side, True, True)
     finial_profile = round_profile([(12, drum_top + 19 + dome_height - 6), (9, drum_top + 19 + dome_height + 18), (2, drum_top + 19 + dome_height + 44)], 2.0, 2)
     revolve(mesh, x, y, finial_profile, section_of, [GOLD_DARK] * (len(finial_profile) - 1), True)
-    crystal_with_haze(mesh, (x, y, drum_top + 19 + dome_height + 64), 10, 22, 14, 6 if detail else 4, 0.0)
+    extra = []
+    if crystal == 'fallen':
+        local = np.random.default_rng(int(abs(x) + abs(y)))
+        angle = local.uniform(0, 2 * math.pi)
+        extra.append(fallen_crystal(mesh, x + math.cos(angle) * (radius + 46), y + math.sin(angle) * (radius + 46), base_z,
+                                    10, 22, 14, angle + 1.0, local))
+    else:
+        crystal_with_haze(mesh, (x, y, drum_top + 19 + dome_height + 64), 10, 22, 14, 6 if detail else 4, 0.0, state='dark')
     props.caster(drum_rings.reshape(-1, 3))
     props.caster(cap.reshape(-1, 3))
-    return mesh, drum_top + 19, cap.reshape(-1, 3)
+    return mesh, drum_top + 19, cap.reshape(-1, 3), extra
 
 
 # ================================================================ пилон
 
-def pylon(x, y, base_z, turn_degrees, detail=True):
+def pylon(x, y, base_z, turn_degrees, detail=True, crystal='dark'):
+    """пилон; crystal: 'dark' — погасший кристалл висит ниже, 'fallen' — лежит у основания.
+    Возвращает (сетка, (точки столкновений, оболочки упавшего))."""
     mesh = props.Mesh()
     points_count = 48 if detail else 12
     turn = math.radians(turn_degrees)
@@ -731,29 +1063,27 @@ def pylon(x, y, base_z, turn_degrees, detail=True):
         return np.stack([np.cos(angles) * r * petals, np.sin(angles) * r * petals], axis=1)
 
     profile = round_profile([(50, base_z - 6), (50, base_z + 6), (47, base_z + 12), (42, base_z + 34), (32, base_z + 62), (35, base_z + 80),
-                             (27, base_z + 88), (0.5, base_z + 90)], 3.5, 3 if detail else 1)
+                             (27, base_z + 88), (0.5, base_z + 90)], 4.5, 3 if detail else 1)
     materials = [GOLD_DARK if profile[index][1] < base_z + 10 else GOLD for index in range(len(profile) - 1)]
     rings = revolve(mesh, x, y, profile, section_of, materials)
-    if detail:
-        for index in range(lobes):
-            angle = turn + 2 * math.pi * index / lobes
-            out = np.array([math.cos(angle), math.sin(angle), 0.0])
-            across = np.array([-out[1], out[0], 0.0])
-            strip = []
-            for z, radius in ((16, 46.5), (36, 42.2), (58, 34.4)):
-                surface = np.array([x, y, base_z + z]) + out * radius * 1.012
-                strip.append([surface - across * 3, surface + across * 3])
-            loft(mesh, GLOW, np.array(strip), closed=False)
-    crystal_with_haze(mesh, (x, y, base_z + 150), 24, 50, 36, 6 if detail else 4, turn)
+    extra = []
+    if crystal == 'fallen':
+        local = np.random.default_rng(int(abs(x) * 3 + abs(y)))
+        angle = turn + local.uniform(0.6, 1.6)
+        extra.append(fallen_crystal(mesh, x + math.cos(angle) * 96, y + math.sin(angle) * 96, base_z, 24, 50, 36, angle + 1.3, local))
+    else:
+        crystal_with_haze(mesh, (x, y, base_z + 128), 24, 50, 36, 6 if detail else 4, turn, state='dark')
     props.caster(rings.reshape(-1, 3))
-    return mesh, rings.reshape(-1, 3)
+    return mesh, (rings.reshape(-1, 3), extra)
 
 
 # ================================================================ парапет
 
-def wall(cx, cy, radius, start, end, base_z, height, detail=True):
-    """парапет по дуге; возвращает (сетка, четырёхугольники столкновений по участкам)."""
+def wall(cx, cy, radius, start, end, base_z, height, detail=True, ends=('round', 'round')):
+    """парапет по дуге; ends — вид торцов: 'round' (полукруглый в плане) или 'broken' (излом с
+    кристаллами и обломки у подножия). Возвращает (сетка, четырёхугольники столкновений)."""
     mesh = props.Mesh()
+    local = np.random.default_rng(int(abs(cx) + abs(cy) * 3 + start * 7 + end))
     span = (end - start) % 360 or 360
     count = max(3, int(span * radius * math.pi / 180 / (18 if detail else 60)) + 1)
     azimuths = np.radians(start + span * np.linspace(0, 1, count))
@@ -762,21 +1092,44 @@ def wall(cx, cy, radius, start, end, base_z, height, detail=True):
     body_height = height - 10
     # сечение в осях (W = вверх, N = наружу); углы скруглены
     body = round_polygon([[-6, -13], [body_height, -11], [body_height, 11], [-6, 13]], 3.0, 3 if detail else 1)
-    path = np.column_stack([path_points, np.full(count, base_z)])
-    sweep(mesh, IVORY, path, [body] * count, up, True, True)
     coping = round_polygon([[body_height - 2, -15], [body_height + 6, -16.5], [height, -9], [height, 9], [body_height + 6, 16.5],
-                            [body_height - 2, 15]], 2.6, 3 if detail else 1)
-    sweep(mesh, GOLD, path, [coping] * count, up, True, True)
+                            [body_height - 2, 15]], 3.0, 3 if detail else 1)
+    path = np.column_stack([path_points, np.full(count, base_z)])
+    tangents, _, _ = frames_along(path, up)
+    for material, section, end_radius in ((IVORY, body, 12.0), (GOLD, coping, 15.0)):
+        sections = [section] * count
+        rounded_path, rounded_sections = round_end_rings(path, sections, up, end_radius, 4 if detail else 1)
+        steps = 4 if detail else 1
+        rings = sweep_rings(rounded_path, rounded_sections, up)
+        # излом вместо полукруглого торца: кольца закругления отбрасываются, край рваный
+        first, last = 0, len(rings)
+        if ends[0] == 'broken':
+            first = steps
+            rings[first] = break_ring(rings[first], -tangents[0], 12.0, local)
+        if ends[1] == 'broken':
+            last = len(rings) - steps
+            rings[last - 1] = break_ring(rings[last - 1], tangents[-1], 12.0, local)
+        rings = rings[first:last]
+        loft(mesh, material, rings, True, False, False)
+        if ends[0] == 'broken':
+            fracture(mesh, rings[0], -tangents[0], local, detail, shards=material == IVORY)
+        if ends[1] == 'broken':
+            fracture(mesh, rings[-1], tangents[-1], local, detail, shards=material == IVORY)
     if detail:
         band = np.array([[body_height * 0.45, -11.7], [body_height * 0.45 + 6, -11.5], [body_height * 0.45 + 6, 11.5],
                          [body_height * 0.45, 11.7]], dtype=float)
         sweep(mesh, GLOW, path, [band] * count, up, False, False)
+    for end_index, kind in enumerate(ends):
+        if kind == 'broken':
+            point = path_points[0] - tangents[0][:2] * 30 if end_index == 0 else path_points[-1] + tangents[-1][:2] * 30
+            rubble(mesh, point, 46, 9 if detail else 3, base_z, np.random.default_rng(int(abs(point[0]) + abs(point[1]))),
+                   (IVORY, IVORY, GOLD))
     quads = []
     for index in range(count - 1):
-        first, second = path_points[index], path_points[index + 1]
-        tangent = (second - first) / np.linalg.norm(second - first)
+        first_point, second_point = path_points[index], path_points[index + 1]
+        tangent = (second_point - first_point) / np.linalg.norm(second_point - first_point)
         normal = np.array([-tangent[1], tangent[0]])
-        quad = [first - normal * 12, second - normal * 12, second + normal * 12, first + normal * 12]
+        quad = [first_point - normal * 12, second_point - normal * 12, second_point + normal * 12, first_point + normal * 12]
         quads.append(quad)
         props.caster([(px, py, base_z - 4) for px, py in quad] + [(px, py, base_z + height) for px, py in quad])
     return mesh, quads
@@ -787,8 +1140,8 @@ def wall(cx, cy, radius, start, end, base_z, height, detail=True):
 def great_crystal(x, y, center_z, detail=True):
     mesh = props.Mesh()
     crystal_with_haze(mesh, (x, y, center_z), 58, 150, 120, 8 if detail else 6, 0.2, 2.0)
-    bipyramid(mesh, CRYSTAL, (x + 70, y - 30, center_z - 60), 16, 40, 30, 6, 0.9)
-    bipyramid(mesh, CRYSTAL, (x - 64, y + 44, center_z - 40), 14, 34, 26, 6, 0.4)
+    bipyramid(mesh, CRYSTAL_DARK, (x + 70, y - 30, center_z - 60), 16, 40, 30, 6, 0.9)
+    bipyramid(mesh, CRYSTAL_DARK, (x - 64, y + 44, center_z - 40), 14, 34, 26, 6, 0.4)
     ring_radius, tube = 170, 10
     count = 72 if detail else 24
     tube_count = 12 if detail else 5
@@ -812,6 +1165,7 @@ def great_crystal(x, y, center_z, detail=True):
         blade_path = np.array([inner * (1 - t) ** 2 + 2 * middle * t * (1 - t) + outer * t * t for t in np.linspace(0, 1, 14 if detail else 5)])
         levels = np.linspace(0, 1, len(blade_path))
         sections = [lens_section(10, 30 - 18 * level, 7, 0, 4) for level in levels]
+        blade_path, sections = round_end_rings(blade_path, sections, np.array([0.0, 0.0, 1.0]), 4.0, 2 if detail else 1)
         sweep(mesh, GOLD_DARK, blade_path, sections, np.array([0.0, 0.0, 1.0]), True, True)
     props.caster(rings.reshape(-1, 3))
     return mesh
@@ -946,12 +1300,25 @@ def tex_tiles(size=1024):
         cx, cy = local.choice([0, plate, size]) + local.normal(0, 10), local.choice([0, plate, size]) + local.normal(0, 10)
         chip = np.hypot(px - cx, py - cy) < local.uniform(4, 9)
         base[chip] *= 0.8
-    for _ in range(60):
+    for _ in range(110):
         x0, y0 = local.random(2) * size
-        angle, length = local.uniform(0, math.pi), local.uniform(20, 80)
+        angle, length = local.uniform(0, math.pi), local.uniform(20, 90)
         t = np.clip(((px - x0) * math.cos(angle) + (py - y0) * math.sin(angle)) / length, 0, 1)
         line = np.hypot(px - x0 - t * length * math.cos(angle), py - y0 - t * length * math.sin(angle)) < 0.7
         base[line] = base[line] * 0.9 + 18
+    # 05.12.2026, ветхость: затёртые места, пятна, мелкие трещинки в плитах
+    stains = np.clip((_noise(size, 2.2, 507) - 0.55) * 2.5, 0, 1)
+    base = base * (1 - 0.22 * stains[..., None]) + np.array([110, 84, 64]) * 0.22 * stains[..., None]
+    for _ in range(16):
+        point = local.random(2) * size
+        angle = local.uniform(0, 2 * math.pi)
+        for step in range(int(local.integers(10, 40))):
+            angle += local.normal(0, 0.35)
+            nxt = point + 2.5 * np.array([math.cos(angle), math.sin(angle)])
+            t = np.clip(((px - point[0]) * (nxt[0] - point[0]) + (py - point[1]) * (nxt[1] - point[1])) / 6.25, 0, 1)
+            near = np.hypot(px - point[0] - t * (nxt[0] - point[0]), py - point[1] - t * (nxt[1] - point[1])) < 0.6
+            base[near] *= 0.62
+            point = nxt % size
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
 
 
@@ -992,12 +1359,20 @@ def tex_gold(seed, color=(236, 216, 72), size=1024):   # зелени больш
     ornament = _wrapped_distance_to_curves(px, py, size, curves)
     base = _engrave(base, ornament, 2.2, 0.3, grime=(90, 70, 34))
     # царапины
-    for _ in range(90):
+    for _ in range(140):
         x0, y0 = local.random(2) * size
-        angle, length = local.normal(0, 0.35), local.uniform(12, 70)
+        angle, length = local.normal(0, 0.35), local.uniform(12, 90)
         t = np.clip(((px - x0) * math.cos(angle) + (py - y0) * math.sin(angle)) / length, 0, 1)
         line = np.hypot(px - x0 - t * length * math.cos(angle), py - y0 - t * length * math.sin(angle)) < 0.6
         base[line] = base[line] * 0.85 + np.array([60, 52, 30])
+    # 05.12.2026, ветхость: налёт (тёмная патина пятнами, гуще в низинах шума), потёртые до
+    # блеска места и точечные раковины
+    patina = np.clip((_noise(size, 2.4, seed + 7) - 0.48) * 3.2, 0, 1) * np.clip(_noise(size, 1.2, seed + 8) * 1.6, 0, 1)
+    base = base * (1 - 0.55 * patina[..., None]) + np.array([46, 40, 24]) * 0.55 * patina[..., None]
+    rubbed = np.clip((_noise(size, 2.0, seed + 9) - 0.7) * 4, 0, 1)
+    base = base + rubbed[..., None] * np.array([40, 34, 12])
+    pits = _noise(size, 0.2, seed + 10) > 0.975
+    base[pits] *= 0.55
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
 
 
@@ -1021,6 +1396,18 @@ def tex_ivory(seed, size=1024):
     joints_x = np.abs((px + (py // (size / 4)) % 2 * size / 4 + size / 4) % (size / 2) - size / 4)
     joint = np.minimum(joints_y, joints_x)
     base = _engrave(base, joint, 2.6, 0.3, grime=(150, 130, 110))
+    # 05.12.2026, ветхость: тёмные потёки от швов вниз, выщербины, бурые пятна
+    drip = np.clip(1 - joints_y / 3.0, 0, 1)
+    patchy = np.clip(_noise(size, 1.0, seed + 5) * 2 - 0.6, 0, 1)
+    for shift in range(1, 40, 3):
+        base *= (1 - 0.012 * np.roll(drip, shift, axis=0) * patchy)[..., None]
+    local = np.random.default_rng(seed + 6)
+    for _ in range(70):
+        cx, cy = local.random(2) * size
+        spot = np.hypot(px - cx, py - cy) < local.uniform(2, 7)
+        base[spot] = base[spot] * 0.72 + np.array([60, 50, 40]) * 0.28
+    blotch = np.clip((_noise(size, 2.6, seed + 7) - 0.6) * 3, 0, 1)
+    base = base * (1 - 0.25 * blotch[..., None]) + np.array([120, 96, 70]) * 0.25 * blotch[..., None]
     return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
 
 
@@ -1130,3 +1517,85 @@ def tex_env(suns, size=512, dark=False):
     ground = np.zeros(3) if dark else np.array([0.10, 0.07, 0.10])
     color = np.where(above[..., None], color, ground)
     return Image.fromarray(np.clip(color * 255, 0, 255).astype(np.uint8))
+
+
+def tex_amber(size=512):
+    """излом золота: золотистые кристаллы (по образцу) — грани-ячейки разной яркости, светлые
+    блики на рёбрах, тёмные щели между гранями, косые полосы просвета."""
+    near, second, cell = _cells(size, 90, 571)
+    local = np.random.default_rng(571)
+    coords = np.arange(size) + 0.5
+    px, py = np.meshgrid(coords, coords)
+    tone = local.random(90)[cell]
+    slope = local.normal(0, 1, (90, 2))[cell]
+    gradient = (slope[..., 0] * px + slope[..., 1] * py) / size * 2
+    light = np.clip(0.35 + 0.55 * tone + 0.25 * np.sin(gradient * 3), 0, 1)[..., None]
+    dark, gold, pale = np.array([70, 48, 12]), np.array([235, 180, 30]), np.array([255, 246, 200])
+    base = dark * (1 - light) + gold * light
+    base = base * (1 - np.clip(light - 0.8, 0, 1) * 2) + pale * np.clip(light - 0.8, 0, 1) * 2
+    edge = second - near
+    base = base * (1 - 0.6 * np.clip(1 - edge / 1.8, 0, 1))[..., None]           # щели
+    base = base + (np.clip(1 - np.abs(edge - 3.2) / 1.2, 0, 1) * 90)[..., None]  # блик у ребра
+    streak = np.clip(np.sin((px * 0.7 + py) / 9 + _noise(size, 1.8, 572) * 6) - 0.85, 0, 1) * 6
+    base = base + streak[..., None] * np.array([60, 50, 20])
+    return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+
+
+def tex_crystal_dark(size=256):
+    """погасший кристалл: дымчатый тёмно-сине-серый, тусклые грани и светлые рёбра."""
+    near, second, cell = _cells(size, 40, 581)
+    local = np.random.default_rng(581)
+    tone = local.random(40)[cell][..., None]
+    base = np.array([34, 40, 56]) * (0.7 + 0.6 * tone) + _noise(size, 1.6, 582)[..., None] * np.array([12, 14, 22])
+    base = base + (np.clip(1 - (second - near) / 2.2, 0, 1) * 46)[..., None]
+    return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+
+
+def tex_gem_dark(size=256):
+    """погасший овал: глубокий тёмно-синий с мутными разводами."""
+    tone = _noise(size, 1.8, 591)
+    base = np.array([18, 34, 66])[None, None] * (0.7 + 0.6 * tone[..., None])
+    return Image.fromarray(np.clip(base, 0, 255).astype(np.uint8))
+
+
+def tex_crack(seed, size=512):
+    """трещины для пола (умножение: белое — без изменений): ломаные с ветвлением, к краю
+    картинки сходят на нет; у развилок выщербины. Один пиксель — полединицы."""
+    from PIL import ImageDraw
+    scale = 2
+    image = Image.new('L', (size * scale, size * scale), 255)
+    draw = ImageDraw.Draw(image)
+    local = np.random.default_rng(seed)
+
+    def crack(point, angle, length, width, depth):
+        steps = int(length / 6)
+        for step in range(steps):
+            angle += local.normal(0, 0.28)
+            nxt = point + 6 * scale * np.array([math.cos(angle), math.sin(angle)])
+            share = 1 - step / max(steps, 1)
+            line_width = max(1, int(width * scale * (0.35 + 0.65 * share)))
+            draw.line([tuple(point), tuple(nxt)], fill=int(228 - 20 * share), width=line_width + 2 * scale)   # пыль по краям
+            draw.line([tuple(point), tuple(nxt)], fill=int(60 + 70 * (1 - share)), width=line_width)
+            if depth < 2 and local.random() < 0.035:
+                crack(nxt.copy(), angle + local.choice([-1, 1]) * local.uniform(0.5, 1.1), length * local.uniform(0.3, 0.55),
+                      width * 0.6, depth + 1)
+                if local.random() < 0.4:            # выщербина у развилки
+                    spot = nxt + local.normal(0, 2, 2)
+                    radius = local.uniform(4, 9) * scale
+                    corners = [tuple(spot + radius * local.uniform(0.6, 1.2) * np.array([math.cos(turn), math.sin(turn)]))
+                               for turn in np.sort(local.uniform(0, 2 * math.pi, 6))]
+                    draw.polygon(corners, fill=168)
+            point = nxt
+
+    for _ in range(int(local.integers(2, 4))):
+        start = np.array([local.uniform(0.25, 0.75), local.uniform(0.25, 0.75)]) * size * scale
+        angle = local.uniform(0, 2 * math.pi)
+        crack(start.copy(), angle, local.uniform(160, 300), local.uniform(2.0, 3.2), 0)
+        crack(start.copy(), angle + math.pi + local.normal(0, 0.3), local.uniform(100, 220), local.uniform(1.6, 2.6), 0)
+    image = image.resize((size, size), Image.LANCZOS)
+    values = np.array(image).astype(float) / 255
+    coords = (np.arange(size) + 0.5) / size
+    edge = np.minimum(np.minimum(coords[None, :], 1 - coords[None, :]), np.minimum(coords[:, None], 1 - coords[:, None]))
+    fade = np.clip(edge / 0.12, 0, 1)
+    values = 1 - (1 - values) * fade
+    return Image.fromarray(np.clip(values * 255, 0, 255).astype(np.uint8)).convert('RGB')

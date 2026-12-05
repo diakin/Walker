@@ -21,7 +21,7 @@ make_map_islands.py. Сборка: walker/tools/build_spires.sh <q3map> <bspc>.
 Переменная WALKER_NAV=1: копия для навигации ботов — невидимая стена по краю тумана, чтобы
 боты не прокладывали пути через туман.
 """
-import math, os, sys
+import math, os, re, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
@@ -73,8 +73,8 @@ SUN = (0.92, 0.72, 1.0, 100, 135, 36)   # цвет, яркость, азимут
 SUN2 = (1.0, 0.86, 0.62, 42, 345, 52)   # q3map_sun2
 WORLD_COLOR = '0.78 0.58 1.0'   # рассеянный свет q3map
 SKY_COLOR = '0.80 0.56 1.06'    # свет неба: build_spires.sh -skycolor
-SHEEN = {sp.GOLD: 1.0, sp.GOLD_DARK: 0.7, sp.ENAMEL: 0.55}    # сила отблеска по карте окружения
-GLINT = {sp.GOLD: 0.75, sp.GOLD_DARK: 0.5, sp.ENAMEL: 0.35}    # яркий блик солнц (сложение, по свету вершин)
+SHEEN = {sp.GOLD: 1.0, sp.GOLD_DARK: 0.7, sp.ENAMEL: 0.55, sp.AMBER: 1.0, sp.CRYSTAL_DARK: 0.6, sp.GEM_DARK: 0.5}    # отблеск
+GLINT = {sp.GOLD: 0.75, sp.GOLD_DARK: 0.5, sp.ENAMEL: 0.35, sp.AMBER: 1.0, sp.CRYSTAL_DARK: 0.55, sp.GEM_DARK: 0.4}  # блик солнц
 BOUNDARY_LIGHT = (0.75, 0.35, 1.0)
 CRYSTAL_LIGHT = (0.45, 0.85, 1.0)
 GEM_LIGHT = (0.30, 0.55, 1.0)       # голубее: голубой на жёлтом золоте давал зелёные пятна
@@ -84,7 +84,7 @@ isl.EXTRA_DEFINED.update({'textures/walker/spires_sky', 'textures/walker/spires_
 # 05.12.2026: тени построек от обеих звёзд запекает q3map (модели — по вершинам, плитка — в карты
 # освещения). Игровые теневые объёмы давали на изогнутых лапах угловатые пятна: выпуклые формы
 # грубее модели, и постройка затеняла сама себя. Формы теней карта не пишет (только для затенения).
-isl.BAKED_SUN_SHADOW |= {sp.GOLD, sp.GOLD_DARK, sp.IVORY, sp.ENAMEL}
+isl.BAKED_SUN_SHADOW |= {sp.GOLD, sp.GOLD_DARK, sp.IVORY, sp.ENAMEL, sp.AMBER, sp.CRYSTAL_DARK, sp.GEM_DARK}
 isl.BEVEL_SHADERS |= {'sp_wall'}            # 05.12.2026: скруглённые кромки террас и пандусов
 isl.BEVEL_RADIUS = 5.0
 isl.LIGHTMAP_SAMPLE_SIZE.update({'sp_tiles': 8, 'sp_wall': 8})
@@ -134,7 +134,9 @@ def make_textures():
     for name, image in (('sp_tiles', sp.tex_tiles()), (sp.GOLD, sp.tex_gold(511)), (sp.GOLD_DARK, sp.tex_gold(512, (172, 142, 52))),
                         (sp.IVORY, sp.tex_ivory(521)), ('sp_wall', sp.tex_wall()), (sp.GLOW, sp.tex_glow()),
                         (sp.CRYSTAL, sp.tex_crystal()), (sp.ENAMEL, sp.tex_enamel()), (sp.GEM, sp.tex_gem()),
-                        ('sp_env', env), ('sp_glint', glint), ('sp_haze', sp.tex_haze())):
+                        ('sp_env', env), ('sp_glint', glint), ('sp_haze', sp.tex_haze()),
+                        (sp.AMBER, sp.tex_amber()), (sp.CRYSTAL_DARK, sp.tex_crystal_dark()), (sp.GEM_DARK, sp.tex_gem_dark())) + \
+            tuple((f'sp_crack{index}', sp.tex_crack(900 + index)) for index in range(CRACK_VARIANTS)):
         isl.save_texture(f'textures/walker/{name}', image)
     for index, letter in enumerate('ABCDE'):
         isl.save_texture(f'textures/walker/sp_beacon_{letter.lower()}', tex_pad(letter, 560 + index))
@@ -447,55 +449,66 @@ def buildings():
         counts[kind] = counts.get(kind, 0) + 1
         name = f'sp_{kind}{counts[kind]}'
         if kind == 'nexus':
-            _, x, y, radius, height, claws, turn, style = item
+            _, x, y, radius, height, claws, turn, style = item[:8]
+            damage = item[8] if len(item) > 8 else {}
             base = floor_at(x, y)
-            def build(detail, x=x, y=y, base=base, radius=radius, height=height, claws=claws, turn=turn, style=style):
-                return sp.nexus(x, y, base, radius, height, claws, turn, style, detail)
-            collision, top = lod_prop(name, build)
+            def build(detail, x=x, y=y, base=base, radius=radius, height=height, claws=claws, turn=turn, style=style, damage=damage):
+                return sp.nexus(x, y, base, radius, height, claws, turn, style, detail, damage)
+            collision, top, fallen = lod_prop(name, build)
             outline = sp.rounded_ngon(claws, radius * 1.08, 0.34, 2, math.radians(turn))
             isl.add_prism(ccw([(x + px, y + py) for px, py in outline]), base - 8, base + height * 0.36, 'clip_solid', 'clip_solid', 'clip_solid')
             core = sp.rounded_ngon(claws, radius * sp.NEXUS_STYLES[style]['tiers'][0][1] * 1.03, 0.34, 2, math.radians(turn))
             isl.add_prism(ccw([(x + px, y + py) for px, py in core]), base + height * 0.36 - 2, top, 'clip_solid', 'clip_solid', 'clip_solid')
+            for hull in fallen:
+                isl.add_hull_brush(hull, 'clip_solid')
             LIGHTS.append((x, y, top + height * 0.2, 420, CRYSTAL_LIGHT))
         elif kind == 'spire':
-            _, x, y, height, radius, variant = item
+            _, x, y, height, radius, variant = item[:6]
+            damage = item[6] if len(item) > 6 else {}
             base = floor_at(x, y)
-            def build(detail, x=x, y=y, base=base, height=height, radius=radius, variant=variant):
-                return sp.spire(x, y, base, height, radius, variant, detail)
-            collision = lod_prop(name, build)
+            def build(detail, x=x, y=y, base=base, height=height, radius=radius, variant=variant, damage=damage):
+                return sp.spire(x, y, base, height, radius, variant, detail, damage)
+            collision, fallen = lod_prop(name, build)
             isl.add_hull_brush(collision, 'clip_solid')
-            if variant in (0, 2):
-                LIGHTS.append((x, y, base + height * 0.98, 90, CRYSTAL_LIGHT))
+            for hull in fallen:
+                isl.add_hull_brush(hull, 'clip_solid')
         elif kind == 'arch':
-            _, x0, y0, x1, y1, height = item
+            _, x0, y0, x1, y1, height = item[:6]
+            options = item[6] if len(item) > 6 else {}
+            damage = {key: value for key, value in options.items() if key != 'crystal'}
             base = min(floor_at(x0, y0), floor_at(x1, y1))
-            def build(detail, x0=x0, y0=y0, x1=x1, y1=y1, base=base, height=height):
-                return sp.arch((x0, y0), (x1, y1), base, height, detail)
+            def build(detail, x0=x0, y0=y0, x1=x1, y1=y1, base=base, height=height, damage=damage, crystal=options.get('crystal', 'none')):
+                return sp.arch((x0, y0), (x1, y1), base, height, detail, damage, crystal)
             for piece in lod_prop(name, build):
                 isl.add_hull_brush(piece, 'clip_solid')
         elif kind == 'dome':
-            _, x, y, radius, height = item
+            _, x, y, radius, height = item[:5]
+            crystal = item[5] if len(item) > 5 else 'dark'
             base = floor_at(x, y)
-            def build(detail, x=x, y=y, base=base, radius=radius, height=height):
-                mesh, top, cap = sp.dome(x, y, base, radius, height, detail)
-                return mesh, (top, cap)
-            top, cap = lod_prop(name, build)
+            def build(detail, x=x, y=y, base=base, radius=radius, height=height, crystal=crystal):
+                mesh, top, cap, extra = sp.dome(x, y, base, radius, height, detail, crystal)
+                return mesh, (top, cap, extra)
+            top, cap, extra = lod_prop(name, build)
             isl.add_prism(isl.polygon_regular(x, y, radius + 2, 24), base - 8, top, 'clip_solid', 'clip_solid', 'clip_solid')
             isl.add_hull_brush(cap, 'clip_solid')
-            LIGHTS.append((x, y, base + height + 70, 120, CRYSTAL_LIGHT))
+            for hull in extra:
+                isl.add_hull_brush(hull, 'clip_solid')
         elif kind == 'pylon':
-            _, x, y, turn = item
+            _, x, y, turn = item[:4]
+            crystal = item[4] if len(item) > 4 else 'dark'
             base = floor_at(x, y)
-            def build(detail, x=x, y=y, base=base, turn=turn):
-                return sp.pylon(x, y, base, turn, detail)
-            collision = lod_prop(name, build)
+            def build(detail, x=x, y=y, base=base, turn=turn, crystal=crystal):
+                return sp.pylon(x, y, base, turn, detail, crystal)
+            collision, extra = lod_prop(name, build)
             isl.add_hull_brush(collision, 'clip_solid')
-            LIGHTS.append((x, y, base + 150, 140, CRYSTAL_LIGHT))
+            for hull in extra:
+                isl.add_hull_brush(hull, 'clip_solid')
         elif kind == 'wall':
-            _, cx, cy, radius, start, end, height, where = item
+            _, cx, cy, radius, start, end, height, where = item[:8]
+            ends = item[8] if len(item) > 8 else ('round', 'round')
             base = lay.BASE_Z if where == 0 else TERRACE_TOP
-            def build(detail, cx=cx, cy=cy, radius=radius, start=start, end=end, base=base, height=height):
-                return sp.wall(cx, cy, radius, start, end, base, height, detail)
+            def build(detail, cx=cx, cy=cy, radius=radius, start=start, end=end, base=base, height=height, ends=ends):
+                return sp.wall(cx, cy, radius, start, end, base, height, detail, ends)
             for quad in lod_prop(name, build):
                 isl.add_prism([(round(px), round(py)) for px, py in quad], base - 8, base + height, 'clip_solid', 'clip_solid', 'clip_solid')
         elif kind == 'crystal':
@@ -505,10 +518,91 @@ def buildings():
             lod_prop(name, build)
             LIGHTS.append((x, y, TERRACE_TOP + z, 900, CRYSTAL_LIGHT))
             LIGHTS.append((x, y, TERRACE_TOP + 90, 260, CRYSTAL_LIGHT))
-    # голубые овалы светят на золото вокруг
+    # голубые овалы светят на золото вокруг (только не погасшие)
     for x, y, z in sp.GEM_LIGHTS:
         LIGHTS.append((x, y, z, 26, GEM_LIGHT))
-    print('buildings:', counts, 'gem lights:', len(sp.GEM_LIGHTS), 'hazes:', len(sp.HAZE))
+    print('buildings:', counts, 'gem lights:', len(sp.GEM_LIGHTS), 'glowing crystals (haze):', len(sp.HAZE))
+
+
+CRACK_VARIANTS = 6
+CRACK_SIZE = 256                 # трещина — квадрат 256 x 256 (текстура 512: полединицы на точку)
+
+
+def convex_depth(polygon, x, y):
+    """насколько точка внутри выпуклого многоугольника (меньше нуля — снаружи на столько)."""
+    points = np.asarray(polygon, dtype=float)
+    area = np.sum(points[:, 0] * np.roll(points[:, 1], -1) - np.roll(points[:, 0], -1) * points[:, 1])
+    sign = 1 if area > 0 else -1
+    depth = 1e9
+    for index in range(len(points)):
+        ax, ay = points[index]
+        bx, by = points[(index + 1) % len(points)]
+        length = math.hypot(bx - ax, by - ay)
+        depth = min(depth, sign * (-(by - ay) * (x - ax) + (bx - ax) * (y - ay)) / length)
+    return depth
+
+
+def cracks():
+    """05.12.2026: трещины на плитке — тонкие браши с картинкой трещины (умножение), квадраты по
+    сетке 256 вдали от построек, террас, пандусов и края; на центральной террасе — три своих.
+    Возвращает текст шейдеров."""
+    if NAV:
+        return ''
+    local = np.random.default_rng(907)
+    feet = lay.footprints()
+    raised = [lay.terrace_polygon(name) for name in lay.TERRACES] + \
+        [lay.ramp_quad(name, bearing, width)[0] for name, bearing, width in lay.RAMPS]
+
+    def clear(x, y, margin):
+        for shape_kind, shape, height, floor in feet:
+            if shape_kind == 'circle':
+                cx, cy, radius = shape
+                if math.hypot(x - cx, y - cy) < radius + margin:
+                    return False
+            else:
+                (ax, ay), (bx, by), half = shape
+                length = math.hypot(bx - ax, by - ay) or 1
+                t = min(max(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / length ** 2, 0), 1)
+                if math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)) < half + margin:
+                    return False
+        return all(convex_depth(polygon, x, y) < -margin for polygon in raised)
+
+    squares = []
+    cells = [(gx, gy) for gx in range(-6, 6) for gy in range(-6, 6)]
+    local.shuffle(cells)
+    for gx, gy in cells:
+        x0, y0 = gx * CRACK_SIZE, gy * CRACK_SIZE
+        if max(abs(x0), abs(y0), abs(x0 + CRACK_SIZE), abs(y0 + CRACK_SIZE)) > lay.PLAY - 60:
+            continue
+        if clear(x0 + CRACK_SIZE / 2, y0 + CRACK_SIZE / 2, CRACK_SIZE * 0.5) and local.random() < 0.6:
+            squares.append((x0, y0, lay.BASE_Z))
+    for x0, y0 in ((-128, -300), (60, 110), (-260, -60)):      # центральная терраса
+        squares.append((x0, y0, TERRACE_TOP))
+    for index, (x0, y0, floor) in enumerate(squares):
+        variant = index % CRACK_VARIANTS
+        scale = CRACK_SIZE / 512
+        polygon = [(x0, y0), (x0 + CRACK_SIZE, y0), (x0 + CRACK_SIZE, y0 + CRACK_SIZE), (x0, y0 + CRACK_SIZE)]
+        isl.add_prism(polygon, floor, floor + 1, f'sp_crack{variant}', 'ao_side', 'ao_side', True, None,
+                      (-x0 / scale, (y0 + CRACK_SIZE) / scale), scale)
+    shaders = []
+    for variant in range(CRACK_VARIANTS):
+        shaders.append(f"""textures/walker/sp_crack{variant}
+{{
+	qer_editorimage textures/walker/sp_crack{variant}.tga
+	surfaceparm nolightmap
+	surfaceparm nonsolid
+	surfaceparm trans
+	surfaceparm nomarks
+	polygonOffset
+	{{
+		clampmap textures/walker/sp_crack{variant}.jpg
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen identity
+	}}
+}}
+""")
+    print('cracks:', len(squares))
+    return '\n'.join(shaders)
 
 
 def layout():
@@ -633,7 +727,8 @@ def emissive(text):
     out = []
     for block in blocks:
         head = block.split('\n', 1)[0].strip()
-        if head.startswith('walker/v_sp_glow') or head.startswith('walker/v_sp_crystal') or head.startswith('walker/v_sp_gem'):
+        # только светящиеся (погасшие sp_crystal_dark и sp_gem_dark освещаются как обычно)
+        if re.match(r'walker/v_(sp_glow|sp_crystal|sp_gem)(_lod|$)', head):
             block = block.replace('rgbGen exactVertex', 'rgbGen identity')
             block = block.replace('{\n', '{\n\tsurfaceparm nolightmap\n\treceiveNoShadows\n', 1)
         out.append(block)
@@ -700,6 +795,7 @@ def main():
     text += TERRAIN_SHADER_TEXT.format(terrain=mb.TERRAIN, colormap=mb.COLORMAP, sx=1.0 / (2 * mb.HALF), sy=-1.0 / (2 * mb.HALF),
                                        tile=1.0 / TILE_UNITS, neg_tile=-1.0 / TILE_UNITS, sample=sample)
     text += isl.make_ao_decals()
+    text += cracks()
     text += isl.lightmapped_shaders() + sheen(emissive(isl.vertex_lit_shaders())) + extra_shaders()
     text = isl.mark_no_sun_shadow(text)
     print('shadow shapes for the occlusion (not written: shadows are baked):', len(props.CASTERS))
