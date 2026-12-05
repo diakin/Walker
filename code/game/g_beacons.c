@@ -161,6 +161,9 @@ static void G_BeaconAnnounce( gentity_t *beacon, int team ) {
 	if ( team == TEAM_RED || team == TEAM_BLUE ) {
 		G_BeaconCredit( beacon, team );
 	}
+	// 05.12.2026: in the server log (g_log) for the balance of maps (who took what and when)
+	G_LogPrintf( "Beacon: %c %s %.1f\n", letter, team == TEAM_RED ? "red" : team == TEAM_BLUE ? "blue" : "free",
+		( level.time - level.startTime ) / 1000.0f );
 
 	if ( team == TEAM_RED ) {
 		trap_SendServerCommand( -1, va( "cp \"" S_COLOR_RED "Red" S_COLOR_WHITE " captured beacon %c\n\"", letter ) );

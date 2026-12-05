@@ -14,6 +14,7 @@ metal	textures/walker/inf_metal* textures/walker/v_inf_metal* textures/walker/in
 metal	textures/walker/inf_rust textures/walker/v_inf_rust textures/walker/hb_iron textures/walker/v_hb_iron
 metal	textures/walker/v_container_* textures/walker/v_crane_* textures/walker/v_car_* textures/walker/v_pipe*
 metal	textures/walker/v_pole textures/walker/v_fence textures/walker/v_wire textures/walker/rocket_white
+metal	textures/walker/or_* textures/walker/v_or_*
 
 grass	textures/walker/hb_hay textures/walker/hb_thatch
 
