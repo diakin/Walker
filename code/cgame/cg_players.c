@@ -3084,9 +3084,9 @@ static qboolean CG_SpaceFall( centity_t *cent, refEntity_t *legs ) {
 	AnglesToAxis( angles, tumble );
 	MatrixMultiply( tumble, legs->axis, turned );
 	VectorCopy( legs->origin, center );
-	center[2] += 40;
+	center[2] += SPACE_PIVOT;
 	AxisCopy( turned, legs->axis );
-	VectorMA( center, -40, legs->axis[2], legs->origin );
+	VectorMA( center, -SPACE_PIVOT, legs->axis[2], legs->origin );
 	if ( share < SPACE_PLASMA ) {
 		return qtrue;
 	}

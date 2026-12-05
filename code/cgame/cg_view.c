@@ -228,6 +228,8 @@ and flies with it: the robot stays the same size, the station goes away; the lin
 through the robot to the station
 ===============
 */
+#define	SPACE_CAMERA_SHARE	0.8f	// of cg_thirdPersonRange: the game camera is above and behind, this one on the line
+
 static qboolean CG_SpaceFallView( void ) {
 	static vec3_t	lastOrigin, lastAngles;		// after the burst the camera stays where it was
 	vec3_t	station, out, center;
@@ -244,10 +246,10 @@ static qboolean CG_SpaceFallView( void ) {
 	}
 	VectorSet( station, bg_spaceFall[1], bg_spaceFall[2], bg_spaceFall[3] + 60 );
 	VectorCopy( cg.predictedPlayerState.origin, center );
-	center[2] += 40;
+	center[2] += SPACE_PIVOT;
 	VectorSubtract( center, station, out );
 	VectorNormalize( out );
-	distance = cg_thirdPersonRange.value;			// as close as in the game: it flies with the robot
+	distance = cg_thirdPersonRange.value * SPACE_CAMERA_SHARE;	// the robot as big as in the game: flies with it
 	VectorMA( center, distance, out, cg.refdef.vieworg );
 	VectorSubtract( center, cg.refdef.vieworg, out );	// at the robot; the station is right behind it
 	vectoangles( out, cg.refdefViewAngles );

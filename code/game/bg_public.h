@@ -265,6 +265,7 @@ extern int	bg_seaWalk;
 #define	SPACE_ARM			0.62f
 #define	SPACE_DRIFT_OUT		80
 #define	SPACE_DRIFT_DOWN	150
+#define	SPACE_PIVOT			14		// cgame: the robot turns about this point above its origin (the middle of the body: the origin is 24 above the feet)
 #define	SPACE_LIGHT_HEIGHT	1600	// cgame: the falling robot is lit as at this height (light grid)
 extern int		bg_spaceFallOn;
 extern float	bg_spaceFall[4];
