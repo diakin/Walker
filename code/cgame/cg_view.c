@@ -218,6 +218,44 @@ CG_OffsetThirdPersonView
 ===============
 */
 #define	FOCUS_DISTANCE	CAMERA_FOCUS_DISTANCE
+/*
+===============
+CG_SpaceFallView
+
+WALKER 06.12.2026: the own robot fell from the station (STAT_SPACE, game G_SpaceFall): the camera
+is on the far side of the robot from the middle of the station and goes further away, the line
+of sight goes through the robot to the station it is leaving
+===============
+*/
+static qboolean CG_SpaceFallView( void ) {
+	static vec3_t	lastOrigin, lastAngles;		// after the burst the camera stays where it was
+	vec3_t	station, out, center;
+	float	share, distance;
+
+	share = cg.predictedPlayerState.stats[STAT_SPACE] / 1000.0f;
+	if ( !bg_spaceFallOn || share <= 0 ) {
+		return qfalse;
+	}
+	if ( share >= 1 || cg.predictedPlayerState.stats[STAT_HEALTH] <= 0 ) {
+		VectorCopy( lastOrigin, cg.refdef.vieworg );
+		VectorCopy( lastAngles, cg.refdefViewAngles );
+		return qtrue;
+	}
+	VectorSet( station, bg_spaceFall[1], bg_spaceFall[2], bg_spaceFall[3] + 60 );
+	VectorCopy( cg.predictedPlayerState.origin, center );
+	center[2] += 40;
+	VectorSubtract( center, station, out );
+	VectorNormalize( out );
+	distance = 130 + 130 * share;
+	VectorMA( center, distance, out, cg.refdef.vieworg );
+	cg.refdef.vieworg[2] -= 20 + 40 * share;			// a little below: the station is up there
+	VectorSubtract( station, cg.refdef.vieworg, out );
+	vectoangles( out, cg.refdefViewAngles );
+	VectorCopy( cg.refdef.vieworg, lastOrigin );
+	VectorCopy( cg.refdefViewAngles, lastAngles );
+	return qtrue;
+}
+
 static void CG_OffsetThirdPersonView( void ) {
 	vec3_t		forward, right, up;
 	vec3_t		view;
@@ -682,7 +720,9 @@ static int CG_CalcViewValues( void ) {
 		}
 	}
 
-	if ( cg.renderingThirdPerson ) {
+	if ( CG_SpaceFallView() ) {
+		// WALKER 06.12.2026: fell from the station: the camera behind the robot looks back at it
+	} else if ( cg.renderingThirdPerson ) {
 		// back away from character
 		CG_OffsetThirdPersonView();
 	} else {

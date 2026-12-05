@@ -1285,6 +1285,50 @@ static void CG_AddRobotWeaponBarrel( const refEntity_t *gun, centity_t *cent, in
 	CG_AddWeaponWithPowerups( &barrel, cent->currentState.powerups );
 }
 
+/*
+==============
+CG_TearOffArm
+
+WALKER 06.12.2026: the gun of the first slot of a robot falling into space tears off in the
+atmosphere: a burst of fire where it was, and it flies away turning over
+==============
+*/
+static void CG_TearOffArm( const refEntity_t *gun, centity_t *cent ) {
+	localEntity_t	*le;
+	vec3_t			out, angles;
+
+	CG_MakeExplosion( (float *)gun->origin, vec3_origin, cgs.media.dishFlashModel, cgs.media.rocketExplosionShader, 700, qtrue );
+	trap_S_StartSound( (float *)gun->origin, ENTITYNUM_WORLD, CHAN_AUTO, cgs.media.sfx_rockexp );
+	le = CG_AllocLocalEntity();
+	le->leType = LE_FRAGMENT;
+	le->startTime = cg.time;
+	le->endTime = cg.time + 5000;
+	le->refEntity = *gun;
+	le->refEntity.renderfx &= ~RF_THIRD_PERSON;
+	le->pos.trType = TR_GRAVITY;
+	le->pos.trTime = cg.time;
+	VectorCopy( gun->origin, le->pos.trBase );
+	VectorSubtract( gun->origin, cent->lerpOrigin, out );
+	out[2] = 0;
+	if ( VectorNormalize( out ) < 1 ) {
+		VectorSet( out, 1, 0, 0 );
+	}
+	VectorScale( out, 220, le->pos.trDelta );
+	VectorAdd( le->pos.trDelta, cent->currentState.pos.trDelta, le->pos.trDelta );
+	le->pos.trDelta[2] += 160;
+	le->leFlags = LEF_TUMBLE;
+	vectoangles( gun->axis[0], angles );
+	le->angles.trType = TR_LINEAR;
+	le->angles.trTime = cg.time;
+	VectorCopy( angles, le->angles.trBase );
+	le->angles.trDelta[0] = 260 + crandom() * 120;
+	le->angles.trDelta[1] = crandom() * 300;
+	le->angles.trDelta[2] = 340 + crandom() * 150;
+	le->bounceFactor = 0.3f;
+	le->leBounceSoundType = LEBS_NONE;
+	le->leMarkType = LEMT_NONE;
+}
+
 void CG_AddRobotWeapons( refEntity_t *parent, centity_t *cent ) {
 	clientInfo_t	*ci = &cgs.clientinfo[cent->currentState.clientNum];
 	refEntity_t		gun, flash;
@@ -1305,6 +1349,14 @@ void CG_AddRobotWeapons( refEntity_t *parent, centity_t *cent ) {
 		gun.renderfx = parent->renderfx;
 		gun.hModel = cgs.media.robotWeaponModels[type];
 		CG_PositionEntityOnTag( &gun, parent, parent->hModel, va( "tag_weapon%i", slot + 1 ) );
+		// WALKER 06.12.2026: in the atmosphere (STAT_SPACE) the first arm is torn off and flies away
+		if ( slot == 0 && cent->currentState.origin2[0] >= SPACE_ARM * 1000 ) {
+			if ( !cent->pe.spaceArmGone ) {
+				cent->pe.spaceArmGone = qtrue;
+				CG_TearOffArm( &gun, cent );
+			}
+			continue;
+		}
 		CG_AddWeaponWithPowerups( &gun, cent->currentState.powerups );
 		if ( cgs.media.robotWeaponBarrels[type] ) {
 			CG_AddRobotWeaponBarrel( &gun, cent, slot, type );

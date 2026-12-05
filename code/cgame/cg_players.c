@@ -3053,6 +3053,73 @@ static void CG_ShieldBubble( centity_t *cent ) {
 
 /*
 ===============
+CG_SpaceFall
+
+WALKER 06.12.2026: a robot that fell from the station (STAT_SPACE permille in entityState
+origin2[0], game G_SpaceFall): it turns round all three axes (about the middle of the body,
+faster and faster), from SPACE_PLASMA it glows in the red plasma of the atmosphere with a trail
+behind; when it has burst it is not drawn. Returns qfalse then.
+===============
+*/
+static qboolean CG_SpaceFall( centity_t *cent, refEntity_t *legs ) {
+	float		share, seconds, spin, heat, flicker;
+	vec3_t		angles, center, tumble[3], turned[3], direction, point;
+	refEntity_t	glow;
+	int			number, step;
+
+	share = cent->currentState.origin2[0] / 1000.0f;
+	if ( share <= 0 ) {
+		cent->pe.spaceArmGone = qfalse;
+		return qtrue;
+	}
+	if ( share >= 1 ) {
+		return qfalse;
+	}
+	number = cent->currentState.clientNum;
+	seconds = share * SPACE_FALL_TIME / 1000.0f;
+	spin = seconds * ( 0.4f + 0.6f * ( seconds > 1.5f ? 1.0f : seconds / 1.5f ) );
+	angles[PITCH] = spin * ( 70 + 25 * ( number % 3 ) );
+	angles[YAW] = spin * ( 45 + 20 * ( number % 2 ) );
+	angles[ROLL] = spin * ( 95 - 15 * ( number % 4 ) ) * ( ( number & 1 ) ? 1 : -1 );
+	AnglesToAxis( angles, tumble );
+	MatrixMultiply( tumble, legs->axis, turned );
+	VectorCopy( legs->origin, center );
+	center[2] += 40;
+	AxisCopy( turned, legs->axis );
+	VectorMA( center, -40, legs->axis[2], legs->origin );
+	if ( share < SPACE_PLASMA ) {
+		return qtrue;
+	}
+	// the plasma: a glow round the robot and a trail behind it
+	heat = ( share - SPACE_PLASMA ) / ( 1 - SPACE_PLASMA );
+	flicker = 0.85f + 0.15f * sin( cg.time * 0.05f + number );
+	VectorCopy( cent->currentState.pos.trDelta, direction );
+	if ( VectorNormalize( direction ) < 1 ) {
+		VectorSet( direction, 0, 0, -1 );
+	}
+	memset( &glow, 0, sizeof( glow ) );
+	glow.reType = RT_SPRITE;
+	glow.customShader = cgs.media.rocketFlameShader;		// rgbGen entity: the colours below apply
+	for ( step = 0; step < 7; step++ ) {
+		float	back = step * 34 * ( 0.6f + heat );
+		float	size = ( 70 + 70 * heat ) * ( 1 - step * 0.12f ) * flicker;
+
+		VectorMA( center, 18 - back, direction, point );
+		VectorCopy( point, glow.origin );
+		glow.radius = size;
+		glow.rotation = ( cg.time * ( 0.1f + 0.03f * step ) + step * 47 );
+		glow.shaderRGBA[0] = 255;
+		glow.shaderRGBA[1] = (byte)( 70 + 90 * heat * ( 1 - step / 7.0f ) );
+		glow.shaderRGBA[2] = (byte)( 20 + 30 * heat );
+		glow.shaderRGBA[3] = (byte)( 255 * ( 0.35f + 0.65f * heat ) * ( 1 - step / 8.0f ) );
+		trap_R_AddRefEntityToScene( &glow );
+	}
+	trap_R_AddLightToScene( center, 150 + 250 * heat * flicker, 1.0f, 0.35f, 0.1f );
+	return qtrue;
+}
+
+/*
+===============
 CG_SeaSink
 
 WALKER 05.12.2026: a robot drowning in the sea (STAT_SEA permille in entityState angles2[PITCH],
@@ -3209,7 +3276,7 @@ void CG_Player( centity_t *cent ) {
 	// get the player model information
 	renderfx = 0;
 	if ( cent->currentState.number == cg.snap->ps.clientNum) {
-		if (!cg.renderingThirdPerson) {
+		if ( !cg.renderingThirdPerson && cent->currentState.origin2[0] <= 0 ) {	// WALKER 06.12.2026: seen falling
 			renderfx = RF_THIRD_PERSON;			// only draw in mirrors
 		} else {
 			if (cg_cameraMode.integer) {
@@ -3260,6 +3327,9 @@ void CG_Player( centity_t *cent ) {
 	VectorCopy( cent->lerpOrigin, legs.origin );
 	CG_LavaSink( cent, &legs );			// WALKER 05.12.2026: sinking in lava
 	CG_SeaSink( cent, &legs );			// WALKER 05.12.2026: drowning in the sea
+	if ( !CG_SpaceFall( cent, &legs ) ) {	// WALKER 06.12.2026: fell from the station into space
+		return;					// burst in the atmosphere: nothing left
+	}
 
 	VectorCopy( cent->lerpOrigin, legs.lightingOrigin );
 	legs.shadowPlane = shadowPlane;
