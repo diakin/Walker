@@ -73,7 +73,7 @@
 2. Counter-Strike.
 3. Half-Life.
 4. Unreal Tournament (прыжковые площадки).
-5. Зерги (замедление) — сделано: `wk_hive` «Улей» (05.12.2026, раздел 32 DEVELOPMENT.md).
+5. Зерги (замедление) — сделано: `wk_hive` «Улей» (05.12.2026, раздел 33 DEVELOPMENT.md).
 6. Fallout (зона урона).
 7. Quake 2 (лифты).
 8. Duke Nukem.
