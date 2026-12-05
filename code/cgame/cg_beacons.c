@@ -628,7 +628,8 @@ red over the others (in a game without teams all are others). The game sends
 health in percent in entityState generic1 (g_active.c, ClientEndFrame).
 =================
 */
-#define HEALTH_BAR_HEIGHT		108		// over the robot's origin
+#define HEALTH_BAR_HEIGHT		108		// over the robot's origin, while its top is unknown
+#define HEALTH_BAR_GAP			12		// WALKER 06.12.2026: over the top of the drawn robot
 #define HEALTH_BAR_DISTANCE		6000	// units, 1200 m
 #define HEALTH_BAR_WIDTH		40
 #define NAME_WIDTH				5.5f	// WALKER 04.12.2026: the name over the bars
@@ -663,7 +664,9 @@ void CG_DrawHealthBars( void ) {
 			continue;
 		}
 		VectorCopy( cent->lerpOrigin, point );
-		point[2] += HEALTH_BAR_HEIGHT;
+		// WALKER 06.12.2026: just over the drawn robot (cg_players.c CG_NoteRobotTop),
+		// not at one height for all robots: the bar hung high over the small ones
+		point[2] += cg_robotTop[state->number] > 8 ? cg_robotTop[state->number] + HEALTH_BAR_GAP : HEALTH_BAR_HEIGHT;
 		VectorSubtract( point, cg.refdef.vieworg, delta );
 		distance = VectorLength( delta );
 		forward = DotProduct( delta, cg.refdef.viewaxis[0] );
@@ -784,6 +787,7 @@ static void CG_ParseBarrier( void ) {
 	barrierHalf = 0;
 	fogInner = fogOuter = 0;
 	bg_seaWalk = 0;
+	bg_spaceFallOn = 0;
 	// WALKER 05.12.2026: the renderer keeps one read position for the entity text; it goes back
 	// to the start only after the end. Read to the end first, so worldspawn is the next entity
 	while ( trap_GetEntityToken( key, sizeof( key ) ) ) {
@@ -804,6 +808,10 @@ static void CG_ParseBarrier( void ) {
 			}
 			if ( !Q_stricmp( key, "sea" ) ) {		// WALKER 05.12.2026: robots walk on the sea bottom
 				bg_seaWalk = atoi( value );
+			}
+			if ( !Q_stricmp( key, "spacefall" ) ) {	// WALKER 06.12.2026: a station in space
+				bg_spaceFallOn = sscanf( value, "%f %f %f %f", &bg_spaceFall[0], &bg_spaceFall[1], &bg_spaceFall[2],
+					&bg_spaceFall[3] ) == 4;
 			}
 		}
 	}
@@ -869,6 +877,20 @@ void CG_DrawFogWarning( void ) {
 		text[3] = ( cg.time / 300 ) & 1 ? 1.0f : 0.55f;
 		CG_DrawStringExt( 320 - 15 * 7, 140, "YOU ARE SINKING!", text, qtrue, qtrue, 15, 20, 0 );
 		CG_DrawStringExt( 320 - 13 * 7, 166, "GET OUT OF THE WATER", text, qtrue, qtrue, 13, 16, 0 );
+		return;
+	}
+	// WALKER 06.12.2026: fell from the station (STAT_SPACE, game G_SpaceFall): red glow of the plasma
+	if ( cg.snap->ps.stats[STAT_SPACE] > 0 && cg.snap->ps.stats[STAT_SPACE] < 1000 ) {
+		vec4_t	plasma = { 1.0f, 0.25f, 0.05f, 0 };
+		vec4_t	text = { 1.0f, 0.85f, 0.6f, 1 };
+		float	share = cg.snap->ps.stats[STAT_SPACE] / 1000.0f;
+
+		if ( share > SPACE_PLASMA ) {
+			plasma[3] = 0.35f * ( share - SPACE_PLASMA ) / ( 1 - SPACE_PLASMA ) * ( 0.85f + 0.15f * sin( cg.time * 0.03f ) );
+			CG_FillRect( 0, 0, 640, 480, plasma );
+		}
+		text[3] = ( cg.time / 300 ) & 1 ? 1.0f : 0.55f;
+		CG_DrawStringExt( 320 - 16 * 7, 60, "LOST IN SPACE!", text, qtrue, qtrue, 16, 22, 0 );
 		return;
 	}
 	depth = CG_FogDepth( cg.snap->ps.origin );

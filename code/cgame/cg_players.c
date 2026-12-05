@@ -2407,6 +2407,48 @@ static float CG_RobotSpotRadius( const clientInfo_t *ci ) {
 	cachedRadius[slot] = half;
 	return half;
 }
+/*
+===============
+CG_NoteRobotTop
+
+WALKER 06.12.2026: the top of the drawn robot over its origin, for the health bar
+(cg_beacons.c CG_DrawHealthBars): the bounds of the torso and head models placed on
+their tags. The bounds are kept per client and model (model bounds calls cost in
+the interpreted cgame).
+===============
+*/
+float	cg_robotTop[MAX_GENTITIES];
+
+void CG_NoteRobotTop( centity_t *cent, const clientInfo_t *ci, const refEntity_t *torso, const refEntity_t *head ) {
+	static qhandle_t	cachedTorso[MAX_CLIENTS], cachedHead[MAX_CLIENTS];
+	static float		torsoTop[MAX_CLIENTS], headTop[MAX_CLIENTS];
+	int					slot = ( ci - cgs.clientinfo ) & ( MAX_CLIENTS - 1 );
+	vec3_t				mins, maxs;
+	float				top;
+
+	if ( cachedTorso[slot] != ci->torsoModel || cachedHead[slot] != ci->headModel ) {
+		cachedTorso[slot] = ci->torsoModel;
+		cachedHead[slot] = ci->headModel;
+		torsoTop[slot] = headTop[slot] = 0;
+		if ( ci->torsoModel ) {
+			trap_R_ModelBounds( ci->torsoModel, mins, maxs );
+			torsoTop[slot] = maxs[2];
+		}
+		if ( ci->headModel ) {
+			trap_R_ModelBounds( ci->headModel, mins, maxs );
+			headTop[slot] = maxs[2];
+		}
+	}
+	top = torso->origin[2] + torsoTop[slot] * torso->axis[2][2];
+	if ( head->hModel && headTop[slot] > 0 ) {
+		float	headLevel = head->origin[2] + headTop[slot] * head->axis[2][2];
+		if ( headLevel > top ) {
+			top = headLevel;
+		}
+	}
+	cg_robotTop[cent->currentState.number] = top - cent->lerpOrigin[2];
+}
+
 #define	SHADE_FADE_TIME		250
 #define	SHADE_TRACE_TIME	120		// msec between traces toward the sun (the fade hides it)
 #define	SHADE_TRACE_MOVE	24		// or after the robot moved this far
@@ -3053,6 +3095,73 @@ static void CG_ShieldBubble( centity_t *cent ) {
 
 /*
 ===============
+CG_SpaceFall
+
+WALKER 06.12.2026: a robot that fell from the station (STAT_SPACE permille in entityState
+origin2[0], game G_SpaceFall): it turns round all three axes (about the middle of the body,
+at a constant speed), from SPACE_PLASMA it glows in the red plasma of the atmosphere with a trail
+behind; when it has burst it is not drawn. Returns qfalse then.
+===============
+*/
+static qboolean CG_SpaceFall( centity_t *cent, refEntity_t *legs ) {
+	float		share, seconds, spin, heat, flicker;
+	vec3_t		angles, center, tumble[3], turned[3], direction, point;
+	refEntity_t	glow;
+	int			number, step;
+
+	share = cent->currentState.origin2[0] / 1000.0f;
+	if ( share <= 0 ) {
+		cent->pe.spaceArmGone = qfalse;
+		return qtrue;
+	}
+	if ( share >= 1 ) {
+		return qfalse;
+	}
+	number = cent->currentState.clientNum;
+	seconds = share * SPACE_FALL_TIME / 1000.0f;
+	spin = seconds;							// the same speed all the way
+	angles[PITCH] = spin * ( 70 + 25 * ( number % 3 ) );
+	angles[YAW] = spin * ( 45 + 20 * ( number % 2 ) );
+	angles[ROLL] = spin * ( 95 - 15 * ( number % 4 ) ) * ( ( number & 1 ) ? 1 : -1 );
+	AnglesToAxis( angles, tumble );
+	MatrixMultiply( tumble, legs->axis, turned );
+	VectorCopy( legs->origin, center );
+	center[2] += SPACE_PIVOT;
+	AxisCopy( turned, legs->axis );
+	VectorMA( center, -SPACE_PIVOT, legs->axis[2], legs->origin );
+	if ( share < SPACE_PLASMA ) {
+		return qtrue;
+	}
+	// the plasma: a glow round the robot and a trail behind it
+	heat = ( share - SPACE_PLASMA ) / ( 1 - SPACE_PLASMA );
+	flicker = 0.85f + 0.15f * sin( cg.time * 0.05f + number );
+	VectorCopy( cent->currentState.pos.trDelta, direction );
+	if ( VectorNormalize( direction ) < 1 ) {
+		VectorSet( direction, 0, 0, -1 );
+	}
+	memset( &glow, 0, sizeof( glow ) );
+	glow.reType = RT_SPRITE;
+	glow.customShader = cgs.media.rocketFlameShader;		// rgbGen entity: the colours below apply
+	for ( step = 0; step < 7; step++ ) {
+		float	back = step * 34 * ( 0.6f + heat );
+		float	size = ( 70 + 70 * heat ) * ( 1 - step * 0.12f ) * flicker;
+
+		VectorMA( center, 18 - back, direction, point );
+		VectorCopy( point, glow.origin );
+		glow.radius = size;
+		glow.rotation = ( cg.time * ( 0.1f + 0.03f * step ) + step * 47 );
+		glow.shaderRGBA[0] = 255;
+		glow.shaderRGBA[1] = (byte)( 70 + 90 * heat * ( 1 - step / 7.0f ) );
+		glow.shaderRGBA[2] = (byte)( 20 + 30 * heat );
+		glow.shaderRGBA[3] = (byte)( 255 * ( 0.35f + 0.65f * heat ) * ( 1 - step / 8.0f ) );
+		trap_R_AddRefEntityToScene( &glow );
+	}
+	trap_R_AddLightToScene( center, 150 + 250 * heat * flicker, 1.0f, 0.35f, 0.1f );
+	return qtrue;
+}
+
+/*
+===============
 CG_SeaSink
 
 WALKER 05.12.2026: a robot drowning in the sea (STAT_SEA permille in entityState angles2[PITCH],
@@ -3180,6 +3289,7 @@ void CG_Player( centity_t *cent ) {
 	int				clientNum;
 	int				renderfx;
 	qboolean		noShadowVolume;
+	vec3_t			lightOrigin;		// WALKER 06.12.2026
 	qboolean		shadow;
 	float			shadowPlane;
 #ifdef MISSIONPACK
@@ -3209,7 +3319,7 @@ void CG_Player( centity_t *cent ) {
 	// get the player model information
 	renderfx = 0;
 	if ( cent->currentState.number == cg.snap->ps.clientNum) {
-		if (!cg.renderingThirdPerson) {
+		if ( !cg.renderingThirdPerson && cent->currentState.origin2[0] <= 0 ) {	// WALKER 06.12.2026: seen falling
 			renderfx = RF_THIRD_PERSON;			// only draw in mirrors
 		} else {
 			if (cg_cameraMode.integer) {
@@ -3260,8 +3370,17 @@ void CG_Player( centity_t *cent ) {
 	VectorCopy( cent->lerpOrigin, legs.origin );
 	CG_LavaSink( cent, &legs );			// WALKER 05.12.2026: sinking in lava
 	CG_SeaSink( cent, &legs );			// WALKER 05.12.2026: drowning in the sea
+	// WALKER 06.12.2026: a robot falling into space takes its light from high above the station
+	// (the light grid there: the sun and little sky light); under the station it was in its shadow
+	VectorCopy( cent->lerpOrigin, lightOrigin );
+	if ( cent->currentState.origin2[0] > 0 ) {
+		lightOrigin[2] = SPACE_LIGHT_HEIGHT;
+	}
+	if ( !CG_SpaceFall( cent, &legs ) ) {	// WALKER 06.12.2026: fell from the station into space
+		return;					// burst in the atmosphere: nothing left
+	}
 
-	VectorCopy( cent->lerpOrigin, legs.lightingOrigin );
+	VectorCopy( lightOrigin, legs.lightingOrigin );
 	legs.shadowPlane = shadowPlane;
 	legs.renderfx = renderfx;
 	VectorCopy (legs.origin, legs.oldorigin);	// don't positionally lerp at all
@@ -3284,7 +3403,7 @@ void CG_Player( centity_t *cent ) {
 
 	torso.customSkin = ci->torsoSkin;
 
-	VectorCopy( cent->lerpOrigin, torso.lightingOrigin );
+	VectorCopy( lightOrigin, torso.lightingOrigin );
 
 	CG_PositionRotatedEntityOnTag( &torso, &legs, ci->legsModel, "tag_torso");
 
@@ -3530,9 +3649,10 @@ void CG_Player( centity_t *cent ) {
 	}
 	head.customSkin = ci->headSkin;
 
-	VectorCopy( cent->lerpOrigin, head.lightingOrigin );
+	VectorCopy( lightOrigin, head.lightingOrigin );
 
 	CG_PositionRotatedEntityOnTag( &head, &torso, ci->torsoModel, "tag_head");
+	CG_NoteRobotTop( cent, ci, &torso, &head );
 
 	head.shadowPlane = shadowPlane;
 	head.renderfx = renderfx;

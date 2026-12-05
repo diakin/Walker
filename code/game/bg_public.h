@@ -237,7 +237,8 @@ typedef enum {
 	STAT_FIRE_INTERVAL,				// WALKER: msec between shots of the robot weapon (bg_robots.c)
 	STAT_ROBOT_CHOICE,				// WALKER: the choice of the robot before a drop (bg_robots.h ROBOT_CHOICE_*)
 	STAT_LAVA,						// WALKER 05.12.2026: sinking in lava, permille of LAVA_SINK_TIME (entityState angles2[ROLL])
-	STAT_SEA						// WALKER 05.12.2026: drowning in the sea, permille of SEA_DROWN_TIME (entityState angles2[PITCH])
+	STAT_SEA,						// WALKER 05.12.2026: drowning in the sea, permille of SEA_DROWN_TIME (entityState angles2[PITCH])
+	STAT_SPACE						// WALKER 06.12.2026: fell from the station into space, permille of SPACE_FALL_TIME (entityState origin2[0])
 } statIndex_t;
 
 // WALKER 05.12.2026: a robot in lava (map wk_inferno) sinks for LAVA_SINK_TIME: slower and slower
@@ -253,6 +254,21 @@ typedef enum {
 #define	SEA_SLOWEST			0.25f
 #define	SEA_SINK_DEPTH		60
 extern int	bg_seaWalk;
+
+// WALKER 06.12.2026: a station in space (wk_orbital, worldspawn "spacefall" "z x y floor"): no
+// fence at the edge; a robot that fell below z drifts away from the station (x, y; floor - the
+// height of its deck, for the camera) with no control and no gravity, tumbling (pmove, STAT_SPACE).
+// From SPACE_PLASMA of the time it enters the atmosphere (red plasma), at SPACE_ARM it loses an
+// arm, at SPACE_FALL_TIME it bursts (MOD_SPACE) and nothing is left
+#define	SPACE_FALL_TIME		6500
+#define	SPACE_PLASMA		0.3f
+#define	SPACE_ARM			0.62f
+#define	SPACE_DRIFT_OUT		80
+#define	SPACE_DRIFT_DOWN	150
+#define	SPACE_PIVOT			14		// cgame: the robot turns about this point above its origin (the middle of the body: the origin is 24 above the feet)
+#define	SPACE_LIGHT_HEIGHT	1600	// cgame: the falling robot is lit as at this height (light grid)
+extern int		bg_spaceFallOn;
+extern float	bg_spaceFall[4];
 
 
 // player_state->persistant[] indexes
@@ -656,7 +672,8 @@ typedef enum {
 	MOD_JUICED,
 #endif
 	MOD_GRAPPLE,
-	MOD_FOG				// WALKER 05.12.2026: dissolved in the fog at the edge of the map (G_FogThink)
+	MOD_FOG,			// WALKER 05.12.2026: dissolved in the fog at the edge of the map (G_FogThink)
+	MOD_SPACE			// WALKER 06.12.2026: fell from the station and burnt up in the atmosphere (G_SpaceFall)
 } meansOfDeath_t;
 
 

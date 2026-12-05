@@ -610,6 +610,11 @@ void SP_worldspawn( void ) {
 	G_SpawnString( "sea", "0", &s );
 	bg_seaWalk = atoi( s );
 
+	// WALKER 06.12.2026: a station in space - a robot that fell below z is lost (G_SpaceFall)
+	G_SpawnString( "spacefall", "", &s );
+	bg_spaceFallOn = s[0] && sscanf( s, "%f %f %f %f", &bg_spaceFall[0], &bg_spaceFall[1], &bg_spaceFall[2],
+		&bg_spaceFall[3] ) == 4;
+
 	G_SpawnString( "enableDust", "0", &s );
 	trap_Cvar_Set( "g_enableDust", s );
 

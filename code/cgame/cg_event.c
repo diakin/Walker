@@ -76,6 +76,83 @@ const char	*CG_PlaceString( int rank ) {
 
 /*
 =============
+CG_SpaceBurst
+
+WALKER 06.12.2026: a robot that fell from the station burst in the atmosphere (MOD_SPACE, game
+G_SpaceFall): fireballs round the point and its head, torso and legs fly apart turning over
+=============
+*/
+void CG_SpaceBurst( vec3_t origin, int target ) {
+	localEntity_t	*le;
+	clientInfo_t	*ci;
+	vec3_t			point, angles;
+	qhandle_t		models[3];
+	qhandle_t		skins[3];
+	int				index;
+	vec3_t			velocity;
+
+	// a white flash, growing fireballs flying apart, then dark smoke
+	VectorCopy( origin, point );
+	point[2] += 45;
+	CG_SmokePuff( point, vec3_origin, 190, 1.0f, 0.92f, 0.75f, 1.0f, 350, cg.time, 0, 0, cgs.media.rocketFlameShader );
+	for ( index = 0; index < 12; index++ ) {
+		VectorSet( velocity, crandom(), crandom(), crandom() );
+		VectorNormalize( velocity );
+		VectorMA( point, 25, velocity, point );
+		VectorScale( velocity, 60 + random() * 90, velocity );
+		CG_SmokePuff( point, velocity, 90 + random() * 70, 1.0f, 0.35f + random() * 0.3f, 0.08f, 1.0f,
+			800 + ( rand() % 700 ), cg.time, 0, 0, cgs.media.rocketFlameShader );
+		VectorCopy( origin, point );
+		point[2] += 45;
+	}
+	for ( index = 0; index < 6; index++ ) {
+		VectorSet( velocity, crandom() * 50, crandom() * 50, crandom() * 50 );
+		CG_SmokePuff( point, velocity, 120 + random() * 60, 0.25f, 0.22f, 0.22f, 0.8f, 2600, cg.time + 250, 0, 0,
+			cgs.media.smokePuffShader );
+	}
+	trap_R_AddLightToScene( point, 500, 1.0f, 0.6f, 0.2f );
+	trap_S_StartSound( origin, ENTITYNUM_WORLD, CHAN_AUTO, cgs.media.sfx_rockexp );
+	trap_S_StartSound( origin, ENTITYNUM_WORLD, CHAN_AUTO, cgs.media.sfx_rockexp );
+	if ( target < 0 || target >= MAX_CLIENTS || !cgs.clientinfo[target].infoValid ) {
+		return;
+	}
+	ci = &cgs.clientinfo[target];
+	models[0] = ci->legsModel;	skins[0] = ci->legsSkin;
+	models[1] = ci->torsoModel;	skins[1] = ci->torsoSkin;
+	models[2] = ci->headModel;	skins[2] = ci->headSkin;
+	for ( index = 0; index < 3; index++ ) {
+		if ( !models[index] ) {
+			continue;
+		}
+		le = CG_AllocLocalEntity();
+		le->leType = LE_FRAGMENT;
+		le->startTime = cg.time;
+		le->endTime = cg.time + 4500;
+		le->refEntity.hModel = models[index];
+		le->refEntity.customSkin = skins[index];
+		Vector4Copy( ci->paintColor, le->refEntity.shaderRGBA );
+		le->pos.trType = TR_GRAVITY;
+		le->pos.trTime = cg.time;
+		VectorCopy( origin, le->pos.trBase );
+		le->pos.trBase[2] += 20 + index * 25;
+		le->pos.trDelta[0] = crandom() * 260;
+		le->pos.trDelta[1] = crandom() * 260;
+		le->pos.trDelta[2] = 80 + random() * 200;
+		VectorSet( angles, random() * 360, random() * 360, random() * 360 );
+		AnglesToAxis( angles, le->refEntity.axis );
+		le->leFlags = LEF_TUMBLE;
+		le->angles.trType = TR_LINEAR;
+		le->angles.trTime = cg.time;
+		VectorCopy( angles, le->angles.trBase );
+		VectorSet( le->angles.trDelta, crandom() * 400, crandom() * 400, crandom() * 400 );
+		le->bounceFactor = 0.2f;
+		le->leBounceSoundType = LEBS_NONE;
+		le->leMarkType = LEMT_NONE;
+	}
+}
+
+/*
+=============
 CG_Obituary
 =============
 */
@@ -136,6 +213,9 @@ static void CG_Obituary( entityState_t *ent ) {
 		break;
 	case MOD_LAVA:
 		message = "sank in the lava";	// WALKER 05.12.2026
+		break;
+	case MOD_SPACE:
+		message = "burnt up in the atmosphere";	// WALKER 06.12.2026
 		break;
 	case MOD_TARGET_LASER:
 		message = "saw the light";
@@ -1153,6 +1233,9 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 	case EV_OBITUARY:
 		DEBUGNAME("EV_OBITUARY");
 		CG_Obituary( es );
+		if ( es->eventParm == MOD_SPACE ) {
+			CG_SpaceBurst( position, es->otherEntityNum );		// WALKER 06.12.2026
+		}
 		break;
 
 	//

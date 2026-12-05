@@ -1582,6 +1582,7 @@ void BG_PlayerStateToEntityState( playerState_t *ps, entityState_t *s, qboolean 
 	s->generic1 = ps->generic1;
 	s->angles2[ROLL] = ps->stats[STAT_LAVA];	// WALKER 05.12.2026: sinking in lava (cg_players.c)
 	s->angles2[PITCH] = ps->stats[STAT_SEA];	// WALKER 05.12.2026: drowning in the sea (cg_players.c)
+	s->origin2[0] = ps->stats[STAT_SPACE];		// WALKER 06.12.2026: falling into space (cg_players.c)
 }
 
 /*
@@ -1664,4 +1665,5 @@ void BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s
 	s->generic1 = ps->generic1;
 	s->angles2[ROLL] = ps->stats[STAT_LAVA];	// WALKER 05.12.2026: sinking in lava (cg_players.c)
 	s->angles2[PITCH] = ps->stats[STAT_SEA];	// WALKER 05.12.2026: drowning in the sea (cg_players.c)
+	s->origin2[0] = ps->stats[STAT_SPACE];		// WALKER 06.12.2026: falling into space (cg_players.c)
 }

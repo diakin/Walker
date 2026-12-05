@@ -315,7 +315,8 @@ char	*modNames[] = {
 	"MOD_JUICED",
 #endif
 	"MOD_GRAPPLE",
-	"MOD_FOG"
+	"MOD_FOG",
+	"MOD_SPACE"
 };
 
 #ifdef MISSIONPACK

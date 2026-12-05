@@ -102,7 +102,7 @@ isl.BAKED_SUN_SHADOW.update({'rock', 'rockmoss'})
 isl.BAKED_SUN_SHADOW.update({'hb_needles', 'hb_leaves', 'hb_bark', 'hb_hull', 'hb_deck', 'hb_iron', 'hb_crate',
                              'hb_barrel'})
 isl.BAKED_SUN_SHADOW.update(FOLIAGE)
-isl.BAKED_SUN_SHADOW.add('hb_stake')
+isl.BAKED_SUN_SHADOW.update({'hb_stake', 'hb_hay'})
 for name, units in TILE_UNITS.items():
     props.TILE[name] = units
 
@@ -573,6 +573,9 @@ def height_map():
     sea_bottom = np.where(quay, np.minimum(sea_bottom, lay.SEA_Z - lay.HARBOR_DEPTH), sea_bottom)
     beach = smooth_step(-110, 0, distance)               # пляж: за 110 до кромки земля опускается к воде
     land = height * (1 - beach) + (lay.SEA_Z + 3) * beach
+    # 06.12.2026: суша не ниже воды - иначе на траве у берега стояла вода (объём моря от
+    # кромки - 140 по всей ширине карты) и робот тонул на траве
+    land = np.maximum(land, lay.SEA_Z + 4)
     height = np.where(distance > 0, np.minimum(sea_bottom, height), land)
     # мысы: скалы уходят в море, дно под ними поднимается к ним
     if NAV:
@@ -1063,6 +1066,8 @@ def stack(data):
         mesh = build_model(builder, (cx, cy), data['size'], data['angle'], ground, Z0 + data['height'], seed)
     else:
         mesh = build_model(hm.hay, (cx, cy), data['size'], data['angle'], ground, Z0 + data['height'])
+        add_model(data['name'], mesh)       # тень стога запекает q3map: округлая, не прямоугольник
+        return
     hull = [(x, y, z) for x, y in polygon for z in (ground, Z0 + data['height'])]
     add_model(data['name'], mesh, [(hull, props.CASTER_BOTH)])
 
@@ -1255,11 +1260,12 @@ def hull_mesh(mesh, length, beam, deck_z, keel_z, sheer, bow_rise, stern_rise, p
                 b = np.array(grid[i + 1][j]) * [1, side, 1]
                 c = np.array(grid[i + 1][j + 1]) * [1, side, 1]
                 d = np.array(grid[i][j + 1]) * [1, side, 1]
+                # 06.12.2026: обход наружу (раньше грани смотрели внутрь, и снаружи борт
+                # не рисовался - корабль казался без бортов)
                 if side > 0:
-                    props.quad(mesh, 'hb_hull', a, b, c, d)
-                else:
                     props.quad(mesh, 'hb_hull', a, d, c, b)
-                # изнутри борта (видны сверху через палубу у фальшборта)
+                else:
+                    props.quad(mesh, 'hb_hull', a, b, c, d)
     # палуба (чуть ниже планширя) и внутренняя сторона фальшборта
     for i in range(stations):
         x0, half0, top0, _ = profile[i]
@@ -1272,10 +1278,11 @@ def hull_mesh(mesh, length, beam, deck_z, keel_z, sheer, bow_rise, stern_rise, p
             b = (x1, side * half1 * 0.95, top1)
             c = (x1, side * half1 * 0.92, deck1)
             d = (x0, side * half0 * 0.92, deck0)
+            # внутренняя сторона фальшборта смотрит внутрь, к палубе
             if side > 0:
-                props.quad(mesh, 'hb_plank_dark', a, d, c, b)
-            else:
                 props.quad(mesh, 'hb_plank_dark', a, b, c, d)
+            else:
+                props.quad(mesh, 'hb_plank_dark', a, d, c, b)
     return profile
 
 
@@ -1389,7 +1396,7 @@ def ships():
         angle = math.radians(heading)
         rotation = np.array([[math.cos(angle), -math.sin(angle), 0], [math.sin(angle), math.cos(angle), 0], [0, 0, 1]])
         for part in mesh.parts.values():
-            part[0] = [positions @ rotation.T + np.array([x, y, lay.SEA_Z - 4]) for positions in part[0]]
+            part[0] = [positions @ rotation.T + np.array([x, y, lay.SEA_Z + 4]) for positions in part[0]]   # осадка меньше
             part[1] = [normals @ rotation.T for normals in part[1]]
         props.add_prop(f'ship_{number}', mesh)
 

@@ -319,7 +319,7 @@ def extrude(mesh, material, origin, along, across, profile, half_length, tile=12
         for sign in (1, -1):
             ring = warp([world(a, z, sign * half_length) for a, z in profile], rough)
             ring_uv = [(a / tile, -z / tile) for a, z in profile]
-            cap_faces = [(0, k, k + 1) if sign < 0 else (0, k + 1, k) for k in range(1, count - 1)]
+            cap_faces = [(0, k, k + 1) if sign > 0 else (0, k + 1, k) for k in range(1, count - 1)]
             mesh.add(cap, ring, [along * sign] * count, cap_faces, ring_uv)
 
 
@@ -545,10 +545,29 @@ def bush(x, y, ground, kind, size, seed):
         offset = point - center
         offset[2] = abs(offset[2]) + height * 0.3
         return offset / (np.linalg.norm(offset) + 1e-9)
-    points, faces = props.icosphere(1)
-    core = points * np.array([size * 0.3, size * 0.3, height * 0.32]) + center
-    mesh.add('hb_needles' if kind == 'mugo' else 'hb_leaves', core, props.vertex_normals(core, faces), faces)
-    count = 16 if kind != 'fern' else 12
+    # сердцевина меньше и неровная (раньше гладкий многогранник был виден снаружи)
+    points, faces = props.icosphere(2)
+    core = points * np.array([size * 0.24, size * 0.24, height * 0.26]) + center
+    core = core + (core - center) * 0.3 * noise3(core, size * 0.3, seed % 97 * 0.7)[:, :1]
+    if kind != 'fern':                    # у низкого куста сердцевина торчала тёмным диском
+        mesh.add('hb_needles' if kind == 'mugo' else 'hb_leaves', core, props.vertex_normals(core, faces), faces)
+    # 06.12.2026: грозди по всему куполу куста, края торчат наружу - силуэт рваный, не круглый
+    if kind != 'fern':
+        radii = np.array([size * 0.42, size * 0.42, height * 0.5])
+        for _ in range(30 if kind == 'shrub' else 26):
+            direction = random.normal(0, 1, 3)
+            direction[2] = abs(direction[2]) * 0.9 + 0.1
+            direction /= np.linalg.norm(direction)
+            middle = center + direction * radii * random.uniform(0.75, 1.1)
+            cluster = size * random.uniform(0.28, 0.4)
+            helper = np.array([0, 0, 1.0]) if abs(direction[2]) < 0.9 else np.array([1.0, 0, 0])
+            tangent = np.cross(direction, helper)
+            tangent /= np.linalg.norm(tangent)
+            spin = random.uniform(0, 2 * math.pi)
+            axis_u = tangent * math.cos(spin) + np.cross(direction, tangent) * math.sin(spin)
+            axis_v = np.cross(direction, axis_u)
+            card(mesh, material, middle - axis_u * cluster / 2, axis_u, axis_v, cluster, cluster, normal_of)
+    count = 16 if kind != 'fern' else 20
     for k in range(count):
         angle = 2 * math.pi * k / count + random.uniform(-0.3, 0.3)
         outward = np.array([math.cos(angle), math.sin(angle), 0.0])
@@ -943,13 +962,23 @@ def barrels(center, size, angle, ground, z_top, seed):
 
 
 def hay(center, size, angle, ground, z_top):
+    """стог (06.12.2026): продолговатый купол, бока и торцы скруглены (раньше был свод без
+    торцов), низ чуть шире и уходит в землю; поверхность бугристая, рисунок соломы вдоль."""
     mesh = props.Mesh()
     length, width = size
     along, across, _ = frame(angle)
     height = z_top - ground
-    profile = [(width / 2, ground)] + [(math.cos(k / 8 * math.pi) * width / 2, ground + height * 0.45 + math.sin(k / 8 * math.pi) * height * 0.55)
-                                       for k in range(9)] + [(-width / 2, ground)]
-    extrude(mesh, 'hb_hay', np.array([center[0], center[1], 0]), along, across, profile, length / 2, tile=110, cap='hb_hay')
+    points, faces = props.icosphere(3)
+    local = points * np.array([length / 2, width / 2, height])
+    local[:, 2] = np.where(local[:, 2] < 0, local[:, 2] * 0.15, local[:, 2])     # низ в землю
+    bulge = 1 + 0.12 * np.clip(1 - local[:, 2] / height, 0, 1)                  # снизу шире
+    local[:, 0] *= bulge
+    local[:, 1] *= bulge
+    world = (np.array([center[0], center[1], ground - 2]) + local[:, :1] * along + local[:, 1:2] * across
+             + local[:, 2:3] * np.array([0, 0, 1.0]))
+    world = warp(world, 3.0, 40.0)
+    uvs = np.stack([local[:, 0] / 110, np.arctan2(local[:, 2], local[:, 1]) * width / 2 / 110], axis=1)
+    mesh.add('hb_hay', world, props.vertex_normals(world, faces), faces, uvs)
     return mesh
 
 

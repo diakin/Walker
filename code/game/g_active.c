@@ -248,6 +248,53 @@ static void G_SeaSink( gentity_t *ent ) {
 
 /*
 ===============
+G_SpaceFall
+
+WALKER 06.12.2026: a station in space (wk_orbital, worldspawn "spacefall", bg_spaceFall): the edge
+has no fence. A robot that fell below bg_spaceFall[0] is lost: it gets a slow drift away from
+the middle of the station and down, pmove moves it with no control and no gravity (STAT_SPACE,
+permille of SPACE_FALL_TIME), the clients turn it round all axes, show the plasma of the
+atmosphere and tear off an arm (cg_players.c). At the end it dies (MOD_SPACE): the clients make
+the burst on the obituary (cg_event.c CG_SpaceBurst), nothing is left (CopyToBodyQue).
+===============
+*/
+static void G_SpaceFall( gentity_t *ent ) {
+	gclient_t	*client = ent->client;
+	vec3_t		out;
+	int			elapsed, permille;
+
+	if ( !bg_spaceFallOn || client->ps.pm_type == PM_DEAD || ent->health <= 0 ) {
+		return;
+	}
+	if ( !client->ps.stats[STAT_SPACE] ) {
+		if ( client->ps.origin[2] > bg_spaceFall[0] || client->ps.groundEntityNum != ENTITYNUM_NONE ) {
+			return;
+		}
+		client->spaceTime = level.time;
+		out[0] = client->ps.origin[0] - bg_spaceFall[1];
+		out[1] = client->ps.origin[1] - bg_spaceFall[2];
+		out[2] = 0;
+		if ( VectorNormalize( out ) < 1 ) {
+			VectorSet( out, 1, 0, 0 );
+		}
+		VectorScale( out, SPACE_DRIFT_OUT, client->ps.velocity );
+		client->ps.velocity[2] = -SPACE_DRIFT_DOWN;
+		client->ps.stats[STAT_SPACE] = 1;
+		return;
+	}
+	elapsed = level.time - client->spaceTime;
+	permille = elapsed >= SPACE_FALL_TIME ? 1000 : elapsed * 1000 / SPACE_FALL_TIME;
+	client->ps.stats[STAT_SPACE] = permille > 0 ? permille : 1;
+	if ( permille < 1000 ) {
+		return;
+	}
+	ent->health = 0;
+	client->ps.stats[STAT_HEALTH] = 0;
+	player_die( ent, &g_entities[ENTITYNUM_WORLD], &g_entities[ENTITYNUM_WORLD], 100000, MOD_SPACE );
+}
+
+/*
+===============
 G_SetClientSound
 ===============
 */
@@ -262,6 +309,8 @@ void G_SetClientSound( gentity_t *ent ) {
 		ent->client->ps.loopSound = level.snd_fry;
 	} else if ( ent->client->ps.stats[STAT_SEA] > 0 && ent->client->ps.stats[STAT_SEA] < 1000 ) {
 		ent->client->ps.loopSound = level.snd_bubbles;	// WALKER 05.12.2026: drowning in the sea
+	} else if ( ent->client->ps.stats[STAT_SPACE] > SPACE_PLASMA * 1000 && ent->client->ps.stats[STAT_SPACE] < 1000 ) {
+		ent->client->ps.loopSound = level.snd_fry;		// WALKER 06.12.2026: the plasma of the atmosphere roars
 	} else {
 		ent->client->ps.loopSound = 0;
 	}
@@ -937,6 +986,10 @@ void ClientThink_real( gentity_t *ent ) {
 		G_FogThink( ent, msec );
 		G_LavaSink( ent );		// WALKER 05.12.2026
 		G_SeaSink( ent );		// WALKER 05.12.2026
+		G_SpaceFall( ent );		// WALKER 06.12.2026
+		if ( client->ps.stats[STAT_SPACE] > 0 ) {
+			ucmd->buttons &= ~BUTTON_ATTACK;		// lost in space: no fire
+		}
 	} else {
 		client->ps.speed = g_speed.value;
 	}
