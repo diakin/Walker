@@ -35,6 +35,7 @@ pml_t		pml;
 float	pm_stopspeed = 100.0f;
 float	pm_duckScale = 0.25f;
 float	pm_swimScale = 0.50f;
+float	pm_creepScale = 0.60f;	// WALKER 05.12.2026: speed on creep (surfaceparm flesh)
 float	pm_wadeScale = 0.70f;
 
 float	pm_accelerate = 10.0f;
@@ -863,6 +864,12 @@ static void PM_WalkMove( void ) {
 		if ( wishspeed > pm->ps->speed * waterScale ) {
 			wishspeed = pm->ps->speed * waterScale;
 		}
+	}
+
+	// WALKER 05.12.2026: creep (shaders with surfaceparm flesh, wk_hive) holds the feet of every
+	// robot: the walk is slower (the dash too)
+	if ( pml.groundTrace.surfaceFlags & SURF_FLESH ) {
+		wishspeed *= pm_creepScale;
 	}
 
 	// when a player gets hit, they temporarily lose

@@ -18,7 +18,7 @@ metal	textures/walker/or_* textures/walker/v_or_*
 
 grass	textures/walker/hb_hay textures/walker/hb_thatch
 
-dirt	textures/walker/embankment
+dirt	textures/walker/embankment textures/walker/zg_creep
 
 stone	textures/walker/terrain_spires
 terrain	textures/walker/terrain*
@@ -31,4 +31,5 @@ stone	textures/walker/inf_brick textures/walker/inf_rock* textures/walker/v_bone
 stone	textures/walker/sp_* textures/walker/v_sp_*
 stone	textures/walker/hb_stone textures/walker/hb_cobble textures/walker/hb_cliff textures/walker/hb_boulder
 stone	textures/walker/hb_cave textures/walker/hb_plaster textures/walker/hb_tile textures/walker/hb_shingle
+stone	textures/walker/zg_rock textures/walker/zg_beacon_*
 stone	textures/mechtest/*

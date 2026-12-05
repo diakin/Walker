@@ -16,6 +16,8 @@ WALKER - игра про шагающих роботов на движке Quake
   деревья - модели с фасками и рисованными текстурами;
 - карта wk_orbital "Orbital Yard": станция в космосе в духе терран StarCraft, две высоты
   палуб с пандусами, маяки стоят по-разному у команд, внизу планета;
+- карта wk_hive "Hive": чужая планета в духе зергов StarCraft - ульи, шипы, кости;
+  слизь вокруг ульев замедляет любого робота до 60 %;
 - боты: 8 пилотов (Anvil, Bastion, Cinder, Drake, Ember, Flint, Granite, Hornet) с разным
   характером, три окраски робота (стандартная, desert, urban);
 - свои шрифты, меню, прицелы, HUD, эффекты и синтезированные звуки.
@@ -643,6 +645,11 @@ DEVELOPMENT.md, раздел 17 (не реализовано).
   cg_beacons.c           между ними сервер отнимает от 5 до 50 % прочности в секунду (MOD_FOG,
                          "dissolved in the fog"), экран тонируется, надпись THE FOG KILLS!
   q3map/light.c          ключ -skycolor R G B: цвет света неба
+  make_map_hive.py,      карта «Улей» (wk_hive, Hive, 05.12.2026): чужая планета в духе зергов
+  hive_layout.py,        StarCraft. Слизь вокруг ульев (шейдер с surfaceparm flesh) замедляет любого
+  hive_balance.py,       робота до 60 % (bg_pmove.c, pm_creepScale). B у синих за полем слизи, D у
+  make_hive_props.py     красных на плато, C на холме в озере слизи. Сборка: build_hive.sh <q3map>
+                         <bspc> -> basewalker/wk_hive.pk3
   make_map_orbital.py,   карта «Орбитальная верфь» (wk_orbital, Orbital Yard, 05.12.2026): станция
   orbital_layout.py,     в космосе в духе терран StarCraft. Палубы двух высот, наверх по пандусам,
   orbital_balance.py,    вниз можно спрыгнуть. Маяки у команд стоят по-разному: у синих B внизу под
