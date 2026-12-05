@@ -45,12 +45,12 @@ typedef struct {
 	drawVert_t	*dv[2];
 } originalEdge_t;
 
-#define	MAX_ORIGINAL_EDGES	0x10000
+#define	MAX_ORIGINAL_EDGES	0x40000	// WALKER 05.12.2026: was 0x10000 (bevelled edges, wk_inferno)
 originalEdge_t	originalEdges[MAX_ORIGINAL_EDGES];
 int				numOriginalEdges;
 
 
-#define	MAX_EDGE_LINES		0x10000
+#define	MAX_EDGE_LINES		0x40000	// WALKER 05.12.2026: was 0x10000
 edgeLine_t		edgeLines[MAX_EDGE_LINES];
 int				numEdgeLines;
 

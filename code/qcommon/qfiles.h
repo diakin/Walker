@@ -325,9 +325,9 @@ typedef struct {
 
 #define	MAX_MAP_AREAS		0x100	// MAX_MAP_AREA_BYTES in q_shared must match!
 #define	MAX_MAP_FOGS		0x100
-#define	MAX_MAP_PLANES		0x20000
+#define	MAX_MAP_PLANES		0x80000	// WALKER 05.12.2026: was 0x20000, bevelled edges (wk_inferno); only q3map uses it
 #define	MAX_MAP_NODES		0x20000
-#define	MAX_MAP_BRUSHSIDES	0x40000	// WALKER: was 0x20000, terrain needs more
+#define	MAX_MAP_BRUSHSIDES	0x100000	// WALKER: was 0x20000, terrain and bevelled edges need more
 #define	MAX_MAP_LEAFS		0x20000
 #define	MAX_MAP_LEAFFACES	0x20000
 #define	MAX_MAP_LEAFBRUSHES 0x40000

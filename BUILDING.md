@@ -106,6 +106,9 @@ bspc -cfg walker/maps/aas_walker.cfg -bsp2aas wk_beacons.bsp
   ```
   Лимиты карты q3map берёт из `code/qcommon/qfiles.h` (через `common/bspfile.h`):
   MAX_MAP_DRAW_VERTS и MAX_MAP_DRAW_INDEXES подняты до 0x400000; движок их не использует.
+  Для скруглённых рёбер (карта wk_inferno) подняты MAX_MAP_PLANES до 0x80000 и
+  MAX_MAP_BRUSHSIDES до 0x100000 (там же), MAX_ORIGINAL_EDGES и MAX_EDGE_LINES до 0x40000
+  (`q3map/tjunction.c`).
 
 ### Ограничения под Windows
 

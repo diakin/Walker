@@ -83,18 +83,10 @@ isl.SHADOW_CASTER_SHADERS.update(CASTER_TEXTURES)
 isl.LIGHTMAP_SAMPLE_SIZE.update({name: 8 for name in CASTER_TEXTURES})
 isl.LIGHTMAP_SAMPLE_SIZE.update({'inf_rock': 12, 'inf_rock_dark': 12})
 
-original_texture_scale = isl.texture_scale
-
-
-def texture_scale(shader):
-    """текстуры «Inferno» (512, рисунок 128): повтор 205 единиц, пиксель рисунка - 1,6 единицы"""
-    name = shader.split('/')[-1]
-    if name.startswith('inf_'):
-        return 0.4
-    return original_texture_scale(shader)
-
-
-isl.texture_scale = texture_scale
+# рёбра построек и скал скруглены фасками, как бетон на «Островах» (isl.bevel_planes); у
+# кирпича, металла и камня радиус до 6 (не больше трети тонкого размера)
+isl.BEVEL_SHADERS.update(CASTER_TEXTURES | {'inf_rock', 'inf_rock_dark'})
+isl.BEVEL_RADIUS = 6.0
 
 
 # ================================================================ текстуры, небо, звук
@@ -109,6 +101,8 @@ def make_textures():
         if name in ('inf_moss', 'inf_ash', 'inf_scorch', 'inf_detail'):
             continue                    # только для рельефа
         isl.save_texture(f'textures/walker/{name}', image)
+    for number, frame in enumerate(itex.fire_frames()):
+        isl.save_texture(f'textures/walker/inf_fire{number + 1}', frame)
     # кость скелетов - материал моделей (v_bone)
     props.TILE['bone'] = 96
     make_lava_sound()
@@ -161,8 +155,8 @@ def sky_color(direction):
 
 
 def make_sky():
-    """шесть граней куба: считаются в 256 и увеличиваются x4 без сглаживания (крупные пиксели)"""
-    size = 256
+    """шесть граней куба 1024 x 1024"""
+    size = 1024
     axis_map = [(3, -1, 2), (-3, 1, 2), (1, 3, 2), (-1, -3, 2), (-2, -1, 3), (2, -1, -3)]
     texorder = [0, 2, 1, 3, 4, 5]
     suffix = ['rt', 'bk', 'lf', 'ft', 'up', 'dn']
@@ -177,8 +171,6 @@ def make_sky():
             direction[..., component] = value if source > 0 else -value
         direction /= np.linalg.norm(direction, axis=-1, keepdims=True)
         image = Image.fromarray(sky_color(direction).astype(np.uint8))
-        image = image.quantize(colors=48, method=Image.MEDIANCUT, dither=Image.NONE).convert('RGB')
-        image = image.resize((size * 4, size * 4), Image.NEAREST)
         isl.save_texture(f'{SKY_NAME}_{suffix[texorder[axis]]}', image, quality=90)
 
 
@@ -302,33 +294,77 @@ textures/walker/inf_fire
 	cull none
 	deformVertexes autosprite2
 	{{
-		animMap 10 textures/walker/inf_fire1.jpg textures/walker/inf_fire2.jpg textures/walker/inf_fire3.jpg textures/walker/inf_fire4.jpg
+		animMap 12 textures/walker/inf_fire1.jpg textures/walker/inf_fire2.jpg textures/walker/inf_fire3.jpg textures/walker/inf_fire4.jpg textures/walker/inf_fire5.jpg textures/walker/inf_fire6.jpg textures/walker/inf_fire7.jpg textures/walker/inf_fire8.jpg
 		blendFunc GL_ONE GL_ONE
+		rgbGen wave sin 0.9 0.1 0 1.7
+	}}
+}}
+textures/walker/inf_halo
+{{
+	qer_editorimage textures/walker/inf_halo.tga
+	surfaceparm nolightmap
+	surfaceparm nomarks
+	surfaceparm nonsolid
+	surfaceparm trans
+	cull none
+	deformVertexes autosprite
+	{{
+		map textures/walker/inf_halo.jpg
+		blendFunc GL_ONE GL_ONE
+		rgbGen wave noise 0.75 0.2 0 7
+	}}
+}}
+textures/walker/v_inf_coals
+{{
+	qer_editorimage textures/walker/inf_coals.tga
+	surfaceparm nolightmap
+	surfaceparm nomarks
+	{{
+		map textures/walker/inf_coals.jpg
+		rgbGen wave noise 0.85 0.15 0 3
+		tcMod scroll 0.01 0.02
+	}}
+}}
+textures/walker/inf_brick
+{{
+	q3map_nosunshadow
+	qer_editorimage textures/walker/inf_brick.tga
+	q3map_lightmapsamplesize 8
+	{{
+		map $lightmap
 		rgbGen identity
+	}}
+	{{
+		map textures/walker/inf_brick.jpg
+		blendFunc GL_DST_COLOR GL_ZERO
+		rgbGen identity
+	}}
+	{{
+		map textures/walker/macro.jpg
+		blendFunc GL_DST_COLOR GL_SRC_COLOR
+		tcGen vector ( 0.00042 0.00027 0 ) ( -0.00027 0.00042 0.00035 )
+	}}
+	{{
+		map textures/walker/inf_brick_glow.jpg
+		blendFunc GL_ONE GL_ONE
+		rgbGen wave sin 0.75 0.25 0 0.23
 	}}
 }}
 """
 mb.EXTRA_SHADERS = EXTRA_SHADERS
 isl.EXTRA_DEFINED.update({'textures/walker/inferno_sky', 'textures/walker/inf_lava', 'textures/walker/inf_glow_red',
-                          'textures/walker/inf_fire'})
+                          'textures/walker/inf_fire', 'textures/walker/inf_halo', 'textures/walker/inf_brick'})
+original_vertex_lit_shaders = isl.vertex_lit_shaders
 
 
-def make_fire_textures():
-    """четыре кадра пламени жаровни (64 x 128, увеличены x2 без сглаживания)."""
-    random = np.random.default_rng(41)
-    width, height = 32, 64
-    yy, xx = np.mgrid[0:height, 0:width] + 0.5
-    for frame in range(4):
-        field = itex.fft_noise(64, 1.4, 50 + frame)[:height, :width]
-        rise = 1 - yy / height                         # 0 сверху, 1 снизу
-        spread = np.abs(xx - width / 2) / (width / 2)
-        heat = np.clip(rise * 1.3 - spread * (1.1 - rise * 0.5) + field * 0.35, 0, 1)
-        color = np.zeros((height, width, 3))
-        color += np.array([255, 230, 120]) * np.clip(heat * 2 - 1.2, 0, 1)[..., None]
-        color += np.array([255, 120, 20]) * np.clip(heat * 1.8 - 0.4, 0, 1)[..., None] * 0.8
-        color += np.array([140, 20, 0]) * np.clip(heat * 2.5, 0, 1)[..., None] * 0.4
-        image = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8)).resize((width * 4, height * 4), Image.NEAREST)
-        isl.save_texture(f'textures/walker/inf_fire{frame + 1}', image)
+def vertex_lit_shaders():
+    """угли жаровен светятся сами (свой шейдер в EXTRA_SHADERS): освещаемый вариант убирается"""
+    import re
+    text = original_vertex_lit_shaders()
+    return re.sub(r'textures/walker/v_inf_coals\n\{.*?\n\}\n', '', text, flags=re.S)
+
+
+isl.vertex_lit_shaders = vertex_lit_shaders
 
 
 # ================================================================ рельеф
@@ -446,9 +482,13 @@ def axes(a, b):
     return along, normal, length
 
 
-def profile_prism(origin, along, normal, profile, half_thickness, face, side=None, caster=True, level=props.CASTER_BOTH):
+def profile_prism(origin, along, normal, profile, half_thickness, face, side=None, caster=True, level=props.CASTER_BOTH,
+                  bevel=0.0, flat_edges=()):
     """выпуклый браш: многоугольник profile [(u, z)] в вертикальной плоскости (u - вдоль along от
-    origin), вытянутый по normal на +-half_thickness. face - лицевые грани, side - торцы и верх."""
+    origin), вытянутый по normal на +-half_thickness. face - лицевые грани, side - торцы и верх.
+    bevel - радиус фаски рёбер (isl.bevel_planes, как бетон «Островов»): рёбра лицевых граней с
+    торцами и рёбра между торцами; flat_edges - номера рёбер профиля без фаски (стык с соседним
+    брашем, низ в земле)."""
     side = side or face
     origin = np.array(origin, float)
 
@@ -461,15 +501,74 @@ def profile_prism(origin, along, normal, profile, half_thickness, face, side=Non
     brush.face([point(*p0, half_thickness), point(*p1, half_thickness), point(*p2, half_thickness)], isl.tex(face))
     brush.face([point(*p0, -half_thickness), point(*p1, -half_thickness), point(*p2, -half_thickness)], isl.tex(face))
     count = len(profile)
+    center_u = sum(p[0] for p in profile) / count
+    center_z = sum(p[1] for p in profile) / count
+    side_normals = []
     for index in range(count):
         first, second = profile[index], profile[(index + 1) % count]
         brush.face([point(*first, half_thickness), point(*second, half_thickness), point(*first, -half_thickness)],
                    isl.tex(side))
-    center_u = sum(p[0] for p in profile) / count
-    center_z = sum(p[1] for p in profile) / count
+        # нормаль торца наружу (в плоскости профиля)
+        du, dz = second[0] - first[0], second[1] - first[1]
+        outward = np.array([dz, -du], float)
+        middle = np.array([(first[0] + second[0]) / 2 - center_u, (first[1] + second[1]) / 2 - center_z])
+        if np.dot(outward, middle) < 0:
+            outward = -outward
+        outward /= np.linalg.norm(outward) + 1e-9
+        side_normals.append(np.array([*(along * outward[0]), outward[1]]))
+    if bevel > 0:
+        thickness = 2 * half_thickness
+        lengths = [math.hypot(profile[(i + 1) % count][0] - profile[i][0], profile[(i + 1) % count][1] - profile[i][1])
+                   for i in range(count)]
+        radius = min(bevel, thickness / 3, min(lengths) / 3)
+        front = np.array([*normal, 0.0])
+        for index in range(count):
+            if index in flat_edges:
+                continue
+            first = profile[index]
+            for sign in (1, -1):
+                for planes in isl.bevel_planes(front * sign, side_normals[index], point(*first, sign * half_thickness),
+                                               radius):
+                    brush.face(planes, isl.tex(side))
+        for index in range(count):
+            previous = (index - 1) % count
+            if index in flat_edges or previous in flat_edges:
+                continue
+            for planes in isl.bevel_planes(side_normals[previous], side_normals[index], point(*profile[index], 0), radius):
+                brush.face(planes, isl.tex(side))
     isl.BRUSHES.append((brush, point(center_u, center_z, 0)))
     if caster:
         props.caster([point(u, z, w) for u, z in profile for w in (-half_thickness, half_thickness)], level)
+
+
+def frustum(x, y, radius_bottom, radius_top, z0, z1, side, top, sides=16, caster=True):
+    """усечённый конус, грани прямые (у isl.add_frustum верх повёрнут на полшага - для ярусов не
+    годится)."""
+    brush = isl.Brush(True)
+    angles = [2 * math.pi * k / sides for k in range(sides)]
+    bottom_ring = [(x + radius_bottom * math.cos(a), y + radius_bottom * math.sin(a)) for a in angles]
+    top_ring = [(x + radius_top * math.cos(a), y + radius_top * math.sin(a)) for a in angles]
+    brush.face([(0, 0, z1), (1, 0, z1), (0, 1, z1)], isl.tex(top))
+    brush.face([(0, 0, z0), (1, 0, z0), (0, 1, z0)], isl.tex(isl.CAULK))
+    for index in range(sides):
+        following = (index + 1) % sides
+        brush.face([(*bottom_ring[index], z0), (*bottom_ring[following], z0), (*top_ring[index], z1)], isl.tex(side))
+    isl.BRUSHES.append((brush, (x, y, (z0 + z1) / 2)))
+    if caster and isl.is_caster(top, side):
+        props.caster([(px, py, z0) for px, py in bottom_ring] + [(px, py, z1) for px, py in top_ring])
+
+
+def rounded_cylinder(x, y, radius_bottom, radius_top, z0, z1, side, top, sides=16, rounding=4.0, caster_level=None):
+    """усечённый конус со скруглённой верхней кромкой (два кольца-фаски по четверти окружности)."""
+    rounding = min(rounding, (z1 - z0) / 3, radius_top / 3)
+    frustum(x, y, radius_bottom, radius_top, z0, z1 - rounding, side, top, sides)
+    previous_radius, previous_z = radius_top, z1 - rounding
+    for step in (1, 2):
+        angle = math.pi / 4 * step
+        ring_radius = radius_top - rounding * (1 - math.cos(angle))
+        ring_z = z1 - rounding + rounding * math.sin(angle)
+        frustum(x, y, previous_radius, ring_radius, previous_z, ring_z, side, top, sides, caster=False)
+        previous_radius, previous_z = ring_radius, ring_z
 
 
 def wall_base(a, b, thick):
@@ -493,9 +592,10 @@ def build_wall(data, seed):
     style = data['style']
     face, trim = STYLE[style]
     base = wall_base(a, b, thick)
-    top = Z0 + data['height']
     broken = data.get('broken')
     _, pieces, cuts = lay.wall_segments(data)
+    # верх целой стены один по всей длине: не ниже замков арок с запасом
+    top = max([Z0 + data['height']] + [Z0 + opening + 14 for _, _, opening in cuts])
     # высота над каждым проёмом: замок арки + запас
     for (t0, t1), index in zip(pieces, range(len(pieces))):
         u0, u1 = t0 * length, t1 * length
@@ -513,22 +613,28 @@ def build_wall(data, seed):
                 level = top if near_arch else Z0 + data['height'] * random.uniform(broken, 1.0)
                 chunks.append((c0, c1, level))
         for c0, c1, level in chunks:
-            profile_prism(a, along, normal, [(c0, base), (c1, base), (c1, level), (c0, level)], half, face, trim)
-            if style == 'stone' and not broken and not NAV:
-                # карниз и зубцы
-                profile_prism(a, along, normal, [(c0, level), (c1, level), (c1, level + 8), (c0, level + 8)], half + 4,
-                              trim, trim, level=props.CASTER_FULL)
-                position = c0 + 6
-                while position + 18 <= c1 - 4:
-                    profile_prism(a, along, normal, [(position, level + 8), (position + 18, level + 8),
-                                                     (position + 18, level + 26), (position, level + 26)], half,
-                                  face, trim, level=props.CASTER_FULL)
-                    position += 40
+            # кусок стены: фаски на всех рёбрах, кроме нижнего (в земле); у разрушенной стены куски
+            # разной высоты - между ними остаются скруглённые щели, как между отдельными блоками
+            profile_prism(a, along, normal, [(c0, base), (c1, base), (c1, level), (c0, level)], half, face, trim,
+                          bevel=0 if NAV else 5, flat_edges=(0,))
+    if not broken and not NAV:
+        # венец по всей длине (закрывает верхние рёбра кусков и заполнений над арками)
+        cap = {'stone': (trim, half + 4, 9, 3), 'brick': ('inf_stone_dark', half + 3, 10, 3),
+               'metal': ('inf_metal_dark', half + 2, 6, 2)}[style]
+        profile_prism(a, along, normal, [(-2, top), (length + 2, top), (length + 2, top + cap[2]), (-2, top + cap[2])],
+                      cap[1], cap[0], cap[0], level=props.CASTER_FULL, bevel=cap[3])
+        if style == 'stone':
+            position = 6.0
+            while position + 18 <= length - 4:          # зубцы
+                profile_prism(a, along, normal, [(position, top + 9), (position + 18, top + 9), (position + 18, top + 27),
+                                                 (position, top + 27)], half, face, trim, level=props.CASTER_FULL,
+                              bevel=3, flat_edges=(0,))
+                position += 40
     for t0, t1, opening in cuts:
         u0, u1 = t0 * length, t1 * length
         width = u1 - u0
         apex = Z0 + opening
-        local_top = max(top, apex + 14)
+        local_top = top if not broken else max(Z0 + data['height'], apex + 14)
         if NAV:
             lintel = apex if style == 'metal' else apex - width / 2
             profile_prism(a, along, normal, [(u0, lintel), (u1, lintel), (u1, local_top), (u0, local_top)], half,
@@ -539,9 +645,9 @@ def build_wall(data, seed):
             profile_prism(a, along, normal, [(u0, apex), (u1, apex), (u1, local_top), (u0, local_top)], half, face, trim)
             for j0, j1 in ((u0, u0 + 8), (u1 - 8, u1)):
                 profile_prism(a, along, normal, [(j0, base), (j1, base), (j1, apex), (j0, apex)], half + 3, 'inf_hazard',
-                              'inf_hazard', level=props.CASTER_FULL)
+                              'inf_hazard', level=props.CASTER_FULL, bevel=2, flat_edges=(0,))
             profile_prism(a, along, normal, [(u0, apex - 8), (u1, apex - 8), (u1, apex), (u0, apex)], half + 3,
-                          'inf_hazard', 'inf_hazard', level=props.CASTER_FULL)
+                          'inf_hazard', 'inf_hazard', level=props.CASTER_FULL, bevel=2)
             continue
         radius = width / 2
         center = (u0 + u1) / 2
@@ -556,7 +662,7 @@ def build_wall(data, seed):
                      for angle in (first, second)]
             # обвод арки (выступает на 3 из стены)
             profile_prism(a, along, normal, [inner[0], outer[0], outer[1], inner[1]], half + 3, trim, trim,
-                          level=props.CASTER_FULL)
+                          level=props.CASTER_FULL, bevel=2)
             # заполнение над обводом до верха стены
             profile = [outer[0], (outer[0][0], local_top), (outer[1][0], local_top), outer[1]]
             if abs(outer[1][0] - outer[0][0]) > 0.5:
@@ -568,7 +674,7 @@ def build_wall(data, seed):
             outer_u = u_side + direction * ring
             pair = sorted((u_side, outer_u))
             profile_prism(a, along, normal, [(pair[0], base), (pair[1], base), (pair[1], spring), (pair[0], spring)],
-                          half + 3, trim, trim, level=props.CASTER_FULL)
+                          half + 3, trim, trim, level=props.CASTER_FULL, bevel=2, flat_edges=(0,))
 
 
 def build_box(data, seed):
@@ -596,9 +702,9 @@ def build_box(data, seed):
         span = max(abs(np.dot(np.array(p) - center, direction)) for p in polygon)
         radius = data['height'] / 2
         across = np.array([-direction[1], direction[0]])
-        circle = [(radius * math.cos(2 * math.pi * k / 12), Z0 - 6 + radius + radius * math.sin(2 * math.pi * k / 12))
-                  for k in range(12)]
-        profile_prism(tuple(center), across, direction, circle, span, 'inf_trim', 'inf_stone')
+        circle = [(radius * math.cos(2 * math.pi * k / 16), Z0 - 6 + radius + radius * math.sin(2 * math.pi * k / 16))
+                  for k in range(16)]
+        profile_prism(tuple(center), across, direction, circle, span, 'inf_trim', 'inf_stone', bevel=0 if NAV else 5)
         return
     if style == 'rock' and NAV:
         isl.add_prism(convex_hull(polygon), base, top, 'inf_rock', 'inf_rock', isl.CAULK, True)
@@ -639,7 +745,8 @@ def build_box(data, seed):
         half_width = max(abs(np.dot(np.array(p) - center, across)) for p in polygon) + 6
         half_length = max(abs(np.dot(np.array(p) - center, along)) for p in polygon) + 6
         roof = [(-half_width, top), (half_width, top), (0, top + 70)]
-        profile_prism(tuple(center), across, along, roof, half_length, 'inf_stone_dark', 'inf_stone_dark')
+        profile_prism(tuple(center), across, along, roof, half_length, 'inf_stone_dark', 'inf_stone_dark', bevel=3,
+                      flat_edges=(0,))
     elif style in ('stone', 'brick'):
         # карниз
         isl.add_prism(grow_polygon(polygon, 5), top, top + 8, trim, trim, isl.CAULK, True)
@@ -690,11 +797,13 @@ def build_pillar(data, seed):
     if NAV:
         isl.add_frustum(x, y, radius + 14, radius + 14, base, top, 'inf_stone', 'inf_stone', sides=8)
         return
-    # колонна: плинт, ствол (12 граней, чуть сужается), капитель, плита
-    isl.add_frustum(x, y, radius + 14, radius + 10, base, Z0 + 18, 'inf_trim', 'inf_trim', sides=12)
-    isl.add_frustum(x, y, radius, radius * 0.9, Z0 + 18, top - 24, 'inf_stone', 'inf_trim', sides=12)
-    isl.add_frustum(x, y, radius * 0.9, radius + 12, top - 24, top - 8, 'inf_trim', 'inf_trim', sides=12)
-    isl.add_prism(isl.polygon_regular(x, y, radius + 16, 4, math.pi / 4), top - 8, top, 'inf_trim', 'inf_trim',
+    # колонна: плинт со скруглённой кромкой, ствол (20 граней, чуть сужается), валик, капитель
+    # раструбом, плита с фасками
+    rounded_cylinder(x, y, radius + 16, radius + 13, base, Z0 + 20, 'inf_trim', 'inf_trim', 20, 5)
+    frustum(x, y, radius, radius * 0.9, Z0 + 20, top - 30, 'inf_stone', 'inf_trim', 20)
+    rounded_cylinder(x, y, radius * 0.9 + 4, radius * 0.9 + 4, top - 32, top - 26, 'inf_trim', 'inf_trim', 20, 2)
+    frustum(x, y, radius * 0.9, radius + 12, top - 26, top - 10, 'inf_trim', 'inf_trim', 20)
+    isl.add_prism(isl.polygon_regular(x, y, radius + 18, 4, math.pi / 4), top - 10, top, 'inf_trim', 'inf_trim',
                   isl.CAULK, True)
 
 
@@ -702,10 +811,13 @@ def build_tank(data, seed):
     x, y, radius, height = data['x'], data['y'], data['radius'], data['height']
     base = isl.ground_min(x - radius, y - radius, x + radius, y + radius) - 4
     top = Z0 + height
-    isl.add_frustum(x, y, radius, radius, base, top - 12, 'inf_rust', 'inf_rust', sides=16)
-    isl.add_frustum(x, y, radius, radius * 0.7, top - 12, top, 'inf_metal_dark', 'inf_metal_dark', sides=16)
-    for level in (Z0 + 30, top - 40):       # обручи
-        isl.add_frustum(x, y, radius + 3, radius + 3, level, level + 6, 'inf_metal_dark', 'inf_metal_dark', sides=16)
+    if NAV:
+        isl.add_frustum(x, y, radius, radius, base, top, 'inf_rust', 'inf_rust', sides=12)
+        return
+    rounded_cylinder(x, y, radius, radius, base, top - 14, 'inf_rust', 'inf_rust', 24, 6)
+    rounded_cylinder(x, y, radius * 0.94, radius * 0.6, top - 16, top, 'inf_metal_dark', 'inf_metal_dark', 24, 4)
+    for level in (Z0 + 30, top - 44):       # обручи
+        rounded_cylinder(x, y, radius + 3, radius + 3, level, level + 7, 'inf_metal_dark', 'inf_metal_dark', 24, 2)
 
 
 def gate_arch():
@@ -726,21 +838,22 @@ def gate_arch():
     # над колоннами - блоки до верха
     for u0, u1 in ((-west['radius'] - 16, inner0), (inner1, length + east['radius'] + 16)):
         profile_prism(a, along, normal, [(u0, spring - 20), (u1, spring - 20), (u1, top), (u0, top)], half + 6,
-                      'inf_stone', 'inf_trim')
+                      'inf_stone', 'inf_trim', bevel=5)
     angles = np.linspace(math.pi, 0, 17)
     for k in range(16):
         first, second = angles[k], angles[k + 1]
         inner = [(center + radius * math.cos(angle), spring + radius * math.sin(angle)) for angle in (first, second)]
         outer = [(center + (radius + ring) * math.cos(angle), spring + (radius + ring) * math.sin(angle))
                  for angle in (first, second)]
-        profile_prism(a, along, normal, [inner[0], outer[0], outer[1], inner[1]], half + 4, 'inf_trim', 'inf_trim')
+        profile_prism(a, along, normal, [inner[0], outer[0], outer[1], inner[1]], half + 4, 'inf_trim', 'inf_trim',
+                      bevel=3)
         profile = [outer[0], (outer[0][0], top), (outer[1][0], top), outer[1]]
         if outer[1][0] < outer[0][0]:
             profile = profile[::-1]
         profile_prism(a, along, normal, profile, half, 'inf_brick', 'inf_trim')
     profile_prism(a, along, normal, [(-west['radius'] - 20, top), (length + east['radius'] + 20, top),
                                      (length + east['radius'] + 20, top + 12), (-west['radius'] - 20, top + 12)],
-                  half + 8, 'inf_trim', 'inf_trim')
+                  half + 8, 'inf_trim', 'inf_trim', bevel=4)
 
 
 # ================================================================ провал и лава
@@ -841,18 +954,39 @@ BRAZIERS = [(-1290, 1290), (-930, 1290), (800, 1300), (1110, 1000), (-640, 700),
 LIGHT_ENTITIES = []
 
 
-def brazier(x, y):
-    """каменная чаша на ножке с огнём (спрайт) и точечным светом q3map."""
-    base = isl.ground_min(x - 14, y - 14, x + 14, y + 14) - 4
-    isl.add_frustum(x, y, 12, 8, base, Z0 + 22, 'inf_stone_dark', 'inf_stone_dark', sides=8)
-    isl.add_frustum(x, y, 9, 18, Z0 + 22, Z0 + 34, 'inf_trim', 'inf_trim', sides=8)
-    # пламя: тонкий браш, лицевая грань с autosprite2 (поворачивается к камере вокруг вертикали),
-    # остальные невидимые; кадр 128 x 256 растянут на 20 x 40 единиц
+def brazier(x, y, number):
+    """жаровня: модель (каменное основание с тягами, ствол с валиками, железная чаша с ободом,
+    тлеющие угли), коллизия - невидимый конус, пламя - кадры на autosprite2 (поворачивается к
+    камере вокруг вертикали) и мягкое свечение вокруг, точечный свет q3map."""
+    ground = isl.ground_min(x - 20, y - 20, x + 20, y + 20) - 2
+    mesh = props.Mesh()
+    center = (x, y, ground)
+    props.lathe(mesh, 'inf_stone_dark', center, [(14.0, 9), (17.0, 7.5), (19.0, 5), (20.0, 2), (20.0, 0)],
+                sides=24, cap_top=True, cast=False)
+    props.lathe(mesh, 'inf_trim', center, [(7.0, 30), (8.5, 28.5), (8.5, 26.5), (6.5, 25), (6.2, 15), (8.0, 13),
+                                           (8.0, 11), (11.0, 9.5), (12.0, 9)], sides=24, cast=False)
+    # чаша: наружная сторона от ножки к ободу, обод с закруглением, внутренняя сторона до углей
+    props.lathe(mesh, 'inf_rust', center, [(16.0, 41.5), (24.0, 41.5), (25.5, 40.5), (25.5, 38.5), (23.0, 36),
+                                           (17.0, 32), (10.0, 29.5), (7.0, 29.5)], sides=24, cast=False)
+    props.lathe(mesh, 'inf_coals', center, [(0.0, 38.5), (16.0, 38.5), (17.0, 41.5)], sides=24, cast=False)
+    for step in range(3):                       # три когтистые опоры под чашей
+        angle = 2 * math.pi * step / 3 + 0.4
+        outward = np.array([math.cos(angle), math.sin(angle), 0.0])
+        points = [np.array(center) + outward * radius + np.array([0, 0, height])
+                  for radius, height in ((8, 26), (15, 30), (21, 35), (23, 37.5))]
+        for first, second in zip(points, points[1:]):
+            props.cylinder(mesh, 'inf_metal_dark', first, second, 1.6, sides=6, caps=False)
+    props.add_prop(f'brazier_{number}', mesh)
+    props.caster([(x + 20 * math.cos(a), y + 20 * math.sin(a), ground) for a in np.linspace(0, 6.28, 9)]
+                 + [(x + 25 * math.cos(a), y + 25 * math.sin(a), ground + 42) for a in np.linspace(0, 6.28, 9)],
+                 props.CASTER_FULL)
+    isl.add_frustum(x, y, 20, 24, ground - 4, ground + 42, 'clip_solid', 'clip_solid', sides=8)
+    # пламя: кадр 256 x 512 на 30 x 60 единиц, основание у углей
     brush = isl.Brush(True)
-    half = 10
-    z0, z1 = Z0 + 30, Z0 + 70
-    scale = 0.15625
-    shift = ((-(x - half) / scale) % 128, (z1 / scale) % 256)
+    half = 15
+    z0, z1 = ground + 37, ground + 97
+    scale = 30 / 256
+    shift = ((-(x - half) / scale) % 256, (z1 / scale) % 512)
     brush.face([(x - half, y - 0.5, z0), (x + half, y - 0.5, z0), (x + half, y - 0.5, z1)], 'walker/inf_fire', shift, scale)
     for points in ([(x + half, y + 0.5, z0), (x - half, y + 0.5, z0), (x - half, y + 0.5, z1)],
                    [(x - half, y, z0), (x - half, y + 1, z0), (x - half, y, z1)],
@@ -860,7 +994,22 @@ def brazier(x, y):
                    [(0, 0, z0), (1, 0, z0), (0, 1, z0)], [(0, 0, z1), (1, 0, z1), (0, 1, z1)]):
         brush.face(points, isl.CAULK)
     isl.BRUSHES.append((brush, (x, y, (z0 + z1) / 2)))
-    LIGHT_ENTITIES.append({'classname': 'light', 'origin': f'{x} {y} {int(Z0 + 64)}', 'light': '420',
+    # свечение: квадрат 64 x 64 (autosprite - всегда к камере)
+    glow = isl.Brush(True)
+    size = 32
+    zc = ground + 58
+    glow_scale = 64 / 128
+    glow_shift = ((-(x - size) / glow_scale) % 128, ((zc + size) / glow_scale) % 128)
+    glow.face([(x - size, y - 0.5, zc - size), (x + size, y - 0.5, zc - size), (x + size, y - 0.5, zc + size)],
+              'walker/inf_halo', glow_shift, glow_scale)
+    for points in ([(x + size, y + 0.5, zc - size), (x - size, y + 0.5, zc - size), (x - size, y + 0.5, zc + size)],
+                   [(x - size, y, zc), (x - size, y + 1, zc), (x - size, y, zc + 1)],
+                   [(x + size, y, zc), (x + size, y + 1, zc), (x + size, y, zc + 1)],
+                   [(0, 0, zc - size), (1, 0, zc - size), (0, 1, zc - size)],
+                   [(0, 0, zc + size), (1, 0, zc + size), (0, 1, zc + size)]):
+        glow.face(points, isl.CAULK)
+    isl.BRUSHES.append((glow, (x, y, zc)))
+    LIGHT_ENTITIES.append({'classname': 'light', 'origin': f'{x} {y} {int(ground + 80)}', 'light': '460',
                            '_color': '1 0.55 0.2'})
 
 
@@ -886,9 +1035,8 @@ def layout():
     far_cliff()
     lava()
     if not NAV:
-        make_fire_textures()
-        for x, y in BRAZIERS:
-            brazier(x, y)
+        for number, (x, y) in enumerate(BRAZIERS):
+            brazier(x, y, number)
     skeleton.place_all(isl, props, lay, models=not NAV)
     return pads
 
