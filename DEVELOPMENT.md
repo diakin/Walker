@@ -4553,8 +4553,10 @@ README, `basewalker/pak*.pk3`, `wk_*.pk3`, обе DLL; QVM уже в pak0), `unz
 
 Постоянная ссылка: https://github.com/diakin/Walker/releases/latest/download/Walker-win32.zip
 
-Правила для всех сессий Claude (ветка, push, релизы через `[release]`) записаны в `CLAUDE.md`
-в корне репозитория: сессии Claude Code читают его автоматически.
+Правила для всех сессий Claude (ветка, push, релизы) записаны в `CLAUDE.md` в корне
+репозитория: сессии Claude Code читают его автоматически. Выпускать релизы может любая сессия.
+Кроме метки в коммите, workflow запускается из сессии через REST API (проверено 05.12.2026):
+`gh api -X POST repos/diakin/Walker/actions/workflows/release.yml/dispatches -f ref=dev`.
 
 Сборка из чистой копии проверена локально (git worktree того же коммита): номер 365, Walker.exe
 1 435 136 байт — как у локальной сборки.
