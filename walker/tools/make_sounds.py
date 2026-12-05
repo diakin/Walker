@@ -260,7 +260,7 @@ def rocket_pod_pair(seed=506):
 
 
 # ---------------------------------------------------------------- робот
-def stomp(variant, metallic=1.0):
+def stomp(variant, metallic=1.0, dry=False):
     """Шаг робота: глухой удар без звона, под ногой негромко хрустит галька и шуршит песок.
     metallic > 1 - по металлу: добавляется приглушённый металлический отзвук. Случайность -
     из step_rng; основной генератор расходуется как прежним шагом, поэтому остальные звуки
@@ -270,7 +270,11 @@ def stomp(variant, metallic=1.0):
     звучала как дребезг; хруст гальки реже (35-47 щелчков вместо 70-102), мягче (щелчки
     3-8 мс, 700-2800 Гц вместо 2-6 мс, 900-4500 Гц) и тише (0.12 вместо 0.3); реверберация
     0.08 вместо 0.18 и срез выше 3 кГц; основной тон удара 55-67 Гц вместо 34-40 Гц, ниже
-    40 Гц срезано: самый низкий гул на обычных колонках дребезжит, а не звучит."""
+    40 Гц срезано: самый низкий гул на обычных колонках дребезжит, а не звучит.
+
+    05.12.2026: dry - без реверберации (шаги: «у шагов всех надо убрать реверберацию»);
+    реверберация всё равно считается и отбрасывается, чтобы step_rng шёл как раньше и
+    приземление (land1) не изменилось."""
     seconds = 0.9
     old_length = int(seconds * RATE)
     rng.normal(0, 1, old_length)
@@ -299,7 +303,8 @@ def stomp(variant, metallic=1.0):
         clank = np.sin(2 * np.pi * (240 + variant * 15) * t) * np.exp(-t / 0.08) * (metallic - 1)
     body = band(mix(thud * 1.5, impact, clank * 0.3), 40, 450, 3)
     sound = mix(body, crunch * 0.12, sand * 0.05)
-    return band(reverb(sound, 0.25, 0.08, step_rng), 0, 3000)
+    wet = reverb(sound, 0.25, 0.08, step_rng)
+    return band(sound if dry else wet, 0, 3000)
 
 
 def bubble(seconds, frequency, rise):
@@ -453,18 +458,22 @@ def grains(t, count, spread, click_low, click_high, generator):
 
 def ground_step(variant, kind, generator=ground_rng):
     """Шаг робота по грунту: kind - 'dirt' (глухо, похрустывает), 'grass' (глухо, шуршит),
-    'stone' (с ударом в начале), 'metal' (удар по стальному листу). cgame CG_GroundStep."""
+    'stone' (с ударом в начале), 'metal' (удар по стальному листу). cgame CG_GroundStep.
+    05.12.2026: земля, трава и камень без реверберации и без тонального призвука - грунт звук
+    поглощает; у металла короткий отзвук листа и лёгкая реверберация."""
     seconds = 0.9
     t = time(seconds)
     raw = generator.normal(0, 1, len(t))
     pitch = 55 + variant * 3
-    thud = np.sin(2 * np.pi * (pitch + 10 * np.exp(-t * 12)) * t) * envelope(seconds, 0.03, 0.14)
+    # грунт гасит удар: гул короче (0.08 вместо 0.14), у металла прежний
+    thud_decay = 0.14 if kind == 'metal' else 0.08
+    thud = np.sin(2 * np.pi * (pitch + 10 * np.exp(-t * 12)) * t) * envelope(seconds, 0.03, thud_decay)
     impact = band(raw, 40, 200, 3) * envelope(seconds, 0.025, 0.09)
     if kind == 'dirt':
         body = band(mix(thud * 1.5, impact), 40, 260, 3)
         crunch = band(grains(t, 60 + variant * 6, 0.06, 0.004, 0.010, generator), 500, 1900)
         sound = mix(body, crunch * 0.16)
-        return fade_out(band(reverb(sound, 0.2, 0.05, generator), 0, 2200), 0.25)
+        return fade_out(band(sound, 0, 2200), 0.25)
     if kind == 'grass':
         body = band(mix(thud * 1.3, impact * 0.8), 40, 240, 3)
         rustle_noise = band(generator.normal(0, 1, len(t)), 1800, 6500, 2)
@@ -472,25 +481,24 @@ def ground_step(variant, kind, generator=ground_rng):
         rustle = rustle_noise * flutter * np.exp(-((t - 0.12) / 0.11) ** 2)
         rustle = rustle / (np.max(np.abs(rustle)) or 1)
         sound = mix(body / (np.max(np.abs(body)) or 1), rustle * 0.13)
-        return fade_out(band(reverb(sound, 0.2, 0.05, generator), 0, 7000), 0.25)
+        return fade_out(band(sound, 0, 7000), 0.25)
     if kind == 'stone':
         knock_length = int(0.012 * RATE)
         knock = generator.normal(0, 1, knock_length) * np.exp(-np.arange(knock_length) / (0.0025 * RATE))
         knock = band(pad(knock, seconds), 600, 4500, 2)
-        crack = np.sin(2 * np.pi * (pitch * 2.6) * t) * envelope(seconds, 0.002, 0.035)
-        body = band(mix(thud * 1.4, impact, crack * 0.5), 40, 600, 3)
+        body = band(mix(thud * 1.4, impact), 40, 600, 3)
         gravel = band(grains(t, 18 + variant * 3, 0.04, 0.002, 0.005, generator), 1200, 4000)
         sound = mix(body / (np.max(np.abs(body)) or 1), knock / (np.max(np.abs(knock)) or 1) * 0.55, gravel * 0.08)
-        return fade_out(band(reverb(sound, 0.3, 0.12, generator), 0, 5000), 0.25)
+        return fade_out(band(sound, 0, 5000), 0.25)
     # metal: удар по стальному листу - негармонические моды пластины, звенят ~0.3 с
     plate = resonator(seconds, [180 + variant * 9, 415 + variant * 14, 770, 1240 + variant * 25, 1960, 2870],
-                      0.11, [0.9, 1.0, 0.7, 0.55, 0.35, 0.2], generator)
+                      0.07, [0.9, 1.0, 0.7, 0.55, 0.35, 0.2], generator)     # небольшой отзвук
     hit_length = int(0.008 * RATE)
     hit = band(pad(generator.normal(0, 1, hit_length) * np.hanning(hit_length), seconds), 800, 6000)
     body = band(mix(thud * 1.3, impact), 40, 300, 3)
     sound = mix(body / (np.max(np.abs(body)) or 1), plate / (np.max(np.abs(plate)) or 1) * 0.45,
                 hit / (np.max(np.abs(hit)) or 1) * 0.4)
-    return fade_out(band(reverb(sound, 0.35, 0.15, generator), 0, 6000), 0.25)
+    return fade_out(band(reverb(sound, 0.2, 0.05, generator), 0, 6000), 0.25)
 
 
 def drop_landing(generator=None):
@@ -521,11 +529,11 @@ def main():
             # deep, with the boom below 200 Hz; the short dry 300-10000 Hz shot given to
             # OSA with the slots sounded like a crackle (28.11.2026)
             osa_shot = shot
-        save(f'player/footsteps/mech{index}.wav', stomp(index), STEP_GAIN)
+        save(f'player/footsteps/mech{index}.wav', stomp(index, dry=True), STEP_GAIN)
         for alias in ('step', 'boot', 'flesh', 'energy'):
-            save(f'player/footsteps/{alias}{index}.wav', stomp(index), STEP_GAIN * 0.9)
-        save(f'player/footsteps/metal{index}.wav', stomp(index, 1.6), STEP_GAIN)
-        save(f'player/footsteps/clank{index}.wav', stomp(index, 1.8), STEP_GAIN)
+            save(f'player/footsteps/{alias}{index}.wav', stomp(index, dry=True), STEP_GAIN * 0.9)
+        save(f'player/footsteps/metal{index}.wav', stomp(index, 1.6, dry=True), STEP_GAIN)
+        save(f'player/footsteps/clank{index}.wav', stomp(index, 1.8, dry=True), STEP_GAIN)
         save(f'player/footsteps/splash{index}.wav', splash(index))
     for index in range(1, 4):
         save(f'weapons/machinegun/ric{index}.wav', ricochet(index))
